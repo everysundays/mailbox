@@ -1,5 +1,6 @@
 import { expect, test } from "vitest"
 import { shortenAsk } from "@/mail/text"
+import { formatDay } from "@/home/format"
 import { ASK_MAX_CHARS } from "@/config"
 
 test("short asks stay as they are", () => {
@@ -20,4 +21,8 @@ test("an ask of exactly 60 chars is not cut", () => {
 
 test("line breaks are folded into one line", () => {
   expect(shortenAsk("บรรทัดหนึ่ง\nบรรทัดสอง")).toBe("บรรทัดหนึ่ง บรรทัดสอง")
+})
+
+test("the header day reads like the design", () => {
+  expect(formatDay(new Date("2026-12-17T05:00:00Z"))).toBe("พฤ. 17 ธ.ค.")
 })
