@@ -5,9 +5,10 @@ import type {
   MailSource,
   NewSender,
   PersonMail,
+  SenderRule,
   SenderRuleChoice,
 } from "@/mail/source"
-import { summarizeArchive, trashableIds } from "@/mail/archive"
+import { restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
 import type { ArchiveMail, TrashBatch } from "@/mail/archive"
 
 export type FixtureDay = "normal" | "empty"
@@ -155,6 +156,10 @@ export function createFixtureSource(day: FixtureDay = "normal"): FixtureMailSour
   const trash: Array<string> = []
   const archive = () => ARCHIVE_MAILS.filter((m) => !trash.includes(m.id))
   const hasRule = (senderId: string) => rules.some((r) => r.senderId === senderId)
+  const setRule = (senderId: string, rule: SenderRule | undefined) => {
+    const others = rules.filter((r) => r.senderId !== senderId)
+    rules.splice(0, rules.length, ...others, ...(rule ? [{ senderId, rule }] : []))
+  }
 
   return {
     rules,
@@ -176,12 +181,18 @@ export function createFixtureSource(day: FixtureDay = "normal"): FixtureMailSour
     trashSender: async (senderId): Promise<TrashBatch> => {
       const ids = trashableIds(archive(), senderId)
       trash.push(...ids)
-      if (!hasRule(senderId)) rules.push({ senderId, rule: "drop" })
-      return { senderId, ids }
+      const previous = rules.find((r) => r.senderId === senderId)
+      setRule(senderId, "drop")
+      return previous ? { senderId, ids, previousRule: previous.rule } : { senderId, ids }
     },
     undoTrash: async (batch) => {
-      const restored = trash.filter((id) => !batch.ids.includes(id))
-      trash.splice(0, trash.length, ...restored)
+      const back = restorableIds(
+        batch,
+        (id) => trash.includes(id) && ARCHIVE_MAILS.some((m) => m.id === id && m.senderId === batch.senderId)
+      )
+      const kept = trash.filter((id) => !back.includes(id))
+      trash.splice(0, trash.length, ...kept)
+      setRule(batch.senderId, batch.previousRule)
     },
   }
 }

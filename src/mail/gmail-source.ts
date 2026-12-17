@@ -1,7 +1,7 @@
 import type { GmailApiFactory } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { googleAccountDeps } from "@/gmail/google"
-import { summarizeArchive, trashableIds } from "@/mail/archive"
+import { UNKNOWN_KIND, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
 import type { ArchiveMail, TrashBatch } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
@@ -65,7 +65,8 @@ function isPersonal(message: StoredMessage) {
 export function createGmailSource(
   config: GmailConfig = readGmailConfig(),
   now: () => number = Date.now,
-  apiFor: GmailApiFactory = googleAccountDeps(config).apiFor
+  apiFor: GmailApiFactory = googleAccountDeps(config).apiFor,
+  kindOf: (message: StoredMessage) => string = () => UNKNOWN_KIND
 ): MailSource {
   const accountIds = () => listAccountIds(config.accountsDir)
   const addressOf = (accountId: string) =>
@@ -174,7 +175,7 @@ export function createGmailSource(
       id: message.id,
       senderId: senderAddress(message.sender),
       senderName: senderName(message.sender),
-      kind: "",
+      kind: kindOf(message),
       account: address,
       subject: message.subject,
       unread: message.labels.includes(UNREAD_LABEL),
@@ -182,12 +183,15 @@ export function createGmailSource(
     }))
   }
 
+  type Move = (api: ReturnType<GmailApiFactory>, id: string) => Promise<void>
+
   const relabel = async (
     ids: Array<string>,
-    move: (api: ReturnType<GmailApiFactory>, id: string) => Promise<void>,
+    move: Move,
     labelsAfter: (labels: Array<string>) => Array<string>
-  ) => {
+  ): Promise<{ moved: Array<string>; failure?: Error }> => {
     const wanted = new Set(ids)
+    const moved: Array<string> = []
     for (const accountId of accountIds()) {
       const api = apiFor(loadAccountFile(config.accountsDir, accountId).tokens)
       const mine = withStore(config.dataDir, accountId, (store) =>
@@ -197,35 +201,66 @@ export function createGmailSource(
         try {
           await move(api, message.id)
         } catch (cause) {
-          throw new Error(
-            `moving message ${message.id} of account ${addressOf(accountId)} failed`,
+          const failure = new Error(
+            `moving message ${message.id} of account ${addressOf(accountId)} failed after ${moved.length} moved`,
             { cause }
           )
+          return { moved, failure }
         }
         withStore(config.dataDir, accountId, (store) =>
           store.upsertMessage({ ...message, labels: labelsAfter(message.labels) })
         )
+        moved.push(message.id)
       }
     }
+    return { moved }
   }
+
+  const ruleOf = (senderId: string) => rules().get(senderId) as SenderRule | undefined
+
+  const restoreRule = (senderId: string, rule: SenderRule | undefined) =>
+    accountIds().forEach((accountId) =>
+      withStore(config.dataDir, accountId, (store) =>
+        rule ? store.setSenderRule(senderId, rule) : store.deleteSenderRule(senderId)
+      )
+    )
 
   const trashSender = async (senderId: string): Promise<TrashBatch> => {
     const ids = trashableIds(toArchiveMails(archiveMail()), senderId)
-    await relabel(
+    const previousRule = ruleOf(senderId)
+    const { moved, failure } = await relabel(
       ids,
       (api, id) => api.trashMessage(id),
       (labels) => [...labels, TRASH_LABEL]
     )
     await saveSenderRules([{ senderId, rule: "drop" }])
-    return { senderId, ids }
+    const batch: TrashBatch = { senderId, ids: moved, previousRule }
+    if (!failure) return batch
+    console.error(failure)
+    return { ...batch, failure: failure.message }
+  }
+
+  const isTrashedOf = (senderId: string) => {
+    const trashed = new Set(
+      allMail()
+        .filter(
+          ({ message }) =>
+            message.labels.includes(TRASH_LABEL) &&
+            senderAddress(message.sender) === senderId
+        )
+        .map(({ message }) => message.id)
+    )
+    return (id: string) => trashed.has(id)
   }
 
   const undoTrash = async (batch: TrashBatch) => {
-    await relabel(
-      batch.ids,
+    const { failure } = await relabel(
+      restorableIds(batch, isTrashedOf(batch.senderId)),
       (api, id) => api.untrashMessage(id),
       (labels) => labels.filter((label) => label !== TRASH_LABEL)
     )
+    if (failure) throw failure
+    restoreRule(batch.senderId, batch.previousRule)
   }
 
   return {

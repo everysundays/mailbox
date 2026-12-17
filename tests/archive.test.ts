@@ -56,3 +56,30 @@ test("trashing a sender also remembers drop for new mail", async () => {
   await source.trashSender(ARCHIVE_SENDER_IDS[0])
   expect(source.rules).toContainEqual({ senderId: ARCHIVE_SENDER_IDS[0], rule: "drop" })
 })
+
+test("mail of unknown kind is guarded until it is classified", () => {
+  expect(trashableIds([mail("1", "a", { kind: "" })], "a")).toEqual([])
+})
+
+test("undo removes the drop rule that trashing added", async () => {
+  const source = createFixtureSource()
+  await source.undoTrash(await source.trashSender(ARCHIVE_SENDER_IDS[0]))
+  expect(source.rules.some((r) => r.senderId === ARCHIVE_SENDER_IDS[0])).toBe(false)
+})
+
+test("undo restores the rule a sender had before", async () => {
+  const source = createFixtureSource()
+  const senderId = ARCHIVE_SENDER_IDS[0]
+  await source.saveSenderRules([{ senderId, rule: "look" }])
+  await source.undoTrash(await source.trashSender(senderId))
+  expect(source.rules).toEqual([{ senderId, rule: "look" }])
+})
+
+test("undo only restores trashed mail of the batch's own sender", async () => {
+  const source = createFixtureSource()
+  const [first, second] = ARCHIVE_SENDER_IDS
+  const batch = await source.trashSender(first)
+  const other = await source.trashSender(second)
+  await source.undoTrash({ senderId: first, ids: [...batch.ids, ...other.ids] })
+  expect(source.trash).toEqual(other.ids)
+})
