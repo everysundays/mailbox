@@ -1,3 +1,4 @@
+import { FINANCE_KIND_NAMES } from "@/mail/finance"
 import type { SenderRule } from "@/mail/source"
 
 export const PREVIEW_SIZE = 3
@@ -10,12 +11,10 @@ export const SUSPICIOUS_KIND = "น่าสงสัย"
 
 const GOVERNMENT_KIND = "หน่วยราชการ"
 
-export const FINANCE_KINDS: ReadonlyArray<string> = ["ใบเสร็จ", "ภาษี", "โอนเงิน", "ธนาคาร"]
-
 export const AUTOMATED_KINDS: ReadonlyArray<string> = ["แจ้งเตือน", "โฆษณา", "จดหมายข่าว"]
 
 export const PROTECTED_KINDS: ReadonlyArray<string> = [
-  ...FINANCE_KINDS,
+  ...FINANCE_KIND_NAMES,
   GOVERNMENT_KIND,
   PERSON_KIND,
   SUSPICIOUS_KIND,

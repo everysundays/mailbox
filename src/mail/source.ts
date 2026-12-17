@@ -24,6 +24,7 @@ export interface FinanceAction {
   id: string
   from: string
   fact: string
+  account: string
 }
 
 export interface FinanceKindCount {
@@ -35,6 +36,21 @@ export interface FinanceSummary {
   actions: Array<FinanceAction>
   filed: number
   byKind: Array<FinanceKindCount>
+}
+
+export interface FinanceDocument {
+  id: string
+  kind: string
+  from: string
+  fact: string
+  date: number
+  account: string
+  gmailUrl: string
+}
+
+export interface FinanceQuery {
+  kind?: string
+  text?: string
 }
 
 export type SenderRule = "keep" | "look" | "drop"
@@ -64,6 +80,7 @@ export interface MailSource {
   accounts: () => Promise<Array<Account>>
   peopleMails: () => Promise<Array<PersonMail>>
   financeSummary: () => Promise<FinanceSummary>
+  financeDocuments: (query: FinanceQuery) => Promise<Array<FinanceDocument>>
   newSenders: () => Promise<Array<NewSender>>
   autoHandled: () => Promise<AutoHandled>
   archiveBacklog: () => Promise<number>

@@ -113,10 +113,12 @@ test("the gmail source shows AI summaries, kinds, suggestions and finance action
   const [sender] = await source.newSenders()
   expect(sender).toMatchObject({ id: SHOP_SENDER, suggested: "drop" })
   expect(await source.financeSummary()).toEqual({
-    actions: [{ id: "receipt", from: "Sender receipt", fact: BILL_ACTION }],
+    actions: [{ id: "receipt", from: "Sender receipt", fact: BILL_ACTION, account: FAKE_ADDRESS }],
     filed: 0,
     byKind: [],
   })
+  const documents = await source.financeDocuments({})
+  expect(documents.map((doc) => [doc.id, doc.kind])).toEqual([["receipt", "ใบเสร็จ"]])
 })
 
 test("without AI readings the gmail source keeps its plain defaults", async () => {

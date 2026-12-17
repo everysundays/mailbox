@@ -1,7 +1,7 @@
 import type { GmailApiFactory } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { googleAccountDeps } from "@/gmail/google"
-import { FINANCE_KINDS, UNKNOWN_KIND, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
+import { UNKNOWN_KIND, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
 import type { ArchiveMail, TrashBatch } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
@@ -9,8 +9,11 @@ import type { StoredMessage } from "@/gmail/store"
 import { withStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 import { shortenAsk } from "@/mail/text"
+import { FINANCE_KINDS, findFinanceDocuments, isFinanceKind } from "@/mail/finance"
 import type {
   Account,
+  FinanceDocument,
+  FinanceQuery,
   FinanceSummary,
   MailSource,
   NewSender,
@@ -156,24 +159,42 @@ export function createGmailSource(
   }
 
   const financeSummary = (): FinanceSummary => {
-    const finance = recentMail()
-      .map((mail) => mail.message)
-      .filter((message) => FINANCE_KINDS.includes(kindOf(message)))
-    const filed = finance.filter((message) => !insights.actionOf(message))
+    const finance = recentMail().filter(({ message }) => isFinanceKind(kindOf(message)))
+    const filed = finance
+      .map(({ message }) => message)
+      .filter((message) => !insights.actionOf(message))
     return {
       actions: finance
-        .filter((message) => insights.actionOf(message))
-        .map((message) => ({
+        .filter(({ message }) => insights.actionOf(message))
+        .map(({ address, message }) => ({
           id: message.id,
           from: senderName(message.sender),
           fact: insights.actionOf(message),
+          account: address,
         })),
       filed: filed.length,
-      byKind: FINANCE_KINDS.map((kind) => ({
+      byKind: FINANCE_KINDS.map(({ kind }) => ({
         kind,
         count: filed.filter((message) => kindOf(message) === kind).length,
       })).filter((entry) => entry.count > 0),
     }
+  }
+
+  const financeDocuments = (query: FinanceQuery): Array<FinanceDocument> => {
+    const docs = allMail()
+      .filter(({ message }) => !message.labels.includes(TRASH_LABEL))
+      .map(({ address, message }) => ({ address, message, kind: kindOf(message) }))
+      .filter(({ kind }) => isFinanceKind(kind))
+      .map(({ address, message, kind }) => ({
+        id: message.id,
+        kind,
+        from: senderName(message.sender),
+        fact: shortenAsk(message.subject),
+        date: message.date,
+        account: address,
+        gmailUrl: `${GMAIL_MESSAGE_URL}${message.threadId}`,
+      }))
+    return findFinanceDocuments(docs, query)
   }
 
   const countByRule = (rule: SenderRule) => {
@@ -309,6 +330,7 @@ export function createGmailSource(
         .filter((mail) => isInbox(mail.message) && isPersonal(mail.message))
         .map(toPerson),
     financeSummary: async () => financeSummary(),
+    financeDocuments: async (query) => financeDocuments(query),
     newSenders: async () => newSenders(),
     autoHandled: async () => ({
       deleted: countByRule("drop"),
