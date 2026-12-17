@@ -34,10 +34,20 @@ export function validateRuleChoices(input: unknown): Array<SenderRuleChoice> {
   return input
 }
 
-function validateReply(input: unknown) {
+export const MAX_REPLY_CHARS = 20_000
+
+export function validateReply(input: unknown) {
   const reply = input as { mailId?: unknown; body?: unknown } | null
-  if (typeof reply?.mailId !== "string" || typeof reply.body !== "string") {
-    throw new Error("A reply needs a mailId and a body")
+  if (
+    typeof reply?.mailId !== "string" ||
+    reply.mailId.length === 0 ||
+    typeof reply.body !== "string" ||
+    reply.body.trim().length === 0 ||
+    reply.body.length > MAX_REPLY_CHARS
+  ) {
+    throw new Error(
+      `A reply needs a mailId and a body of 1 to ${MAX_REPLY_CHARS} characters`
+    )
   }
   return { mailId: reply.mailId, body: reply.body }
 }
