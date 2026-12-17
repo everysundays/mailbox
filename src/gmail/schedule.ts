@@ -7,12 +7,15 @@ import {
   writeSync,
 } from "node:fs"
 import path from "node:path"
-import { senderAddress } from "@/mail/gmail-source"
+import type { ArchiveMail } from "@/mail/archive"
+import { UNKNOWN_KIND, isGuarded } from "@/mail/archive"
+import { SENT_LABEL, TRASH_LABEL, senderAddress } from "@/mail/gmail-source"
 import type { AccountDeps } from "./accounts"
 import { syncAccount } from "./accounts"
 import { causeChain } from "./errors"
+import type { AccountStore, StoredMessage } from "./store"
 import { withStore } from "./store"
-import { listAccountIds } from "./tokens"
+import { listAccountIds, loadAccountFile } from "./tokens"
 
 const LOCK_FILE = "sync.lock"
 const MS_PER_MINUTE = 60_000
@@ -21,7 +24,11 @@ const NO_SUCH_PROCESS = "ESRCH"
 const PROBE_SIGNAL = 0
 const MISSING_FILE = "ENOENT"
 
-export type RuleCounts = Record<string, number>
+export interface RuleCounts {
+  trashed: number
+  kept: number
+  failed: number
+}
 
 export interface AccountOutcome {
   accountId: string
@@ -38,6 +45,8 @@ export type RulesStep = (
   accountId: string
 ) => Promise<RuleCounts>
 
+export type KindOf = (message: StoredMessage) => string
+
 export interface ScheduleDeps extends AccountDeps {
   log?: (line: string) => void
   syncOne?: (deps: AccountDeps, accountId: string) => Promise<unknown>
@@ -49,18 +58,90 @@ interface LockOwner {
   startedAt: number
 }
 
-export const applySenderRules: RulesStep = async (deps, accountId) =>
-  withStore(deps.config.dataDir, accountId, (store) => {
-    const rules = store.senderRules()
-    const counts: RuleCounts = {}
-    for (const message of store.messagesSince(0)) {
-      const rule = rules.get(senderAddress(message.sender))
-      if (!rule) continue
-      counts[rule] = (counts[rule] ?? 0) + 1
+const DROP_RULE = "drop"
+
+function repliedThreadsOf(messages: StoredMessage[]) {
+  return new Set(
+    messages
+      .filter((message) => message.labels.includes(SENT_LABEL))
+      .map((message) => message.threadId)
+  )
+}
+
+function toGuardable(
+  message: StoredMessage,
+  kindOf: KindOf,
+  repliedThreads: Set<string>
+): ArchiveMail {
+  return {
+    id: message.id,
+    senderId: senderAddress(message.sender),
+    senderName: "",
+    kind: kindOf(message),
+    account: "",
+    subject: "",
+    unread: false,
+    repliedTo: repliedThreads.has(message.threadId),
+  }
+}
+
+function dropCandidates(store: AccountStore, kindOf: KindOf) {
+  const rules = store.senderRules()
+  const messages = store.messagesSince(0)
+  const repliedThreads = repliedThreadsOf(messages)
+  return messages
+    .filter(
+      (message) =>
+        !message.labels.includes(TRASH_LABEL) &&
+        !message.labels.includes(SENT_LABEL) &&
+        rules.get(senderAddress(message.sender)) === DROP_RULE
+    )
+    .map((message) => ({
+      message,
+      guarded: isGuarded(toGuardable(message, kindOf, repliedThreads)),
+    }))
+}
+
+export function senderRulesStep(
+  kindOf: KindOf = () => UNKNOWN_KIND,
+  log: (line: string) => void = console.log
+): RulesStep {
+  return async (deps, accountId) => {
+    const { tokens } = loadAccountFile(deps.config.accountsDir, accountId)
+    const api = deps.apiFor(tokens)
+    const counts: RuleCounts = { trashed: 0, kept: 0, failed: 0 }
+    const candidates = withStore(deps.config.dataDir, accountId, (store) =>
+      dropCandidates(store, kindOf)
+    )
+    for (const { message, guarded } of candidates) {
+      if (guarded) {
+        counts.kept += 1
+        continue
+      }
+      try {
+        await api.trashMessage(message.id)
+      } catch (cause) {
+        const error = new Error(
+          `Cannot trash message ${message.id} of account ${accountId}`,
+          { cause }
+        )
+        log(causeChain(error))
+        counts.failed += 1
+        continue
+      }
+      withStore(deps.config.dataDir, accountId, (store) =>
+        store.upsertMessage({
+          ...message,
+          labels: [...message.labels, TRASH_LABEL],
+        })
+      )
+      counts.trashed += 1
     }
-    store.setRuleCounts(counts)
     return counts
-  })
+  }
+}
+
+export const applySenderRules: RulesStep = senderRulesStep()
 
 export function lockPath(deps: AccountDeps) {
   return path.join(deps.config.dataDir, LOCK_FILE)

@@ -49,7 +49,7 @@ async function main() {
     return
   }
   const result = await runRound(deps)
-  stamp(`round ${result.state}`)
+  if (result.state === "done") stamp("round done")
 }
 
 main().catch((error: unknown) => {

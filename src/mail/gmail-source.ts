@@ -21,8 +21,8 @@ import type {
 const DAY_MS = 24 * 60 * 60 * 1000
 const CONNECT_PATH = "/api/accounts/connect"
 const INBOX_LABEL = "INBOX"
-const TRASH_LABEL = "TRASH"
-const SENT_LABEL = "SENT"
+export const TRASH_LABEL = "TRASH"
+export const SENT_LABEL = "SENT"
 const UNREAD_LABEL = "UNREAD"
 const CATEGORY_PREFIX = "CATEGORY_"
 const PERSONAL_CATEGORY = "CATEGORY_PERSONAL"
