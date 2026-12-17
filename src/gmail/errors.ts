@@ -33,10 +33,6 @@ function oauthErrorCode(error: unknown) {
   return [...AUTH_ERROR_CODES].find((code) => message.includes(code))
 }
 
-export function isHistoryExpired(error: unknown) {
-  return statusOf(error) === HTTP_NOT_FOUND
-}
-
 export function isNotFound(error: unknown) {
   return statusOf(error) === HTTP_NOT_FOUND
 }
@@ -52,7 +48,28 @@ export function authFailureReason(error: unknown): string | undefined {
   return undefined
 }
 
-export function describeError(error: unknown) {
+const ADDRESS_PATTERN = /[^\s<>"'@]+@[^\s<>"'@]+\.[^\s<>"'@]+/g
+const TOKEN_PATTERN = /\b(?:ya29\.|1\/\/)[\w.-]+/g
+
+function redact(text: string) {
+  return text
+    .replace(ADDRESS_PATTERN, "[address]")
+    .replace(TOKEN_PATTERN, "[token]")
+}
+
+function messageOf(error: unknown) {
   if (error instanceof Error) return error.message
   return String(error)
+}
+
+export function causeChain(error: unknown) {
+  const messages: string[] = []
+  const seen = new Set<unknown>()
+  let current: unknown = error
+  while (current !== undefined && !seen.has(current)) {
+    seen.add(current)
+    messages.push(redact(messageOf(current)))
+    current = current instanceof Error ? current.cause : undefined
+  }
+  return messages.join(" <- ")
 }

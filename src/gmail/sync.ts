@@ -1,5 +1,5 @@
 import type { GmailApi } from "./api"
-import { isHistoryExpired, isNotFound } from "./errors"
+import { isNotFound } from "./errors"
 import type { AccountStore } from "./store"
 import { toStoredMessage } from "./store"
 
@@ -107,7 +107,7 @@ export async function syncMessages(
   try {
     return await incrementalSync(api, store, startHistoryId)
   } catch (error) {
-    if (!isHistoryExpired(error)) throw error
+    if (!isNotFound(error)) throw error
     return fullSync(api, store, fullSyncLimit)
   }
 }

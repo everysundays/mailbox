@@ -7,6 +7,6 @@ dist
 .output
 
 *.tsbuildinfo
-data/
-accounts/
+/data/
+/accounts/
 !.env.example
