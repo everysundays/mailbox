@@ -54,6 +54,7 @@ export const MESSAGE_HEADERS = [
   "Subject",
   "Date",
   "List-Unsubscribe",
+  "List-Unsubscribe-Post",
   "Message-ID",
   "References",
   "Reply-To",

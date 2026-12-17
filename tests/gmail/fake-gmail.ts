@@ -33,6 +33,7 @@ export class FakeGmail implements GmailApi {
   failWith: unknown
   historyFailure: unknown
   calls: string[] = []
+  sent: Array<{ raw: string; threadId: string }> = []
 
   constructor(messages: GmailMessage[] = []) {
     messages.forEach((message) => this.messages.set(message.id, message))
@@ -67,6 +68,14 @@ export class FakeGmail implements GmailApi {
   async untrashMessage(id: string) {
     this.guard("untrashMessage")
     this.relabel(id, (labels) => labels.filter((l) => l !== "TRASH"))
+  }
+
+  async sendMessage(raw: string, threadId: string) {
+    this.guard("sendMessage")
+    const id = `sent-${this.sent.length}`
+    this.sent.push({ raw, threadId })
+    this.messages.set(id, fakeMessage(id, { threadId, labelIds: ["SENT"] }))
+    return id
   }
 
   private relabel(id: string, change: (labels: string[]) => string[]) {

@@ -9,6 +9,10 @@ import { PersonCard } from "@/home/person-card"
 import type { ReplyComposer } from "@/mail/compose"
 import type { HomeData } from "@/mail/index"
 import type { MailSource, NewSender, PersonMail, SenderRule, SenderRuleChoice } from "@/mail/source"
+import { applyOutcomes } from "@/unsubscribe/model"
+import type { UnsubscribeRequest } from "@/unsubscribe/model"
+import { UnsubscribeNote } from "@/unsubscribe/unsubscribe-note"
+import type { UnsubscribeNoteData } from "@/unsubscribe/unsubscribe-note"
 
 interface HomeScreenProps {
   data: HomeData
@@ -29,6 +33,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
   const [people, setPeople] = useState(data.people)
   const [senders, setSenders] = useState(data.newSenders)
   const [choices, setChoices] = useState(() => initialChoices(data.newSenders))
+  const [note, setNote] = useState<UnsubscribeNoteData>()
 
   const dropPerson = (mail: PersonMail) => setPeople((list) => list.filter((p) => p.id !== mail.id))
 
@@ -54,6 +59,15 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
   const choose = (senderId: string, rule: SenderRule | undefined) =>
     setChoices((current) => ({ ...current, [senderId]: rule }))
 
+  const unsubscribe = async (sender: NewSender, request: UnsubscribeRequest) => {
+    const result = await source.unsubscribe(request)
+    setSenders((list) =>
+      list.map((s) => (s.id === sender.id ? { ...s, unsubscribe: applyOutcomes(s.unsubscribe, result.outcomes) } : s))
+    )
+    if (result.dropAfter) choose(sender.id, "drop")
+    setNote({ senderName: sender.name, result })
+  }
+
   const title = people.length > 0 ? COPY.peopleTitle(people.length) : COPY.noPeopleTitle
   const remembered = data.autoHandled.deleted + data.autoHandled.kept
   const isEmptyDay = people.length === 0 && senders.length === 0
@@ -71,7 +85,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
         {senders.length > 0 && (
           <>
             <SectionHeading title={COPY.newSendersTitle(senders.length)} note={COPY.rememberedNote(remembered)} />
-            <NewSenders senders={senders} choices={choices} onChoose={choose} />
+            <NewSenders senders={senders} choices={choices} onChoose={choose} onUnsubscribe={unsubscribe} />
           </>
         )}
         {isEmptyDay && <ArchiveEntryCard backlog={data.archiveBacklog} />}
@@ -83,6 +97,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
           </Button>
         </footer>
       )}
+      {note && <UnsubscribeNote note={note} onClose={() => setNote(undefined)} />}
     </div>
   )
 }
