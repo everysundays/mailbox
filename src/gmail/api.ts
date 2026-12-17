@@ -46,9 +46,19 @@ export interface GmailApi {
   ) => Promise<HistoryPage>
   trashMessage: (id: string) => Promise<void>
   untrashMessage: (id: string) => Promise<void>
+  sendMessage: (raw: string, threadId: string) => Promise<string>
 }
 
-export const MESSAGE_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe", "List-Unsubscribe-Post"]
+export const MESSAGE_HEADERS = [
+  "From",
+  "Subject",
+  "Date",
+  "List-Unsubscribe",
+  "List-Unsubscribe-Post",
+  "Message-ID",
+  "References",
+  "Reply-To",
+]
 const PAGE_SIZE = 500
 
 function toHeaders(headers: gmail_v1.Schema$MessagePartHeader[] | undefined) {
@@ -121,6 +131,13 @@ export function createGmailApi(auth: OAuth2Client): GmailApi {
     },
     async untrashMessage(id) {
       await gmail.users.messages.untrash({ userId, id })
+    },
+    async sendMessage(raw, threadId) {
+      const { data } = await gmail.users.messages.send({
+        userId,
+        requestBody: { raw, threadId },
+      })
+      return data.id ?? ""
     },
     async getMessage(id) {
       const { data } = await gmail.users.messages.get({

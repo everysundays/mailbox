@@ -10,10 +10,7 @@ import { readGmailConfig } from "@/gmail/config"
 import type { OAuthClient } from "@/gmail/oauth"
 import type { StoredMessage } from "@/gmail/store"
 import { gmailRemoteSource, validateRuleChoices } from "@/mail/gmail-remote"
-import {
-  SENDING_NOT_IN_THIS_CARD,
-  createGmailSource,
-} from "@/mail/gmail-source"
+import { createGmailSource } from "@/mail/gmail-source"
 import { getMailSource } from "@/mail/index"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
 
@@ -113,13 +110,6 @@ test("personal inbox mail becomes a person card with plain defaults", async () =
     draft: "",
     account: FAKE_ADDRESS,
   })
-})
-
-test("sending is refused clearly in this card", async () => {
-  const { source } = await connectedSource()
-  await expect(source.sendReply("a", "hi")).rejects.toThrow(
-    SENDING_NOT_IN_THIS_CARD
-  )
 })
 
 test("rule choices from the client are validated", () => {

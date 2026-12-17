@@ -12,6 +12,7 @@ import { UNKNOWN_KIND, isGuarded } from "@/mail/archive"
 import { SENT_LABEL, TRASH_LABEL, senderAddress } from "@/mail/gmail-source"
 import type { AccountDeps } from "./accounts"
 import { syncAccount } from "./accounts"
+import { recordCommand } from "./commands"
 import { causeChain } from "./errors"
 import type { AccountStore, StoredMessage } from "./store"
 import { withStore } from "./store"
@@ -102,6 +103,20 @@ function dropCandidates(store: AccountStore, kindOf: KindOf) {
     }))
 }
 
+function recordRuleTrash(
+  deps: AccountDeps,
+  accountId: string,
+  counts: RuleCounts,
+  failure: Error | undefined
+) {
+  if (counts.trashed + counts.failed === 0) return
+  recordCommand(deps.config.dataDir, accountId, (deps.now ?? Date.now)(), {
+    command: "rule-trash",
+    count: counts.trashed,
+    failure,
+  })
+}
+
 export function senderRulesStep(
   kindOf: KindOf = () => UNKNOWN_KIND,
   log: (line: string) => void = console.log
@@ -113,6 +128,7 @@ export function senderRulesStep(
     const candidates = withStore(deps.config.dataDir, accountId, (store) =>
       dropCandidates(store, kindOf)
     )
+    let firstFailure: Error | undefined
     for (const { message, guarded } of candidates) {
       if (guarded) {
         counts.kept += 1
@@ -126,6 +142,7 @@ export function senderRulesStep(
           { cause }
         )
         log(causeChain(error))
+        firstFailure ??= error
         counts.failed += 1
         continue
       }
@@ -137,6 +154,7 @@ export function senderRulesStep(
       )
       counts.trashed += 1
     }
+    recordRuleTrash(deps, accountId, counts, firstFailure)
     return counts
   }
 }

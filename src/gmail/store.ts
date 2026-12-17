@@ -42,11 +42,37 @@ CREATE TABLE IF NOT EXISTS unsubscribes (
   at INTEGER NOT NULL,
   reason TEXT
 );
+CREATE TABLE IF NOT EXISTS command_log (
+  time INTEGER NOT NULL,
+  account_id TEXT NOT NULL,
+  command TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  result TEXT NOT NULL,
+  cause TEXT
+);
 `
 
 const ADDED_COLUMNS = [
   { table: "messages", column: "list_unsubscribe_post", definition: "TEXT NOT NULL DEFAULT ''" },
 ]
+
+export interface CommandEntry {
+  time: number
+  accountId: string
+  command: string
+  count: number
+  result: "ok" | "failed"
+  cause?: string
+}
+
+interface CommandRow {
+  time: number
+  account_id: string
+  command: string
+  count: number
+  result: CommandEntry["result"]
+  cause: string | null
+}
 
 interface MessageRow {
   id: string
@@ -67,7 +93,7 @@ interface UnsubscribeRow {
   reason: UnsubscribeStatus["reason"] | null
 }
 
-function headerValue(message: GmailMessage, name: string) {
+export function headerValue(message: GmailMessage, name: string) {
   const lower = name.toLowerCase()
   return (
     message.headers.find((header) => header.name.toLowerCase() === lower)
@@ -221,6 +247,35 @@ export class AccountStore {
       .prepare("SELECT * FROM messages WHERE id = ?")
       .get(id) as unknown as MessageRow | undefined
     return row ? fromRow(row) : undefined
+  }
+
+  logCommand(entry: CommandEntry) {
+    this.db
+      .prepare(
+        "INSERT INTO command_log (time, account_id, command, count, result, cause) VALUES (?, ?, ?, ?, ?, ?)"
+      )
+      .run(
+        entry.time,
+        entry.accountId,
+        entry.command,
+        entry.count,
+        entry.result,
+        entry.cause ?? null
+      )
+  }
+
+  commandLog(): CommandEntry[] {
+    const rows = this.db
+      .prepare("SELECT * FROM command_log ORDER BY rowid")
+      .all() as unknown as CommandRow[]
+    return rows.map((row) => ({
+      time: row.time,
+      accountId: row.account_id,
+      command: row.command,
+      count: row.count,
+      result: row.result,
+      ...(row.cause === null ? {} : { cause: row.cause }),
+    }))
   }
 
   metaByPrefix(prefix: string): Map<string, string> {
