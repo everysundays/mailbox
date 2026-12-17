@@ -1,9 +1,11 @@
-import { DEFAULT_MAIL_SOURCE } from "@/config"
+import { readMailSourceName } from "@/config"
+import type { MailSourceName } from "@/config"
 import { exampleComposer } from "@/mail/compose"
 import type { ReplyComposer } from "@/mail/compose"
 import { createFixtureSource } from "@/mail/fixtures"
 import type { FixtureDay } from "@/mail/fixtures"
 import type { MailSource } from "@/mail/source"
+import { gmailRemoteSource } from "@/mail/gmail-remote"
 
 export interface HomeData {
   accounts: Awaited<ReturnType<MailSource["accounts"]>>
@@ -14,27 +16,33 @@ export interface HomeData {
   archiveBacklog: number
 }
 
-const SOURCE_FACTORIES: Record<string, (day: FixtureDay) => MailSource> = {
-  fixtures: createFixtureSource,
+export interface SourceOptions {
+  day?: FixtureDay
 }
 
-const cache = new Map<string, MailSource>()
+const fixtureSources = new Map<FixtureDay, MailSource>()
 
-function configuredSourceName(): string {
-  const env = typeof process === "undefined" ? undefined : process.env.MAILBOX_SOURCE
-  return env ?? DEFAULT_MAIL_SOURCE
-}
-
-export function getMailSource(day: FixtureDay = "normal"): MailSource {
-  const name = configuredSourceName()
-  const key = `${name}:${day}`
-  const cached = cache.get(key)
-  if (cached) return cached
-  const factory = SOURCE_FACTORIES[name] as ((d: FixtureDay) => MailSource) | undefined
-  if (!factory) throw new Error(`unknown MAILBOX_SOURCE "${name}"`)
-  const source = factory(day)
-  cache.set(key, source)
+function fixtureSource({ day = "normal" }: SourceOptions): MailSource {
+  const existing = fixtureSources.get(day)
+  if (existing) return existing
+  const source = createFixtureSource(day)
+  fixtureSources.set(day, source)
   return source
+}
+
+const SOURCE_FACTORIES: Record<
+  MailSourceName,
+  (options: SourceOptions) => MailSource
+> = {
+  fixtures: fixtureSource,
+  gmail: () => gmailRemoteSource,
+}
+
+export function getMailSource(
+  options: SourceOptions = {},
+  name: MailSourceName = readMailSourceName()
+): MailSource {
+  return SOURCE_FACTORIES[name](options)
 }
 
 export function getComposer(): ReplyComposer {

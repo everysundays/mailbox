@@ -1,0 +1,124 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { afterEach, beforeEach, expect, test } from "vitest"
+import { readMailSourceName } from "@/config"
+import type { AccountDeps } from "@/gmail/accounts"
+import { connectAccount, syncAccount } from "@/gmail/accounts"
+import type { GmailConfig } from "@/gmail/config"
+import { readGmailConfig } from "@/gmail/config"
+import type { OAuthClient } from "@/gmail/oauth"
+import { gmailRemoteSource, validateRuleChoices } from "@/mail/gmail-remote"
+import {
+  SENDING_NOT_IN_THIS_CARD,
+  createGmailSource,
+} from "@/mail/gmail-source"
+import { getMailSource } from "@/mail/index"
+import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
+
+const NOW = Date.UTC(2026, 11, 2)
+const NEWS_SENDER = "news@shop.example.test"
+
+let root: string
+let config: GmailConfig
+let gmail: FakeGmail
+let deps: AccountDeps
+
+const fakeOAuth: OAuthClient = {
+  authUrl: () => "https://accounts.example.test/auth",
+  exchangeCode: async () => ({ access_token: "fake-access" }),
+}
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(os.tmpdir(), "mailbox-source-"))
+  config = readGmailConfig({
+    MAILBOX_ACCOUNTS_DIR: path.join(root, "accounts"),
+    MAILBOX_DATA_DIR: path.join(root, "data"),
+  })
+  gmail = new FakeGmail([fakeMessage("a"), fakeMessage("b")])
+  deps = { config, apiFor: () => gmail, now: () => NOW }
+})
+
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+async function connectedSource() {
+  const accountId = await connectAccount(deps, fakeOAuth, "code")
+  await syncAccount(deps, accountId)
+  return { accountId, source: createGmailSource(config, () => NOW) }
+}
+
+test("MAILBOX_SOURCE picks fixtures by default and gmail when set", () => {
+  expect(readMailSourceName({})).toBe("fixtures")
+  expect(readMailSourceName({ MAILBOX_SOURCE: "gmail" })).toBe("gmail")
+  expect(() => readMailSourceName({ MAILBOX_SOURCE: "imap" })).toThrow(/imap/)
+  expect(
+    getMailSource({}, readMailSourceName({ MAILBOX_SOURCE: "gmail" }))
+  ).toBe(gmailRemoteSource)
+  expect(getMailSource({}, readMailSourceName({}))).not.toBe(gmailRemoteSource)
+})
+
+test("gmail source lists account addresses with their status", async () => {
+  const { source } = await connectedSource()
+  expect(await source.accounts()).toEqual([
+    { address: FAKE_ADDRESS, state: "ok", reason: "Synced" },
+  ])
+})
+
+test("an account that needs login links back to connect", async () => {
+  const { accountId } = await connectedSource()
+  gmail.failWith = Object.assign(new Error("invalid_grant"), {
+    response: { data: { error: "invalid_grant" } },
+  })
+  await syncAccount(deps, accountId)
+  const [account] = await createGmailSource(config, () => NOW).accounts()
+  expect(account.state).toBe("needs_login")
+  expect(account.loginUrl).toBe("/api/accounts/connect")
+})
+
+test("synced newsletter mail shows as a new sender until a rule is saved", async () => {
+  const { source } = await connectedSource()
+  const [sender] = await source.newSenders()
+  expect(sender).toMatchObject({
+    id: NEWS_SENDER,
+    count: 2,
+    lastSubject: expect.any(String),
+  })
+  await source.saveSenderRules([{ senderId: NEWS_SENDER, rule: "drop" }])
+  expect(await createGmailSource(config, () => NOW).newSenders()).toEqual([])
+  expect((await source.autoHandled()).deleted).toBe(2)
+})
+
+test("personal inbox mail becomes a person card with plain defaults", async () => {
+  gmail.messages.set(
+    "p",
+    fakeMessage("p", {
+      headers: [
+        { name: "From", value: "Friend <friend@example.test>" },
+        { name: "Subject", value: "Lunch?" },
+      ],
+    })
+  )
+  const { source } = await connectedSource()
+  const people = await source.peopleMails()
+  expect(people).toHaveLength(1)
+  expect(people[0]).toMatchObject({
+    from: "Friend",
+    relation: "",
+    draft: "",
+    account: FAKE_ADDRESS,
+  })
+})
+
+test("sending is refused clearly in this card", async () => {
+  const { source } = await connectedSource()
+  await expect(source.sendReply("a", "hi")).rejects.toThrow(
+    SENDING_NOT_IN_THIS_CARD
+  )
+})
+
+test("rule choices from the client are validated", () => {
+  expect(() =>
+    validateRuleChoices([{ senderId: "x", rule: "explode" }])
+  ).toThrow()
+  expect(validateRuleChoices([{ senderId: "x", rule: "keep" }])).toHaveLength(1)
+})
