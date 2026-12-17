@@ -1,4 +1,5 @@
 import type { SenderRule } from "@/mail/source"
+import type { SenderUnsubscribe } from "@/unsubscribe/model"
 
 export const PREVIEW_SIZE = 3
 
@@ -26,6 +27,7 @@ export interface ArchiveSender {
   kept: number
   accounts: Array<string>
   preview: Array<string>
+  unsubscribe: SenderUnsubscribe
 }
 
 export interface ArchiveSummary {
@@ -45,7 +47,15 @@ export function isGuarded(mail: ArchiveMail) {
   return mail.repliedTo || mail.kind === UNKNOWN_KIND || PROTECTED_KINDS.includes(mail.kind)
 }
 
-function toSender(mails: Array<ArchiveMail>): ArchiveSender {
+export function isGuardedSender(mails: Array<ArchiveMail>) {
+  return mails.some(isGuarded)
+}
+
+export type UnsubscribeLookup = (senderId: string, mails: Array<ArchiveMail>) => SenderUnsubscribe
+
+const guardOnly: UnsubscribeLookup = (_senderId, mails) => ({ guarded: isGuardedSender(mails), mailboxes: [] })
+
+function toSender(mails: Array<ArchiveMail>, unsubscribeOf: UnsubscribeLookup): ArchiveSender {
   const [first] = mails
   return {
     id: first.senderId,
@@ -56,10 +66,11 @@ function toSender(mails: Array<ArchiveMail>): ArchiveSender {
     kept: mails.filter(isGuarded).length,
     accounts: [...new Set(mails.map((m) => m.account))],
     preview: mails.filter((m) => !isGuarded(m)).slice(0, PREVIEW_SIZE).map((m) => m.subject),
+    unsubscribe: unsubscribeOf(first.senderId, mails),
   }
 }
 
-export function summarizeArchive(mails: Array<ArchiveMail>): ArchiveSummary {
+export function summarizeArchive(mails: Array<ArchiveMail>, unsubscribeOf: UnsubscribeLookup = guardOnly): ArchiveSummary {
   const bySender = new Map<string, Array<ArchiveMail>>()
   mails.forEach((mail) => {
     bySender.set(mail.senderId, [...(bySender.get(mail.senderId) ?? []), mail])
@@ -67,7 +78,7 @@ export function summarizeArchive(mails: Array<ArchiveMail>): ArchiveSummary {
   return {
     total: mails.length,
     guarded: mails.filter(isGuarded).length,
-    senders: [...bySender.values()].map(toSender).sort((a, b) => b.count - a.count),
+    senders: [...bySender.values()].map((sender) => toSender(sender, unsubscribeOf)).sort((a, b) => b.count - a.count),
   }
 }
 

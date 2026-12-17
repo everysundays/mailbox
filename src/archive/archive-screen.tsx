@@ -8,6 +8,11 @@ import { formatCount } from "@/home/format"
 import { trashCount } from "@/mail/archive"
 import type { ArchiveSender, ArchiveSummary, TrashBatch } from "@/mail/archive"
 import type { MailSource } from "@/mail/source"
+import { UNSUBSCRIBE_COPY } from "@/unsubscribe/copy"
+import type { UnsubscribeRequest } from "@/unsubscribe/model"
+import { UnsubscribeControl } from "@/unsubscribe/unsubscribe-control"
+import { UnsubscribeNote } from "@/unsubscribe/unsubscribe-note"
+import type { UnsubscribeNoteData } from "@/unsubscribe/unsubscribe-note"
 
 interface DoneRow {
   sender: ArchiveSender
@@ -32,20 +37,32 @@ interface SenderRowProps {
   sender: ArchiveSender
   onTrash: () => void
   onSkip: () => void
+  onUnsubscribe: (request: UnsubscribeRequest) => Promise<void>
 }
 
-function SenderRow({ sender, onTrash, onSkip }: SenderRowProps) {
+function SenderRow({ sender, onTrash, onSkip, onUnsubscribe }: SenderRowProps) {
   const [previewing, setPreviewing] = useState(false)
   return (
     <div className="py-4">
-      <p className="font-medium">{sender.name}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 font-medium">{sender.name}</p>
+        <UnsubscribeControl
+          senderId={sender.id}
+          senderName={sender.name}
+          unsubscribe={sender.unsubscribe}
+          onUnsubscribe={onUnsubscribe}
+        />
+      </div>
       <p className="text-5xl font-semibold tabular-nums">
         {formatCount(sender.count)}
         <span className="ml-2 text-base font-normal text-muted-foreground">{ARCHIVE_COPY.unit}</span>
       </p>
       <p className="mt-1 text-xs text-muted-foreground">
-        {ARCHIVE_COPY.meta(sender.kind, formatCount(sender.unread))}
-        {sender.kept > 0 && ARCHIVE_COPY.kept(formatCount(sender.kept))}
+        {UNSUBSCRIBE_COPY.withAccounts(
+          ARCHIVE_COPY.meta(sender.kind, formatCount(sender.unread)) +
+            (sender.kept > 0 ? ARCHIVE_COPY.kept(formatCount(sender.kept)) : ""),
+          sender.unsubscribe.mailboxes.length
+        )}
       </p>
       <p className="text-xs break-all text-muted-foreground">
         {sender.accounts.join(ARCHIVE_COPY.accountSeparator)}
@@ -81,6 +98,7 @@ export function ArchiveScreen({ initial, source }: ArchiveScreenProps) {
   const [summary, setSummary] = useState(initial)
   const [done, setDone] = useState<Array<DoneRow>>([])
   const [skipped, setSkipped] = useState<Array<string>>([])
+  const [note, setNote] = useState<UnsubscribeNoteData>()
 
   const refresh = async () => setSummary(await source.archiveSenders())
 
@@ -93,6 +111,12 @@ export function ArchiveScreen({ initial, source }: ArchiveScreenProps) {
   const undo = async (row: DoneRow) => {
     await source.undoTrash(row.batch)
     setDone(done.filter((d) => d !== row))
+    await refresh()
+  }
+
+  const unsubscribe = async (sender: ArchiveSender, request: UnsubscribeRequest) => {
+    const result = await source.unsubscribe(request)
+    setNote({ senderName: sender.name, result })
     await refresh()
   }
 
@@ -121,11 +145,13 @@ export function ArchiveScreen({ initial, source }: ArchiveScreenProps) {
                 sender={sender}
                 onTrash={() => void trash(sender)}
                 onSkip={() => setSkipped([...skipped, sender.id])}
+                onUnsubscribe={(request) => unsubscribe(sender, request)}
               />
             </div>
           ))}
         </CardContent>
       </Card>
+      {note && <UnsubscribeNote note={note} onClose={() => setNote(undefined)} />}
     </main>
   )
 }

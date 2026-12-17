@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import type { GmailMessage } from "./api"
+import type { UnsubscribeStatus } from "@/unsubscribe/model"
 
 const DATA_DIR_MODE = 0o700
 const DATABASE_EXTENSION = ".sqlite"
@@ -17,6 +18,7 @@ export interface StoredMessage {
   labels: string[]
   snippet: string
   listUnsubscribe: string
+  listUnsubscribePost: string
   date: number
 }
 
@@ -34,7 +36,17 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS messages_date ON messages (date);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sender_rules (sender_id TEXT PRIMARY KEY, rule TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS unsubscribes (
+  sender_id TEXT PRIMARY KEY,
+  state TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  reason TEXT
+);
 `
+
+const ADDED_COLUMNS = [
+  { table: "messages", column: "list_unsubscribe_post", definition: "TEXT NOT NULL DEFAULT ''" },
+]
 
 interface MessageRow {
   id: string
@@ -44,7 +56,15 @@ interface MessageRow {
   labels: string
   snippet: string
   list_unsubscribe: string
+  list_unsubscribe_post: string
   date: number
+}
+
+interface UnsubscribeRow {
+  sender_id: string
+  state: UnsubscribeStatus["state"]
+  at: number
+  reason: UnsubscribeStatus["reason"] | null
 }
 
 function headerValue(message: GmailMessage, name: string) {
@@ -64,6 +84,7 @@ export function toStoredMessage(message: GmailMessage): StoredMessage {
     labels: message.labelIds,
     snippet: message.snippet,
     listUnsubscribe: headerValue(message, "List-Unsubscribe"),
+    listUnsubscribePost: headerValue(message, "List-Unsubscribe-Post"),
     date: Number(message.internalDate),
   }
 }
@@ -77,6 +98,7 @@ function fromRow(row: MessageRow): StoredMessage {
     labels: JSON.parse(row.labels) as string[],
     snippet: row.snippet,
     listUnsubscribe: row.list_unsubscribe,
+    listUnsubscribePost: row.list_unsubscribe_post,
     date: row.date,
   }
 }
@@ -92,6 +114,15 @@ export class AccountStore {
     mkdirSync(dataDir, { recursive: true, mode: DATA_DIR_MODE })
     this.db = new DatabaseSync(databasePath(dataDir, accountId))
     this.db.exec(SCHEMA)
+    this.addMissingColumns()
+  }
+
+  private addMissingColumns() {
+    ADDED_COLUMNS.forEach(({ table, column, definition }) => {
+      const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as unknown as Array<{ name: string }>
+      if (columns.some((c) => c.name === column)) return
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+    })
   }
 
   close() {
@@ -101,11 +132,12 @@ export class AccountStore {
   upsertMessage(message: StoredMessage) {
     this.db
       .prepare(
-        `INSERT INTO messages (id, thread_id, sender, subject, labels, snippet, list_unsubscribe, date)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO messages (id, thread_id, sender, subject, labels, snippet, list_unsubscribe, list_unsubscribe_post, date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET thread_id = excluded.thread_id, sender = excluded.sender,
            subject = excluded.subject, labels = excluded.labels, snippet = excluded.snippet,
-           list_unsubscribe = excluded.list_unsubscribe, date = excluded.date`
+           list_unsubscribe = excluded.list_unsubscribe,
+           list_unsubscribe_post = excluded.list_unsubscribe_post, date = excluded.date`
       )
       .run(
         message.id,
@@ -115,6 +147,7 @@ export class AccountStore {
         JSON.stringify(message.labels),
         message.snippet,
         message.listUnsubscribe,
+        message.listUnsubscribePost,
         message.date
       )
   }
@@ -151,6 +184,27 @@ export class AccountStore {
         "INSERT INTO sender_rules (sender_id, rule) VALUES (?, ?) ON CONFLICT(sender_id) DO UPDATE SET rule = excluded.rule"
       )
       .run(senderId, rule)
+  }
+
+  unsubscribeStatuses(): Map<string, UnsubscribeStatus> {
+    const rows = this.db
+      .prepare("SELECT sender_id, state, at, reason FROM unsubscribes")
+      .all() as unknown as Array<UnsubscribeRow>
+    return new Map(
+      rows.map((row) => [
+        row.sender_id,
+        row.reason ? { state: row.state, at: row.at, reason: row.reason } : { state: row.state, at: row.at },
+      ])
+    )
+  }
+
+  setUnsubscribeStatus(senderId: string, status: UnsubscribeStatus) {
+    this.db
+      .prepare(
+        `INSERT INTO unsubscribes (sender_id, state, at, reason) VALUES (?, ?, ?, ?)
+         ON CONFLICT(sender_id) DO UPDATE SET state = excluded.state, at = excluded.at, reason = excluded.reason`
+      )
+      .run(senderId, status.state, status.at, status.reason ?? null)
   }
 
   newestMessageDate(): number | undefined {

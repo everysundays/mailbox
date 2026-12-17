@@ -48,7 +48,7 @@ export interface GmailApi {
   untrashMessage: (id: string) => Promise<void>
 }
 
-export const MESSAGE_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe"]
+export const MESSAGE_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe", "List-Unsubscribe-Post"]
 const PAGE_SIZE = 500
 
 function toHeaders(headers: gmail_v1.Schema$MessagePartHeader[] | undefined) {
