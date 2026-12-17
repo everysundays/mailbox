@@ -8,7 +8,6 @@ const DATABASE_EXTENSION = ".sqlite"
 const HISTORY_ID_KEY = "history_id"
 const AUTH_ERROR_KEY = "auth_error"
 const LAST_SYNC_KEY = "last_sync_at"
-const RULE_COUNTS_KEY = "rule_counts"
 
 export interface StoredMessage {
   id: string
@@ -205,15 +204,6 @@ export class AccountStore {
 
   setLastSyncAt(time: number) {
     this.writeMeta(LAST_SYNC_KEY, String(time))
-  }
-
-  ruleCounts(): Record<string, number> {
-    const value = this.readMeta(RULE_COUNTS_KEY)
-    return value === undefined ? {} : JSON.parse(value)
-  }
-
-  setRuleCounts(counts: Record<string, number>) {
-    this.writeMeta(RULE_COUNTS_KEY, JSON.stringify(counts))
   }
 }
 
