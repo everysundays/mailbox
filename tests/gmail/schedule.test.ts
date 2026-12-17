@@ -1,0 +1,144 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { afterEach, beforeEach, expect, test } from "vitest"
+import { syncAccount } from "@/gmail/accounts"
+import type { GmailConfig } from "@/gmail/config"
+import { readGmailConfig } from "@/gmail/config"
+import type { ScheduleDeps } from "@/gmail/schedule"
+import { classifyBySenderRules, intervalMs, runRound } from "@/gmail/schedule"
+import { withStore } from "@/gmail/store"
+import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
+import { FakeGmail, fakeMessage } from "./fake-gmail"
+
+const SHOP_SENDER = "news@shop.example.test"
+const BROKEN = "broken@example.test"
+const WORKING = "working@example.test"
+const MS_PER_MINUTE = 60_000
+const CUSTOM_INTERVAL_MINUTES = 5
+const DEFAULT_INTERVAL_MINUTES = 15
+const BROKEN_TOKEN = "revoked-access"
+const TOKENS = { access_token: "fake-access", refresh_token: "fake-refresh" }
+
+let root: string
+let config: GmailConfig
+let lines: string[]
+
+function connect(emailAddress: string, tokens = TOKENS) {
+  const accountId = accountIdFor(emailAddress)
+  saveAccountFile(config.accountsDir, { accountId, emailAddress, tokens })
+  return accountId
+}
+
+function deps(overrides: Partial<ScheduleDeps> = {}): ScheduleDeps {
+  return {
+    config,
+    apiFor: () => new FakeGmail([fakeMessage("a"), fakeMessage("b")]),
+    log: (line) => lines.push(line),
+    ...overrides,
+  }
+}
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(os.tmpdir(), "mailbox-schedule-"))
+  config = readGmailConfig({
+    MAILBOX_ACCOUNTS_DIR: path.join(root, "accounts"),
+    MAILBOX_DATA_DIR: path.join(root, "data"),
+  })
+  lines = []
+})
+
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+test("interval defaults to 15 minutes and follows config", () => {
+  expect(intervalMs(deps())).toBe(DEFAULT_INTERVAL_MINUTES * MS_PER_MINUTE)
+  const custom = readGmailConfig({
+    MAILBOX_SYNC_INTERVAL_MINUTES: String(CUSTOM_INTERVAL_MINUTES),
+  })
+  expect(intervalMs(deps({ config: custom }))).toBe(
+    CUSTOM_INTERVAL_MINUTES * MS_PER_MINUTE
+  )
+})
+
+test("a round never overlaps another round in the same process", async () => {
+  connect(WORKING)
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const slow = deps({
+    syncOne: async () => {
+      await gate
+      return { kind: "full", fetched: 0, deleted: 0 }
+    },
+  })
+  const first = runRound(slow)
+  const second = await runRound(slow)
+  release()
+  expect(second.state).toBe("skipped")
+  expect((await first).state).toBe("done")
+})
+
+test("a round is skipped while another process holds the lock file", async () => {
+  connect(WORKING)
+  mkdirSync(config.dataDir, { recursive: true })
+  const lock = path.join(config.dataDir, "sync.lock")
+  writeFileSync(lock, "")
+  expect((await runRound(deps())).state).toBe("skipped")
+  rmSync(lock)
+  expect((await runRound(deps())).state).toBe("done")
+  expect(existsSync(lock)).toBe(false)
+})
+
+test("a broken account is skipped, recorded, and the others still sync", async () => {
+  const broken = connect(BROKEN, { ...TOKENS, access_token: BROKEN_TOKEN })
+  const working = connect(WORKING)
+  const failing = new FakeGmail()
+  failing.failWith = Object.assign(new Error("invalid_grant"), { status: 401 })
+  const result = await runRound(
+    deps({
+      apiFor: (tokens) =>
+        tokens.access_token === BROKEN_TOKEN
+          ? failing
+          : new FakeGmail([fakeMessage("a")]),
+    })
+  )
+  expect(result.state).toBe("done")
+  if (result.state !== "done") return
+  const states = Object.fromEntries(
+    result.accounts.map((outcome) => [outcome.accountId, outcome.state])
+  )
+  expect(states).toEqual({ [broken]: "needs_login", [working]: "synced" })
+  expect(
+    withStore(config.dataDir, broken, (store) => store.authError())
+  ).toBeTruthy()
+  expect(lines.join("\n")).not.toContain("@")
+})
+
+test("sender rules are applied after the fetch", async () => {
+  const accountId = connect(WORKING)
+  withStore(config.dataDir, accountId, (store) =>
+    store.setSenderRule(SHOP_SENDER, "drop")
+  )
+  const order: string[] = []
+  const result = await runRound(
+    deps({
+      syncOne: async (inner, id) => {
+        order.push("fetch")
+        return syncAccount(inner, id)
+      },
+      applyRules: async (inner, id) => {
+        order.push("rules")
+        return classifyBySenderRules(inner, id)
+      },
+    })
+  )
+  expect(order).toEqual(["fetch", "rules"])
+  expect(result.state === "done" && result.accounts[0].rules).toEqual({
+    drop: 2,
+  })
+})
