@@ -9,8 +9,11 @@ import type { StoredMessage } from "@/gmail/store"
 import { withStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 import { shortenAsk } from "@/mail/text"
+import { findFinanceDocuments, isFinanceKind } from "@/mail/finance"
 import type {
   Account,
+  FinanceDocument,
+  FinanceQuery,
   MailSource,
   NewSender,
   PersonMail,
@@ -153,6 +156,23 @@ export function createGmailSource(
         unsubscribe: unsubscribeOf(id),
       }
     })
+  }
+
+  const financeDocuments = (query: FinanceQuery): Array<FinanceDocument> => {
+    const docs = allMail()
+      .filter(({ message }) => !message.labels.includes(TRASH_LABEL))
+      .map(({ address, message }) => ({ address, message, kind: kindOf(message) }))
+      .filter(({ kind }) => isFinanceKind(kind))
+      .map(({ address, message, kind }) => ({
+        id: message.id,
+        kind,
+        from: senderName(message.sender),
+        fact: shortenAsk(message.subject),
+        date: message.date,
+        account: address,
+        gmailUrl: `${GMAIL_MESSAGE_URL}${message.threadId}`,
+      }))
+    return findFinanceDocuments(docs, query)
   }
 
   const countByRule = (rule: SenderRule) => {
@@ -340,6 +360,7 @@ export function createGmailSource(
         .filter((mail) => isInbox(mail.message) && isPersonal(mail.message))
         .map(toPerson),
     financeSummary: async () => ({ actions: [], filed: 0, byKind: [] }),
+    financeDocuments: async (query) => financeDocuments(query),
     newSenders: async () => newSenders(),
     autoHandled: async () => ({
       deleted: countByRule("drop"),

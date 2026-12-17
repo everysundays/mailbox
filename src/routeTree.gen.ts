@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ArchiveRouteImport } from './routes/archive'
+import { Route as MoneyIndexRouteImport } from './routes/money.index'
+import { Route as MoneyKindRouteImport } from './routes/money.$kind'
 import { Route as ApiAccountsCallbackRouteImport } from './routes/api/accounts/callback'
 import { Route as ApiAccountsConnectRouteImport } from './routes/api/accounts/connect'
 
@@ -22,6 +24,16 @@ const IndexRoute = IndexRouteImport.update({
 const ArchiveRoute = ArchiveRouteImport.update({
   id: '/archive',
   path: '/archive',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MoneyIndexRoute = MoneyIndexRouteImport.update({
+  id: '/money/',
+  path: '/money/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MoneyKindRoute = MoneyKindRouteImport.update({
+  id: '/money/$kind',
+  path: '/money/$kind',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAccountsCallbackRoute = ApiAccountsCallbackRouteImport.update({
@@ -38,12 +50,16 @@ const ApiAccountsConnectRoute = ApiAccountsConnectRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/archive': typeof ArchiveRoute
+  '/money/$kind': typeof MoneyKindRoute
+  '/money/': typeof MoneyIndexRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
   '/api/accounts/connect': typeof ApiAccountsConnectRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/archive': typeof ArchiveRoute
+  '/money/$kind': typeof MoneyKindRoute
+  '/money': typeof MoneyIndexRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
   '/api/accounts/connect': typeof ApiAccountsConnectRoute
 }
@@ -51,19 +67,34 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/archive': typeof ArchiveRoute
+  '/money/$kind': typeof MoneyKindRoute
+  '/money/': typeof MoneyIndexRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
   '/api/accounts/connect': typeof ApiAccountsConnectRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/archive' | '/api/accounts/callback' | '/api/accounts/connect'
+    | '/'
+    | '/archive'
+    | '/money/$kind'
+    | '/money/'
+    | '/api/accounts/callback'
+    | '/api/accounts/connect'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/archive' | '/api/accounts/callback' | '/api/accounts/connect'
+  to:
+    | '/'
+    | '/archive'
+    | '/money/$kind'
+    | '/money'
+    | '/api/accounts/callback'
+    | '/api/accounts/connect'
   id:
     | '__root__'
     | '/'
     | '/archive'
+    | '/money/$kind'
+    | '/money/'
     | '/api/accounts/callback'
     | '/api/accounts/connect'
   fileRoutesById: FileRoutesById
@@ -71,6 +102,8 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ArchiveRoute: typeof ArchiveRoute
+  MoneyKindRoute: typeof MoneyKindRoute
+  MoneyIndexRoute: typeof MoneyIndexRoute
   ApiAccountsCallbackRoute: typeof ApiAccountsCallbackRoute
   ApiAccountsConnectRoute: typeof ApiAccountsConnectRoute
 }
@@ -89,6 +122,20 @@ declare module '@tanstack/react-router' {
       path: '/archive'
       fullPath: '/archive'
       preLoaderRoute: typeof ArchiveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/money/': {
+      id: '/money/'
+      path: '/money'
+      fullPath: '/money/'
+      preLoaderRoute: typeof MoneyIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/money/$kind': {
+      id: '/money/$kind'
+      path: '/money/$kind'
+      fullPath: '/money/$kind'
+      preLoaderRoute: typeof MoneyKindRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/accounts/callback': {
@@ -111,6 +158,8 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ArchiveRoute: ArchiveRoute,
+  MoneyKindRoute: MoneyKindRoute,
+  MoneyIndexRoute: MoneyIndexRoute,
   ApiAccountsCallbackRoute: ApiAccountsCallbackRoute,
   ApiAccountsConnectRoute: ApiAccountsConnectRoute,
 }

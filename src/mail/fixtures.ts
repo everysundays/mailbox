@@ -1,6 +1,7 @@
 import type {
   Account,
   AutoHandled,
+  FinanceDocument,
   FinanceSummary,
   MailSource,
   NewSender,
@@ -10,6 +11,7 @@ import type {
 } from "@/mail/source"
 import { isGuardedSender, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
 import type { ArchiveMail, TrashBatch } from "@/mail/archive"
+import { findFinanceDocuments } from "@/mail/finance"
 import { ONE_CLICK_BODY, parseListUnsubscribe } from "@/unsubscribe/headers"
 import { senderMailbox } from "@/unsubscribe/model"
 import type { SenderMailbox, SenderUnsubscribe, UnsubscribeOutcome, UnsubscribeStatus } from "@/unsubscribe/model"
@@ -68,7 +70,7 @@ const PEOPLE: Array<PersonMail> = [
 ]
 
 const FINANCE: FinanceSummary = {
-  actions: [{ id: "f1", from: "ธนาคาร", fact: "บัตรเครดิตครบกำหนดชำระ 20 ธ.ค." }],
+  actions: [{ id: "f1", from: "ธนาคาร", fact: "บัตรเครดิตครบกำหนดชำระ 20 ธ.ค.", account: "me@example.com" }],
   filed: 9,
   byKind: [
     { kind: "ใบเสร็จ", count: 6 },
@@ -76,6 +78,25 @@ const FINANCE: FinanceSummary = {
     { kind: "ธนาคาร", count: 1 },
   ],
 }
+
+const FIXTURE_GMAIL_URL = "https://mail.google.com/mail/u/0/#inbox/"
+
+const FINANCE_SEEDS: Array<Omit<FinanceDocument, "gmailUrl">> = [
+  { id: "d1", kind: "ใบเสร็จ", from: "ร้านกาแฟ", fact: "ใบเสร็จ 145 บาท", date: Date.UTC(2026, 11, 16), account: "me@example.com" },
+  { id: "d2", kind: "ใบเสร็จ", from: "บริการคลาวด์", fact: "ใบเสร็จ 20 USD", date: Date.UTC(2026, 11, 3), account: "studio@example.com" },
+  { id: "d3", kind: "ใบเสร็จ", from: "ร้านกาแฟ", fact: "ใบเสร็จ 120 บาท", date: Date.UTC(2026, 10, 28), account: "me@example.com" },
+  { id: "d4", kind: "ใบเสร็จ", from: "ร้านหนังสือ", fact: "ใบเสร็จ 380 บาท", date: Date.UTC(2026, 10, 22), account: "me@example.com" },
+  { id: "d5", kind: "ใบเสร็จ", from: "ร้านอาหาร", fact: "ใบเสร็จ 1,240 บาท", date: Date.UTC(2026, 10, 12), account: "studio@example.com" },
+  { id: "d6", kind: "ใบเสร็จ", from: "บริการเพลง", fact: "ใบเสร็จ 149 บาท", date: Date.UTC(2026, 10, 1), account: "me@example.com" },
+  { id: "d7", kind: "โอนเงิน", from: "ธนาคาร", fact: "โอนเข้า 12,000 บาท", date: Date.UTC(2026, 11, 14), account: "studio@example.com" },
+  { id: "d8", kind: "โอนเงิน", from: "ธนาคาร", fact: "โอนออก 3,500 บาท", date: Date.UTC(2026, 11, 5), account: "me@example.com" },
+  { id: "d9", kind: "ธนาคาร", from: "ธนาคาร", fact: "บัตรเครดิตครบกำหนด 20 ธ.ค.", date: Date.UTC(2026, 11, 15), account: "me@example.com" },
+]
+
+const FINANCE_DOCUMENTS: Array<FinanceDocument> = FINANCE_SEEDS.map((seed) => ({
+  ...seed,
+  gmailUrl: `${FIXTURE_GMAIL_URL}${seed.id}`,
+}))
 
 const NEW_SENDERS: Array<NewSenderSeed> = [
   { id: "n1", name: "LinkedIn", kind: "แจ้งเตือนงาน", count: 11, lastSubject: "งานใหม่ที่ตรงกับคุณ 24 ตำแหน่ง", suggested: "drop" },
@@ -258,6 +279,7 @@ export function createFixtureSource(
     accounts: async () => data.accounts,
     peopleMails: async () => data.people.filter((p) => !sent.some((s) => s.mailId === p.id)),
     financeSummary: async () => data.finance,
+    financeDocuments: async (query) => findFinanceDocuments(FINANCE_DOCUMENTS, query),
     newSenders: async () =>
       data.newSenders.filter((s) => !hasRule(s.id)).map((s) => ({ ...s, unsubscribe: unsubscribeOf(s.id) })),
     autoHandled: async () => data.autoHandled,

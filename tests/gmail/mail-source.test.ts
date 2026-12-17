@@ -202,3 +202,29 @@ test("gmail undo ignores ids that are not trashed mail of that sender", async ()
   await source.undoTrash({ senderId: NEWS_SENDER, ids: ["x1"] })
   expect(gmail.calls).not.toContain("untrashMessage")
 })
+
+test("gmail finance documents come from stored mail whose kind is a finance kind", async () => {
+  gmail.messages.set(
+    "bank",
+    fakeMessage("bank", {
+      headers: [
+        { name: "From", value: "Bank <alerts@bank.example.test>" },
+        { name: "Subject", value: "Card statement 2,400" },
+      ],
+    })
+  )
+  const { source } = await connectedSource((message) =>
+    message.id === "bank" ? "ธนาคาร" : ADVERT_KIND
+  )
+  const docs = await source.financeDocuments({})
+  expect(docs).toEqual([
+    expect.objectContaining({ id: "bank", kind: "ธนาคาร", from: "Bank", account: FAKE_ADDRESS }),
+  ])
+  expect(await source.financeDocuments({ text: "2400" })).toHaveLength(1)
+  expect(await source.financeDocuments({ kind: "ภาษี" })).toEqual([])
+})
+
+test("gmail mail of unknown kind yields no finance documents", async () => {
+  const { source } = await connectedSource()
+  expect(await source.financeDocuments({})).toEqual([])
+})

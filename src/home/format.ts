@@ -7,10 +7,13 @@ function partOf(date: Date, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat(DISPLAY_LOCALE, { ...options, timeZone: DISPLAY_TIME_ZONE }).format(date)
 }
 
+export function formatDate(date: Date): string {
+  return partOf(date, { day: "numeric", month: "short" })
+}
+
 export function formatDay(date: Date): string {
   const weekday = partOf(date, { weekday: "narrow" })
-  const dayMonth = partOf(date, { day: "numeric", month: "short" })
-  return `${weekday}${WEEKDAY_MARK} ${dayMonth}`
+  return `${weekday}${WEEKDAY_MARK} ${formatDate(date)}`
 }
 
 export function formatCount(n: number): string {
