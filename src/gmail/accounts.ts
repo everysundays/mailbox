@@ -1,0 +1,68 @@
+import type { GmailApi } from "./api"
+import type { GmailConfig } from "./config"
+import { authFailureReason } from "./errors"
+import type { OAuthClient } from "./oauth"
+import type { AccountStore } from "./store"
+import { AccountStore as Store } from "./store"
+import type { SyncResult } from "./sync"
+import { syncMessages } from "./sync"
+import type { StoredTokens } from "./tokens"
+import { accountIdFor, loadAccountFile, saveAccountFile } from "./tokens"
+
+export type GmailApiFactory = (tokens: StoredTokens) => GmailApi
+
+export interface AccountDeps {
+  config: GmailConfig
+  apiFor: GmailApiFactory
+  now?: () => number
+}
+
+export async function connectAccount(
+  deps: AccountDeps,
+  oauth: OAuthClient,
+  code: string
+) {
+  const tokens = await oauth.exchangeCode(code)
+  const { emailAddress } = await deps.apiFor(tokens).getProfile()
+  if (!emailAddress)
+    throw new Error("Google did not return the account address")
+  const accountId = accountIdFor(emailAddress)
+  saveAccountFile(deps.config.accountsDir, { accountId, emailAddress, tokens })
+  return accountId
+}
+
+async function syncWithStore(
+  deps: AccountDeps,
+  store: AccountStore,
+  tokens: StoredTokens
+): Promise<SyncResult | undefined> {
+  const now = deps.now ?? Date.now
+  try {
+    const result = await syncMessages(
+      deps.apiFor(tokens),
+      store,
+      deps.config.fullSyncLimit
+    )
+    store.setAuthError(undefined)
+    store.setLastSyncAt(now())
+    return result
+  } catch (error) {
+    const reason =
+      authFailureReason(error) ?? authFailureReason((error as Error).cause)
+    if (!reason) throw error
+    store.setAuthError(reason)
+    return undefined
+  }
+}
+
+export async function syncAccount(deps: AccountDeps, accountId: string) {
+  const { tokens } = loadAccountFile(deps.config.accountsDir, accountId)
+  const store = new Store(deps.config.dataDir, accountId)
+  try {
+    return await syncWithStore(deps, store, tokens)
+  } catch (error) {
+    throw new Error(`Sync failed for account ${accountId}`, { cause: error })
+  } finally {
+    store.close()
+  }
+}
