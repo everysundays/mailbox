@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_date ON messages (date);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sender_rules (sender_id TEXT PRIMARY KEY, rule TEXT NOT NULL);
 `
 
 interface MessageRow {
@@ -131,6 +132,21 @@ export class AccountStore {
       .prepare("SELECT * FROM messages WHERE date >= ? ORDER BY date DESC")
       .all(since) as unknown as MessageRow[]
     return rows.map(fromRow)
+  }
+
+  senderRules(): Map<string, string> {
+    const rows = this.db
+      .prepare("SELECT sender_id, rule FROM sender_rules")
+      .all() as unknown as Array<{ sender_id: string; rule: string }>
+    return new Map(rows.map((row) => [row.sender_id, row.rule]))
+  }
+
+  setSenderRule(senderId: string, rule: string) {
+    this.db
+      .prepare(
+        "INSERT INTO sender_rules (sender_id, rule) VALUES (?, ?) ON CONFLICT(sender_id) DO UPDATE SET rule = excluded.rule"
+      )
+      .run(senderId, rule)
   }
 
   newestMessageDate(): number | undefined {

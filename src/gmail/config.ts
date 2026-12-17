@@ -8,6 +8,7 @@ export const GMAIL_SCOPES = [
 const DEFAULT_ACCOUNTS_DIR = "accounts"
 const DEFAULT_DATA_DIR = "data"
 const DEFAULT_QUIET_DAYS = 14
+const DEFAULT_RECENT_DAYS = 7
 const DEFAULT_FULL_SYNC_LIMIT = 2000
 
 export interface GmailConfig {
@@ -17,6 +18,7 @@ export interface GmailConfig {
   accountsDir: string
   dataDir: string
   quietDays: number
+  recentDays: number
   fullSyncLimit: number
 }
 
@@ -36,6 +38,7 @@ export function readGmailConfig(env: Env = process.env): GmailConfig {
     accountsDir: path.resolve(env.MAILBOX_ACCOUNTS_DIR ?? DEFAULT_ACCOUNTS_DIR),
     dataDir: path.resolve(env.MAILBOX_DATA_DIR ?? DEFAULT_DATA_DIR),
     quietDays: positiveNumber(env.MAILBOX_QUIET_DAYS, DEFAULT_QUIET_DAYS),
+    recentDays: positiveNumber(env.MAILBOX_RECENT_DAYS, DEFAULT_RECENT_DAYS),
     fullSyncLimit: positiveNumber(
       env.MAILBOX_FULL_SYNC_LIMIT,
       DEFAULT_FULL_SYNC_LIMIT
