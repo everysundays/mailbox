@@ -5,8 +5,11 @@ import type {
   MailSource,
   NewSender,
   PersonMail,
+  SenderRule,
   SenderRuleChoice,
 } from "@/mail/source"
+import { restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
+import type { ArchiveMail, TrashBatch } from "@/mail/archive"
 
 export type FixtureDay = "normal" | "empty"
 
@@ -74,7 +77,47 @@ const NEW_SENDERS: Array<NewSender> = [
 ]
 
 const AUTO_HANDLED: AutoHandled = { deleted: 31, kept: 7 }
-const ARCHIVE_BACKLOG = 3340
+
+interface ArchiveSenderSeed {
+  id: string
+  name: string
+  kind: string
+  count: number
+  unread: number
+  guardedKind: number
+  repliedTo: number
+  accounts: Array<string>
+  subject: string
+}
+
+const ARCHIVE_SEEDS: Array<ArchiveSenderSeed> = [
+  { id: "a2", name: "แจ้งเตือนจากบริการ 37 ราย", kind: "แจ้งเตือน", count: 618, unread: 618, guardedKind: 41, repliedTo: 0, accounts: ["user1@example.com", "user2@example.com"], subject: "มีการเข้าสู่ระบบใหม่" },
+  { id: "a3", name: "โฆษณาจากร้านค้า 22 ราย", kind: "โฆษณา", count: 253, unread: 253, guardedKind: 0, repliedTo: 0, accounts: ["user1@example.com"], subject: "ลดทั้งร้านสุดสัปดาห์นี้" },
+  { id: "a1", name: "LinkedIn", kind: "แจ้งเตือนงาน", count: 214, unread: 214, guardedKind: 0, repliedTo: 0, accounts: ["user1@example.com", "user2@example.com", "user3@example.com"], subject: "งานใหม่ที่ตรงกับคุณ" },
+  { id: "a4", name: "จดหมายข่าว 12 ราย", kind: "จดหมายข่าว", count: 140, unread: 96, guardedKind: 0, repliedTo: 0, accounts: ["user1@example.com"], subject: "สรุปประจำสัปดาห์" },
+  { id: "a5", name: "บัตรเครดิต", kind: "โฆษณา", count: 88, unread: 80, guardedKind: 0, repliedTo: 6, accounts: ["user1@example.com"], subject: "รับเครดิตเงินคืน 10%" },
+]
+
+const GUARDED_FIXTURE_KIND = "ธนาคาร"
+
+export const ARCHIVE_SENDER_IDS = ARCHIVE_SEEDS.map((seed) => seed.id)
+
+function seedMails(seed: ArchiveSenderSeed): Array<ArchiveMail> {
+  const plain = seed.count - seed.guardedKind - seed.repliedTo
+  return Array.from({ length: seed.count }, (_, i) => ({
+    id: `${seed.id}-${i}`,
+    senderId: seed.id,
+    senderName: seed.name,
+    kind: i >= plain && i < plain + seed.guardedKind ? GUARDED_FIXTURE_KIND : seed.kind,
+    account: seed.accounts[i % seed.accounts.length],
+    subject: `${seed.subject} #${i + 1}`,
+    unread: i < seed.unread,
+    repliedTo: i >= plain + seed.guardedKind,
+  }))
+}
+
+const ARCHIVE_MAILS = ARCHIVE_SEEDS.flatMap(seedMails)
+const ARCHIVE_BACKLOG = ARCHIVE_MAILS.length
 
 const DAYS: Record<FixtureDay, FixtureData> = {
   normal: {
@@ -103,17 +146,25 @@ export interface SentReply {
 export interface FixtureMailSource extends MailSource {
   sent: Array<SentReply>
   rules: Array<SenderRuleChoice>
+  trash: Array<string>
 }
 
 export function createFixtureSource(day: FixtureDay = "normal"): FixtureMailSource {
   const data = DAYS[day]
   const rules: Array<SenderRuleChoice> = []
   const sent: Array<SentReply> = []
+  const trash: Array<string> = []
+  const archive = () => ARCHIVE_MAILS.filter((m) => !trash.includes(m.id))
   const hasRule = (senderId: string) => rules.some((r) => r.senderId === senderId)
+  const setRule = (senderId: string, rule: SenderRule | undefined) => {
+    const others = rules.filter((r) => r.senderId !== senderId)
+    rules.splice(0, rules.length, ...others, ...(rule ? [{ senderId, rule }] : []))
+  }
 
   return {
     rules,
     sent,
+    trash,
     accounts: async () => data.accounts,
     peopleMails: async () => data.people.filter((p) => !sent.some((s) => s.mailId === p.id)),
     financeSummary: async () => data.finance,
@@ -125,6 +176,23 @@ export function createFixtureSource(day: FixtureDay = "normal"): FixtureMailSour
     },
     sendReply: async (mailId, body) => {
       sent.push({ mailId, body })
+    },
+    archiveSenders: async () => summarizeArchive(archive()),
+    trashSender: async (senderId): Promise<TrashBatch> => {
+      const ids = trashableIds(archive(), senderId)
+      trash.push(...ids)
+      const previous = rules.find((r) => r.senderId === senderId)
+      setRule(senderId, "drop")
+      return previous ? { senderId, ids, previousRule: previous.rule } : { senderId, ids }
+    },
+    undoTrash: async (batch) => {
+      const back = restorableIds(
+        batch,
+        (id) => trash.includes(id) && ARCHIVE_MAILS.some((m) => m.id === id && m.senderId === batch.senderId)
+      )
+      const kept = trash.filter((id) => !back.includes(id))
+      trash.splice(0, trash.length, ...kept)
+      setRule(batch.senderId, batch.previousRule)
     },
   }
 }

@@ -142,6 +142,10 @@ export class AccountStore {
     return new Map(rows.map((row) => [row.sender_id, row.rule]))
   }
 
+  deleteSenderRule(senderId: string) {
+    this.db.prepare("DELETE FROM sender_rules WHERE sender_id = ?").run(senderId)
+  }
+
   setSenderRule(senderId: string, rule: string) {
     this.db
       .prepare(

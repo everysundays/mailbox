@@ -1,0 +1,87 @@
+import type { SenderRule } from "@/mail/source"
+
+export const PREVIEW_SIZE = 3
+
+export const UNKNOWN_KIND = ""
+
+export const PROTECTED_KINDS: ReadonlyArray<string> = ["ใบเสร็จ", "ภาษี", "โอนเงิน", "ธนาคาร", "หน่วยราชการ"]
+
+export interface ArchiveMail {
+  id: string
+  senderId: string
+  senderName: string
+  kind: string
+  account: string
+  subject: string
+  unread: boolean
+  repliedTo: boolean
+}
+
+export interface ArchiveSender {
+  id: string
+  name: string
+  kind: string
+  count: number
+  unread: number
+  kept: number
+  accounts: Array<string>
+  preview: Array<string>
+}
+
+export interface ArchiveSummary {
+  total: number
+  guarded: number
+  senders: Array<ArchiveSender>
+}
+
+export interface TrashBatch {
+  senderId: string
+  ids: Array<string>
+  previousRule?: SenderRule
+  failure?: string
+}
+
+export function isGuarded(mail: ArchiveMail) {
+  return mail.repliedTo || mail.kind === UNKNOWN_KIND || PROTECTED_KINDS.includes(mail.kind)
+}
+
+function toSender(mails: Array<ArchiveMail>): ArchiveSender {
+  const [first] = mails
+  return {
+    id: first.senderId,
+    name: first.senderName,
+    kind: first.kind,
+    count: mails.length,
+    unread: mails.filter((m) => m.unread).length,
+    kept: mails.filter(isGuarded).length,
+    accounts: [...new Set(mails.map((m) => m.account))],
+    preview: mails.filter((m) => !isGuarded(m)).slice(0, PREVIEW_SIZE).map((m) => m.subject),
+  }
+}
+
+export function summarizeArchive(mails: Array<ArchiveMail>): ArchiveSummary {
+  const bySender = new Map<string, Array<ArchiveMail>>()
+  mails.forEach((mail) => {
+    bySender.set(mail.senderId, [...(bySender.get(mail.senderId) ?? []), mail])
+  })
+  return {
+    total: mails.length,
+    guarded: mails.filter(isGuarded).length,
+    senders: [...bySender.values()].map(toSender).sort((a, b) => b.count - a.count),
+  }
+}
+
+export function trashableIds(mails: Array<ArchiveMail>, senderId: string): Array<string> {
+  return mails.filter((m) => m.senderId === senderId && !isGuarded(m)).map((m) => m.id)
+}
+
+export function trashCount(sender: ArchiveSender) {
+  return sender.count - sender.kept
+}
+
+export function restorableIds(
+  batch: TrashBatch,
+  trashedOfSender: (id: string) => boolean
+): Array<string> {
+  return batch.ids.filter(trashedOfSender)
+}

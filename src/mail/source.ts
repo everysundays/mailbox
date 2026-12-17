@@ -1,3 +1,5 @@
+import type { ArchiveSummary, TrashBatch } from "@/mail/archive"
+
 export type AccountState = "ok" | "quiet" | "needs_login"
 
 export interface Account {
@@ -65,4 +67,7 @@ export interface MailSource {
   archiveBacklog: () => Promise<number>
   saveSenderRules: (rules: Array<SenderRuleChoice>) => Promise<void>
   sendReply: (mailId: string, body: string) => Promise<void>
+  archiveSenders: () => Promise<ArchiveSummary>
+  trashSender: (senderId: string) => Promise<TrashBatch>
+  undoTrash: (batch: TrashBatch) => Promise<void>
 }

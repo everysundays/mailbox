@@ -19,6 +19,8 @@ export function AutoHandledCard({ auto }: { auto: AutoHandled }) {
   )
 }
 
+export const ARCHIVE_PATH = "/archive"
+
 export function ArchiveEntryCard({ backlog }: { backlog: number }) {
   return (
     <Card className="py-4">
@@ -27,8 +29,8 @@ export function ArchiveEntryCard({ backlog }: { backlog: number }) {
           <p className="font-medium">{COPY.archiveTitle}</p>
           <p className="text-muted-foreground">{COPY.archiveLeft(formatCount(backlog))}</p>
         </div>
-        <Button variant="outline" className="h-11">
-          {COPY.archiveStart}
+        <Button variant="outline" className="h-11" asChild>
+          <a href={ARCHIVE_PATH}>{COPY.archiveStart}</a>
         </Button>
       </CardContent>
     </Card>
