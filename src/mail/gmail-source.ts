@@ -1,4 +1,8 @@
+import type { GmailApiFactory } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
+import { googleAccountDeps } from "@/gmail/google"
+import { summarizeArchive, trashableIds } from "@/mail/archive"
+import type { ArchiveMail, TrashBatch } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
 import type { StoredMessage } from "@/gmail/store"
@@ -17,6 +21,9 @@ import type {
 const DAY_MS = 24 * 60 * 60 * 1000
 const CONNECT_PATH = "/api/accounts/connect"
 const INBOX_LABEL = "INBOX"
+const TRASH_LABEL = "TRASH"
+const SENT_LABEL = "SENT"
+const UNREAD_LABEL = "UNREAD"
 const CATEGORY_PREFIX = "CATEGORY_"
 const PERSONAL_CATEGORY = "CATEGORY_PERSONAL"
 const GMAIL_MESSAGE_URL = "https://mail.google.com/mail/#all/"
@@ -57,7 +64,8 @@ function isPersonal(message: StoredMessage) {
 
 export function createGmailSource(
   config: GmailConfig = readGmailConfig(),
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  apiFor: GmailApiFactory = googleAccountDeps(config).apiFor
 ): MailSource {
   const accountIds = () => listAccountIds(config.accountsDir)
   const addressOf = (accountId: string) =>
@@ -148,7 +156,82 @@ export function createGmailSource(
     )
   }
 
+  const archiveMail = (): Array<AccountMail> =>
+    allMail().filter(
+      ({ message }) =>
+        !isInbox(message) &&
+        !message.labels.includes(TRASH_LABEL) &&
+        !message.labels.includes(SENT_LABEL)
+    )
+
+  const toArchiveMails = (mails: Array<AccountMail>): Array<ArchiveMail> => {
+    const repliedThreads = new Set(
+      allMail()
+        .filter(({ message }) => message.labels.includes(SENT_LABEL))
+        .map(({ message }) => message.threadId)
+    )
+    return mails.map(({ address, message }) => ({
+      id: message.id,
+      senderId: senderAddress(message.sender),
+      senderName: senderName(message.sender),
+      kind: "",
+      account: address,
+      subject: message.subject,
+      unread: message.labels.includes(UNREAD_LABEL),
+      repliedTo: repliedThreads.has(message.threadId),
+    }))
+  }
+
+  const relabel = async (
+    ids: Array<string>,
+    move: (api: ReturnType<GmailApiFactory>, id: string) => Promise<void>,
+    labelsAfter: (labels: Array<string>) => Array<string>
+  ) => {
+    const wanted = new Set(ids)
+    for (const accountId of accountIds()) {
+      const api = apiFor(loadAccountFile(config.accountsDir, accountId).tokens)
+      const mine = withStore(config.dataDir, accountId, (store) =>
+        store.messagesSince(0).filter((message) => wanted.has(message.id))
+      )
+      for (const message of mine) {
+        try {
+          await move(api, message.id)
+        } catch (cause) {
+          throw new Error(
+            `moving message ${message.id} of account ${addressOf(accountId)} failed`,
+            { cause }
+          )
+        }
+        withStore(config.dataDir, accountId, (store) =>
+          store.upsertMessage({ ...message, labels: labelsAfter(message.labels) })
+        )
+      }
+    }
+  }
+
+  const trashSender = async (senderId: string): Promise<TrashBatch> => {
+    const ids = trashableIds(toArchiveMails(archiveMail()), senderId)
+    await relabel(
+      ids,
+      (api, id) => api.trashMessage(id),
+      (labels) => [...labels, TRASH_LABEL]
+    )
+    await saveSenderRules([{ senderId, rule: "drop" }])
+    return { senderId, ids }
+  }
+
+  const undoTrash = async (batch: TrashBatch) => {
+    await relabel(
+      batch.ids,
+      (api, id) => api.untrashMessage(id),
+      (labels) => labels.filter((label) => label !== TRASH_LABEL)
+    )
+  }
+
   return {
+    archiveSenders: async () => summarizeArchive(toArchiveMails(archiveMail())),
+    trashSender,
+    undoTrash,
     accounts: async () => accountIds().map(toAccount),
     peopleMails: async () =>
       recentMail()

@@ -59,6 +59,22 @@ export class FakeGmail implements GmailApi {
     }
   }
 
+  async trashMessage(id: string) {
+    this.guard("trashMessage")
+    this.relabel(id, (labels) => [...labels.filter((l) => l !== "TRASH"), "TRASH"])
+  }
+
+  async untrashMessage(id: string) {
+    this.guard("untrashMessage")
+    this.relabel(id, (labels) => labels.filter((l) => l !== "TRASH"))
+  }
+
+  private relabel(id: string, change: (labels: string[]) => string[]) {
+    const message = this.messages.get(id)
+    if (!message) throw Object.assign(new Error("Not Found"), { status: 404 })
+    this.messages.set(id, { ...message, labelIds: change(message.labelIds) })
+  }
+
   async getMessage(id: string) {
     this.guard("getMessage")
     const message = this.messages.get(id)

@@ -50,8 +50,8 @@ test("empty day shows no people, auto-handled split, finance and archive entry",
   expect(screen.getByText("ลบ 31 · เก็บ 7 · ไม่มีผู้ส่งใหม่")).toBeTruthy()
   expect(screen.getByTestId("finance")).toBeTruthy()
   expect(screen.getByText("ล้าง archive")).toBeTruthy()
-  expect(screen.getByText("ยังเหลือ 3,340 ฉบับ")).toBeTruthy()
-  expect(screen.getByRole("button", { name: "เริ่มล้าง" })).toBeTruthy()
+  expect(screen.getByText("ยังเหลือ 1,313 ฉบับ")).toBeTruthy()
+  expect(screen.getByRole("link", { name: "เริ่มล้าง" }).getAttribute("href")).toBe("/archive")
 })
 
 test("apply and remember saves rules and removes those senders from new senders", async () => {

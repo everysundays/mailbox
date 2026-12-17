@@ -44,6 +44,8 @@ export interface GmailApi {
     startHistoryId: string,
     pageToken?: string
   ) => Promise<HistoryPage>
+  trashMessage: (id: string) => Promise<void>
+  untrashMessage: (id: string) => Promise<void>
 }
 
 export const MESSAGE_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe"]
@@ -113,6 +115,12 @@ export function createGmailApi(auth: OAuth2Client): GmailApi {
         ),
         nextPageToken: data.nextPageToken ?? undefined,
       }
+    },
+    async trashMessage(id) {
+      await gmail.users.messages.trash({ userId, id })
+    },
+    async untrashMessage(id) {
+      await gmail.users.messages.untrash({ userId, id })
     },
     async getMessage(id) {
       const { data } = await gmail.users.messages.get({

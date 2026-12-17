@@ -10,12 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ArchiveRouteImport } from './routes/archive'
 import { Route as ApiAccountsCallbackRouteImport } from './routes/api/accounts/callback'
 import { Route as ApiAccountsConnectRouteImport } from './routes/api/accounts/connect'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArchiveRoute = ArchiveRouteImport.update({
+  id: '/archive',
+  path: '/archive',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAccountsCallbackRoute = ApiAccountsCallbackRouteImport.update({
@@ -31,30 +37,40 @@ const ApiAccountsConnectRoute = ApiAccountsConnectRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/archive': typeof ArchiveRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
   '/api/accounts/connect': typeof ApiAccountsConnectRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/archive': typeof ArchiveRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
   '/api/accounts/connect': typeof ApiAccountsConnectRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/archive': typeof ArchiveRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
   '/api/accounts/connect': typeof ApiAccountsConnectRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/accounts/callback' | '/api/accounts/connect'
+  fullPaths:
+    '/' | '/archive' | '/api/accounts/callback' | '/api/accounts/connect'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/accounts/callback' | '/api/accounts/connect'
-  id: '__root__' | '/' | '/api/accounts/callback' | '/api/accounts/connect'
+  to: '/' | '/archive' | '/api/accounts/callback' | '/api/accounts/connect'
+  id:
+    | '__root__'
+    | '/'
+    | '/archive'
+    | '/api/accounts/callback'
+    | '/api/accounts/connect'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ArchiveRoute: typeof ArchiveRoute
   ApiAccountsCallbackRoute: typeof ApiAccountsCallbackRoute
   ApiAccountsConnectRoute: typeof ApiAccountsConnectRoute
 }
@@ -66,6 +82,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/archive': {
+      id: '/archive'
+      path: '/archive'
+      fullPath: '/archive'
+      preLoaderRoute: typeof ArchiveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/accounts/callback': {
@@ -87,6 +110,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ArchiveRoute: ArchiveRoute,
   ApiAccountsCallbackRoute: ApiAccountsCallbackRoute,
   ApiAccountsConnectRoute: ApiAccountsConnectRoute,
 }
