@@ -14,7 +14,7 @@ export const COPY = {
   financeFiled: (n: number) => `จัดเก็บเอกสารการเงินแล้ว ${n} ฉบับ · ค้นหาได้`,
   newSendersTitle: (n: number) => `ผู้ส่งใหม่ ${n}`,
   rememberedNote: (n: number) => `ผู้ส่งที่จำไว้ จัดให้เองแล้ว ${n} ฉบับ`,
-  senderMeta: (count: number, kind: string) => `· ${count} ฉบับ · ${kind}`,
+  senderMeta: (count: number) => `· ${count} ฉบับ`,
   rules: { keep: "เก็บเสมอ", look: "ให้ดู", drop: "ลบเสมอ" },
   apply: "ใช้ตามนี้ และจำไว้",
   autoHandled: (n: number) => `จัดให้เองแล้ว ${n} ฉบับ จากผู้ส่งที่จำไว้`,

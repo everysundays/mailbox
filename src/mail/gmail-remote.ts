@@ -7,6 +7,7 @@ import type {
   SenderRule,
   SenderRuleChoice,
 } from "@/mail/source"
+import type { UnsubscribeRequest } from "@/unsubscribe/model"
 
 const isSenderRule = (value: unknown): value is SenderRule =>
   SENDER_RULES.some((rule) => rule === value)
@@ -73,6 +74,29 @@ export function validateBatch(input: unknown): TrashBatch {
     ? base
     : { ...base, previousRule }
 }
+
+export function validateUnsubscribeRequest(input: unknown): UnsubscribeRequest {
+  const request = input as
+    | { senderId?: unknown; accounts?: unknown; dropAfter?: unknown }
+    | null
+  const accounts = request?.accounts
+  if (
+    typeof request?.senderId !== "string" ||
+    request.senderId.length === 0 ||
+    !Array.isArray(accounts) ||
+    !accounts.every((account) => typeof account === "string") ||
+    typeof request.dropAfter !== "boolean"
+  ) {
+    throw new Error(
+      "Unsubscribing needs { senderId, accounts: string[], dropAfter: boolean }"
+    )
+  }
+  return { senderId: request.senderId, accounts, dropAfter: request.dropAfter }
+}
+
+const unsubscribeFn = createServerFn({ method: "POST" })
+  .validator(validateUnsubscribeRequest)
+  .handler(async ({ data }) => (await gmailSource()).unsubscribe(data))
 
 function optionalText(value: unknown): value is string | undefined {
   return value === undefined || typeof value === "string"
@@ -141,4 +165,5 @@ export const gmailRemoteSource: MailSource = {
   archiveSenders: () => archiveSendersFn(),
   trashSender: (senderId) => trashSenderFn({ data: senderId }),
   undoTrash: (batch) => undoTrashFn({ data: batch }),
+  unsubscribe: (request) => unsubscribeFn({ data: request }),
 }

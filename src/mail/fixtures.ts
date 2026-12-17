@@ -9,17 +9,24 @@ import type {
   SenderRule,
   SenderRuleChoice,
 } from "@/mail/source"
-import { restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
+import { isGuardedSender, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
 import type { ArchiveMail, TrashBatch } from "@/mail/archive"
 import { findFinanceDocuments } from "@/mail/finance"
+import { ONE_CLICK_BODY, parseListUnsubscribe } from "@/unsubscribe/headers"
+import { senderMailbox } from "@/unsubscribe/model"
+import type { SenderMailbox, SenderUnsubscribe, UnsubscribeOutcome, UnsubscribeStatus } from "@/unsubscribe/model"
+import type { OneClickPost } from "@/unsubscribe/one-click-error"
+import { runUnsubscribe } from "@/unsubscribe/run"
 
 export type FixtureDay = "normal" | "empty"
+
+type NewSenderSeed = Omit<NewSender, "unsubscribe">
 
 interface FixtureData {
   accounts: Array<Account>
   people: Array<PersonMail>
   finance: FinanceSummary
-  newSenders: Array<NewSender>
+  newSenders: Array<NewSenderSeed>
   autoHandled: AutoHandled
   archiveBacklog: number
 }
@@ -91,11 +98,53 @@ const FINANCE_DOCUMENTS: Array<FinanceDocument> = FINANCE_SEEDS.map((seed) => ({
   gmailUrl: `${FIXTURE_GMAIL_URL}${seed.id}`,
 }))
 
-const NEW_SENDERS: Array<NewSender> = [
+const NEW_SENDERS: Array<NewSenderSeed> = [
   { id: "n1", name: "LinkedIn", kind: "แจ้งเตือนงาน", count: 11, lastSubject: "งานใหม่ที่ตรงกับคุณ 24 ตำแหน่ง", suggested: "drop" },
   { id: "n2", name: "บัตรเครดิต", kind: "โฆษณา", count: 4, lastSubject: "รับเครดิตเงินคืน 10% สุดสัปดาห์นี้", suggested: "drop" },
   { id: "n3", name: "จดหมายข่าวดีไซน์", kind: "จดหมายข่าว", count: 2, lastSubject: "เครื่องมือออกแบบใหม่ประจำสัปดาห์" },
 ]
+
+interface MailboxSeed {
+  account: string
+  listUnsubscribe: string
+  listUnsubscribePost: string
+  status?: UnsubscribeStatus
+}
+
+const FIXTURE_UNSUBSCRIBED_AT = Date.UTC(2026, 11, 15)
+
+const oneClick = (account: string, host: string): MailboxSeed => ({
+  account,
+  listUnsubscribe: `<mailto:unsubscribe@${host}>, <https://${host}/unsubscribe/one-click>`,
+  listUnsubscribePost: ONE_CLICK_BODY,
+})
+
+const mailOnly = (account: string, host: string): MailboxSeed => ({
+  account,
+  listUnsubscribe: `<mailto:unsubscribe@${host}?subject=unsubscribe>`,
+  listUnsubscribePost: "",
+})
+
+const linkOnly = (account: string, host: string): MailboxSeed => ({
+  account,
+  listUnsubscribe: `<https://${host}/preferences>`,
+  listUnsubscribePost: "",
+})
+
+const noHeader = (account: string): MailboxSeed => ({ account, listUnsubscribe: "", listUnsubscribePost: "" })
+
+const MAILBOX_SEEDS: Record<string, Array<MailboxSeed>> = {
+  n1: [oneClick("me@example.com", "jobs.example.com"), oneClick("studio@example.com", "jobs.example.com"), mailOnly("news@example.com", "jobs.example.com")],
+  n2: [noHeader("me@example.com")],
+  n3: [{ ...oneClick("me@example.com", "design.example.com"), status: { state: "unsubscribed", at: FIXTURE_UNSUBSCRIBED_AT } }],
+  a1: [oneClick("user1@example.com", "jobs.example.com"), oneClick("user2@example.com", "jobs.example.com"), mailOnly("user3@example.com", "jobs.example.com")],
+  a2: [oneClick("user1@example.com", "alerts.example.com"), oneClick("user2@example.com", "alerts.example.com")],
+  a3: [linkOnly("user1@example.com", "shop.example.com")],
+  a4: [oneClick("user1@example.com", "news.example.com")],
+  a5: [noHeader("user1@example.com")],
+}
+
+const acceptingOneClick: OneClickPost = async () => {}
 
 const AUTO_HANDLED: AutoHandled = { deleted: 31, kept: 7 }
 
@@ -168,13 +217,53 @@ export interface FixtureMailSource extends MailSource {
   sent: Array<SentReply>
   rules: Array<SenderRuleChoice>
   trash: Array<string>
+  unsubscribes: Map<string, UnsubscribeStatus>
 }
 
-export function createFixtureSource(day: FixtureDay = "normal"): FixtureMailSource {
+function newSenderMails(sender: NewSenderSeed): Array<ArchiveMail> {
+  return (MAILBOX_SEEDS[sender.id] ?? []).map((seed) => ({
+    id: `${sender.id}-${seed.account}`,
+    senderId: sender.id,
+    senderName: sender.name,
+    kind: sender.kind,
+    account: seed.account,
+    subject: sender.lastSubject,
+    unread: true,
+    repliedTo: false,
+  }))
+}
+
+function senderMails(senderId: string): Array<ArchiveMail> {
+  const archived = ARCHIVE_MAILS.filter((m) => m.senderId === senderId)
+  const fresh = NEW_SENDERS.find((s) => s.id === senderId)
+  return fresh ? [...archived, ...newSenderMails(fresh)] : archived
+}
+
+const statusKey = (senderId: string, account: string) => `${senderId}/${account}`
+
+export function createFixtureSource(
+  day: FixtureDay = "normal",
+  post: OneClickPost = acceptingOneClick
+): FixtureMailSource {
   const data = DAYS[day]
   const rules: Array<SenderRuleChoice> = []
   const sent: Array<SentReply> = []
   const trash: Array<string> = []
+  const unsubscribes = new Map<string, UnsubscribeStatus>()
+  const mailboxesOf = (senderId: string): Array<SenderMailbox> =>
+    (MAILBOX_SEEDS[senderId] ?? []).map((seed) =>
+      senderMailbox(
+        seed.account,
+        parseListUnsubscribe(seed.listUnsubscribe, seed.listUnsubscribePost),
+        unsubscribes.get(statusKey(senderId, seed.account)) ?? seed.status
+      )
+    )
+  const unsubscribeOf = (senderId: string): SenderUnsubscribe => ({
+    guarded: isGuardedSender(senderMails(senderId)),
+    mailboxes: mailboxesOf(senderId),
+  })
+  const record = (senderId: string, outcomes: Array<UnsubscribeOutcome>) =>
+    outcomes.forEach((o) => unsubscribes.set(statusKey(senderId, o.account), o.status))
   const archive = () => ARCHIVE_MAILS.filter((m) => !trash.includes(m.id))
   const hasRule = (senderId: string) => rules.some((r) => r.senderId === senderId)
   const setRule = (senderId: string, rule: SenderRule | undefined) => {
@@ -186,11 +275,13 @@ export function createFixtureSource(day: FixtureDay = "normal"): FixtureMailSour
     rules,
     sent,
     trash,
+    unsubscribes,
     accounts: async () => data.accounts,
     peopleMails: async () => data.people.filter((p) => !sent.some((s) => s.mailId === p.id)),
     financeSummary: async () => data.finance,
     financeDocuments: async (query) => findFinanceDocuments(FINANCE_DOCUMENTS, query),
-    newSenders: async () => data.newSenders.filter((s) => !hasRule(s.id)),
+    newSenders: async () =>
+      data.newSenders.filter((s) => !hasRule(s.id)).map((s) => ({ ...s, unsubscribe: unsubscribeOf(s.id) })),
     autoHandled: async () => data.autoHandled,
     archiveBacklog: async () => data.archiveBacklog,
     saveSenderRules: async (choices) => {
@@ -199,7 +290,7 @@ export function createFixtureSource(day: FixtureDay = "normal"): FixtureMailSour
     sendReply: async (mailId, body) => {
       sent.push({ mailId, body })
     },
-    archiveSenders: async () => summarizeArchive(archive()),
+    archiveSenders: async () => summarizeArchive(archive(), unsubscribeOf),
     trashSender: async (senderId): Promise<TrashBatch> => {
       const ids = trashableIds(archive(), senderId)
       trash.push(...ids)
@@ -215,6 +306,13 @@ export function createFixtureSource(day: FixtureDay = "normal"): FixtureMailSour
       const kept = trash.filter((id) => !back.includes(id))
       trash.splice(0, trash.length, ...kept)
       setRule(batch.senderId, batch.previousRule)
+    },
+    unsubscribe: async (request) => {
+      const sender = unsubscribeOf(request.senderId)
+      const outcomes = await runUnsubscribe(sender, request, post, Date.now())
+      record(request.senderId, outcomes)
+      if (request.dropAfter && !sender.guarded) setRule(request.senderId, "drop")
+      return { senderId: request.senderId, dropAfter: request.dropAfter, outcomes }
     },
   }
 }
