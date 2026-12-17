@@ -1,16 +1,14 @@
 import { createServerFn } from "@tanstack/react-start"
 import type { TrashBatch } from "@/mail/archive"
+import { SENDER_RULES } from "@/mail/source"
 import type { MailSource, SenderRule, SenderRuleChoice } from "@/mail/source"
 
-const SENDER_RULES: ReadonlyArray<string> = [
-  "keep",
-  "look",
-  "drop",
-] satisfies Array<SenderRule>
+const isSenderRule = (value: unknown): value is SenderRule =>
+  SENDER_RULES.some((rule) => rule === value)
 
 async function gmailSource() {
-  const { createGmailSource } = await import("@/mail/gmail-source")
-  return createGmailSource()
+  const { createAiGmailSource } = await import("@/ai/gmail")
+  return createAiGmailSource()
 }
 
 function isRuleChoice(value: unknown): value is SenderRuleChoice {
@@ -18,7 +16,7 @@ function isRuleChoice(value: unknown): value is SenderRuleChoice {
   const choice = value as Record<string, unknown>
   return (
     typeof choice.senderId === "string" &&
-    SENDER_RULES.includes(String(choice.rule))
+    isSenderRule(choice.rule)
   )
 }
 
@@ -53,7 +51,7 @@ export function validateBatch(input: unknown): TrashBatch {
   const ids = batch?.ids
   const previousRule = batch?.previousRule
   const ruleOk =
-    previousRule === undefined || SENDER_RULES.includes(String(previousRule))
+    previousRule === undefined || isSenderRule(previousRule)
   if (
     typeof batch?.senderId !== "string" ||
     batch.senderId.length === 0 ||
@@ -68,7 +66,7 @@ export function validateBatch(input: unknown): TrashBatch {
   const base = { senderId: batch.senderId, ids }
   return previousRule === undefined
     ? base
-    : { ...base, previousRule: previousRule as SenderRule }
+    : { ...base, previousRule }
 }
 
 const archiveSendersFn = createServerFn().handler(async () =>

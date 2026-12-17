@@ -1,7 +1,7 @@
 import type { GmailApiFactory } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { googleAccountDeps } from "@/gmail/google"
-import { UNKNOWN_KIND, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
+import { FINANCE_KINDS, UNKNOWN_KIND, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
 import type { ArchiveMail, TrashBatch } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
@@ -11,6 +11,7 @@ import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 import { shortenAsk } from "@/mail/text"
 import type {
   Account,
+  FinanceSummary,
   MailSource,
   NewSender,
   PersonMail,
@@ -18,7 +19,7 @@ import type {
   SenderRuleChoice,
 } from "@/mail/source"
 
-const DAY_MS = 24 * 60 * 60 * 1000
+export const DAY_MS = 24 * 60 * 60 * 1000
 const CONNECT_PATH = "/api/accounts/connect"
 const INBOX_LABEL = "INBOX"
 export const TRASH_LABEL = "TRASH"
@@ -32,6 +33,18 @@ const QUOTES = /^"|"$/g
 
 export const SENDING_NOT_IN_THIS_CARD =
   "Sending replies through Gmail is not built yet: it belongs to the commands card"
+
+export interface MailInsights {
+  askOf: (message: StoredMessage) => string
+  actionOf: (message: StoredMessage) => string
+  suggestedFor: (senderId: string) => SenderRule | undefined
+}
+
+export const PLAIN_INSIGHTS: MailInsights = {
+  askOf: (message) => shortenAsk(message.snippet || message.subject),
+  actionOf: () => "",
+  suggestedFor: () => undefined,
+}
 
 interface AccountMail {
   accountId: string
@@ -66,7 +79,8 @@ export function createGmailSource(
   config: GmailConfig = readGmailConfig(),
   now: () => number = Date.now,
   apiFor: GmailApiFactory = googleAccountDeps(config).apiFor,
-  kindOf: (message: StoredMessage) => string = () => UNKNOWN_KIND
+  kindOf: (message: StoredMessage) => string = () => UNKNOWN_KIND,
+  insights: MailInsights = PLAIN_INSIGHTS
 ): MailSource {
   const accountIds = () => listAccountIds(config.accountsDir)
   const addressOf = (accountId: string) =>
@@ -112,7 +126,7 @@ export function createGmailSource(
     from: senderName(message.sender),
     relation: "",
     account: address,
-    ask: shortenAsk(message.snippet || message.subject),
+    ask: insights.askOf(message),
     draft: "",
     gmailUrl: `${GMAIL_MESSAGE_URL}${message.threadId}`,
   })
@@ -134,10 +148,32 @@ export function createGmailSource(
         id,
         name: senderName(newest.sender),
         count: messages.length,
-        kind: "",
+        kind: kindOf(newest),
         lastSubject: newest.subject,
+        suggested: insights.suggestedFor(id),
       }
     })
+  }
+
+  const financeSummary = (): FinanceSummary => {
+    const finance = recentMail()
+      .map((mail) => mail.message)
+      .filter((message) => FINANCE_KINDS.includes(kindOf(message)))
+    const filed = finance.filter((message) => !insights.actionOf(message))
+    return {
+      actions: finance
+        .filter((message) => insights.actionOf(message))
+        .map((message) => ({
+          id: message.id,
+          from: senderName(message.sender),
+          fact: insights.actionOf(message),
+        })),
+      filed: filed.length,
+      byKind: FINANCE_KINDS.map((kind) => ({
+        kind,
+        count: filed.filter((message) => kindOf(message) === kind).length,
+      })).filter((entry) => entry.count > 0),
+    }
   }
 
   const countByRule = (rule: SenderRule) => {
@@ -272,7 +308,7 @@ export function createGmailSource(
       recentMail()
         .filter((mail) => isInbox(mail.message) && isPersonal(mail.message))
         .map(toPerson),
-    financeSummary: async () => ({ actions: [], filed: 0, byKind: [] }),
+    financeSummary: async () => financeSummary(),
     newSenders: async () => newSenders(),
     autoHandled: async () => ({
       deleted: countByRule("drop"),

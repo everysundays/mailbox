@@ -1,0 +1,79 @@
+import { spawn } from "node:child_process"
+import os from "node:os"
+import type { AiConfig } from "./config"
+import { readAiConfig } from "./config"
+
+export type AiRunner = (prompt: string) => Promise<string>
+
+const CLAUDE_ARGS = [
+  "-p",
+  "--output-format",
+  "json",
+  "--tools",
+  "",
+  "--strict-mcp-config",
+  "--no-session-persistence",
+]
+const KILL_SIGNAL = "SIGKILL"
+const STDERR_PREVIEW_CHARS = 300
+
+interface ClaudeEnvelope {
+  is_error?: unknown
+  result?: unknown
+}
+
+function claudeArgs(config: AiConfig) {
+  if (!config.model) return CLAUDE_ARGS
+  return [...CLAUDE_ARGS, "--model", config.model]
+}
+
+function runClaude(config: AiConfig, prompt: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(config.claudePath, claudeArgs(config), {
+      cwd: os.tmpdir(),
+      stdio: ["pipe", "pipe", "pipe"],
+    })
+    const stdout: Array<Buffer> = []
+    const stderr: Array<Buffer> = []
+    const timer = setTimeout(() => {
+      child.kill(KILL_SIGNAL)
+      reject(new Error(`${config.claudePath} -p did not answer within ${config.timeoutMs} ms`))
+    }, config.timeoutMs)
+    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk))
+    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk))
+    child.on("error", (cause) => {
+      clearTimeout(timer)
+      reject(new Error(`cannot start ${config.claudePath}`, { cause }))
+    })
+    child.on("close", (code) => {
+      clearTimeout(timer)
+      if (code === 0) return resolve(Buffer.concat(stdout).toString("utf8"))
+      const detail = Buffer.concat(stderr).toString("utf8").slice(0, STDERR_PREVIEW_CHARS)
+      reject(new Error(`${config.claudePath} -p exited with code ${code}: ${detail}`))
+    })
+    child.stdin.end(prompt)
+  })
+}
+
+function parseEnvelope(stdout: string): ClaudeEnvelope {
+  try {
+    return JSON.parse(stdout) as ClaudeEnvelope
+  } catch (cause) {
+    throw new Error("claude -p printed something other than its JSON result", { cause })
+  }
+}
+
+export function resultText(stdout: string): string {
+  const envelope = parseEnvelope(stdout)
+  if (typeof envelope.result !== "string") {
+    throw new Error("claude -p answered without a result text")
+  }
+  if (envelope.is_error) {
+    throw new Error(`claude -p reported an error: ${envelope.result}`)
+  }
+  return envelope.result
+}
+
+export function claudeRunner(config: AiConfig = readAiConfig()): AiRunner {
+  return async (prompt) => resultText(await runClaude(config, prompt))
+}

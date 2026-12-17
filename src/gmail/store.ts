@@ -162,14 +162,28 @@ export class AccountStore {
     return row.newest ?? undefined
   }
 
-  private readMeta(key: string) {
+  messageById(id: string): StoredMessage | undefined {
+    const row = this.db
+      .prepare("SELECT * FROM messages WHERE id = ?")
+      .get(id) as unknown as MessageRow | undefined
+    return row ? fromRow(row) : undefined
+  }
+
+  metaByPrefix(prefix: string): Map<string, string> {
+    const rows = this.db
+      .prepare("SELECT key, value FROM meta WHERE substr(key, 1, length(?)) = ?")
+      .all(prefix, prefix) as unknown as Array<{ key: string; value: string }>
+    return new Map(rows.map((row) => [row.key.slice(prefix.length), row.value]))
+  }
+
+  readMeta(key: string) {
     const row = this.db
       .prepare("SELECT value FROM meta WHERE key = ?")
       .get(key) as { value: string } | undefined
     return row?.value
   }
 
-  private writeMeta(key: string, value: string | undefined) {
+  writeMeta(key: string, value: string | undefined) {
     if (value === undefined) {
       this.db.prepare("DELETE FROM meta WHERE key = ?").run(key)
       return

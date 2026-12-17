@@ -39,6 +39,8 @@ export interface FinanceSummary {
 
 export type SenderRule = "keep" | "look" | "drop"
 
+export const SENDER_RULES: ReadonlyArray<SenderRule> = ["keep", "look", "drop"]
+
 export interface NewSender {
   id: string
   name: string
