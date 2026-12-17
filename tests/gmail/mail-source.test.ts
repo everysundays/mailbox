@@ -8,6 +8,7 @@ import { connectAccount, syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import type { OAuthClient } from "@/gmail/oauth"
+import type { StoredMessage } from "@/gmail/store"
 import { gmailRemoteSource, validateRuleChoices } from "@/mail/gmail-remote"
 import {
   SENDING_NOT_IN_THIS_CARD,
@@ -41,10 +42,15 @@ beforeEach(() => {
 
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-async function connectedSource() {
+const ADVERT_KIND = "โฆษณา"
+
+async function connectedSource(kindOf?: (message: StoredMessage) => string) {
   const accountId = await connectAccount(deps, fakeOAuth, "code")
   await syncAccount(deps, accountId)
-  return { accountId, source: createGmailSource(config, () => NOW, deps.apiFor) }
+  return {
+    accountId,
+    source: createGmailSource(config, () => NOW, deps.apiFor, kindOf),
+  }
 }
 
 test("MAILBOX_SOURCE picks fixtures by default and gmail when set", () => {
@@ -134,7 +140,7 @@ test("gmail archive trashes a sender, keeps replied threads, and undo restores",
     "a3-sent",
     fakeMessage("a3-sent", { threadId: "thread-a3", labelIds: ["SENT"] })
   )
-  const { source } = await connectedSource()
+  const { source } = await connectedSource(() => ADVERT_KIND)
   const before = await source.archiveSenders()
   const [sender] = before.senders
   expect(sender).toMatchObject({ id: NEWS_SENDER, count: 3, kept: 1, unread: 3 })
@@ -145,7 +151,54 @@ test("gmail archive trashes a sender, keeps replied threads, and undo restores",
   expect(gmail.messages.get("a3")?.labelIds).not.toContain("TRASH")
   expect((await source.archiveSenders()).senders[0].count).toBe(1)
 
+  expect(await source.newSenders()).toEqual([])
+
   await source.undoTrash(batch)
   expect(gmail.messages.get("a1")?.labelIds).not.toContain("TRASH")
   expect(await source.archiveSenders()).toEqual(before)
+  expect((await source.newSenders()).map((s) => s.id)).toEqual([NEWS_SENDER])
+})
+
+test("gmail mail of unknown kind, like a bank, is never trashed", async () => {
+  gmail.messages.clear()
+  gmail.messages.set(
+    "bank1",
+    fakeMessage("bank1", {
+      labelIds: ARCHIVED,
+      headers: [{ name: "From", value: "Bank <alerts@bank.example.test>" }],
+    })
+  )
+  const { source } = await connectedSource()
+  const [sender] = (await source.archiveSenders()).senders
+  expect(sender).toMatchObject({ count: 1, kept: 1 })
+  expect((await source.trashSender("alerts@bank.example.test")).ids).toEqual([])
+  expect(gmail.calls).not.toContain("trashMessage")
+})
+
+test("a failed trash still returns the ids already moved so they can be undone", async () => {
+  gmail.messages.clear()
+  ;["a1", "a2"].forEach((id) =>
+    gmail.messages.set(id, fakeMessage(id, { labelIds: ARCHIVED }))
+  )
+  const { source } = await connectedSource(() => ADVERT_KIND)
+  const trash = gmail.trashMessage.bind(gmail)
+  let calls = 0
+  gmail.trashMessage = async (id) => {
+    calls += 1
+    if (calls > 1) throw new Error("quota")
+    await trash(id)
+  }
+  const batch = await source.trashSender(NEWS_SENDER)
+  expect(batch.ids).toHaveLength(1)
+  expect(batch.failure).toMatch(/after 1 moved/)
+  await source.undoTrash(batch)
+  expect(gmail.messages.get(batch.ids[0])?.labelIds).not.toContain("TRASH")
+})
+
+test("gmail undo ignores ids that are not trashed mail of that sender", async () => {
+  gmail.messages.clear()
+  gmail.messages.set("x1", fakeMessage("x1", { labelIds: ARCHIVED }))
+  const { source } = await connectedSource(() => ADVERT_KIND)
+  await source.undoTrash({ senderId: NEWS_SENDER, ids: ["x1"] })
+  expect(gmail.calls).not.toContain("untrashMessage")
 })

@@ -1,4 +1,8 @@
+import type { SenderRule } from "@/mail/source"
+
 export const PREVIEW_SIZE = 3
+
+export const UNKNOWN_KIND = ""
 
 export const PROTECTED_KINDS: ReadonlyArray<string> = ["ใบเสร็จ", "ภาษี", "โอนเงิน", "ธนาคาร", "หน่วยราชการ"]
 
@@ -33,10 +37,12 @@ export interface ArchiveSummary {
 export interface TrashBatch {
   senderId: string
   ids: Array<string>
+  previousRule?: SenderRule
+  failure?: string
 }
 
 export function isGuarded(mail: ArchiveMail) {
-  return mail.repliedTo || PROTECTED_KINDS.includes(mail.kind)
+  return mail.repliedTo || mail.kind === UNKNOWN_KIND || PROTECTED_KINDS.includes(mail.kind)
 }
 
 function toSender(mails: Array<ArchiveMail>): ArchiveSender {
@@ -71,4 +77,11 @@ export function trashableIds(mails: Array<ArchiveMail>, senderId: string): Array
 
 export function trashCount(sender: ArchiveSender) {
   return sender.count - sender.kept
+}
+
+export function restorableIds(
+  batch: TrashBatch,
+  trashedOfSender: (id: string) => boolean
+): Array<string> {
+  return batch.ids.filter(trashedOfSender)
 }

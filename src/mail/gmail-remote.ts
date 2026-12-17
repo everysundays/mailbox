@@ -47,16 +47,28 @@ export function validateSenderId(input: unknown): string {
 }
 
 export function validateBatch(input: unknown): TrashBatch {
-  const batch = input as { senderId?: unknown; ids?: unknown } | null
+  const batch = input as
+    | { senderId?: unknown; ids?: unknown; previousRule?: unknown }
+    | null
   const ids = batch?.ids
+  const previousRule = batch?.previousRule
+  const ruleOk =
+    previousRule === undefined || SENDER_RULES.includes(String(previousRule))
   if (
     typeof batch?.senderId !== "string" ||
+    batch.senderId.length === 0 ||
     !Array.isArray(ids) ||
-    !ids.every((id) => typeof id === "string")
+    !ids.every((id) => typeof id === "string") ||
+    !ruleOk
   ) {
-    throw new Error("Undo needs a batch of { senderId, ids: string[] }")
+    throw new Error(
+      "Undo needs a batch of { senderId, ids: string[], previousRule?: keep | look | drop }"
+    )
   }
-  return { senderId: batch.senderId, ids }
+  const base = { senderId: batch.senderId, ids }
+  return previousRule === undefined
+    ? base
+    : { ...base, previousRule: previousRule as SenderRule }
 }
 
 const archiveSendersFn = createServerFn().handler(async () =>
