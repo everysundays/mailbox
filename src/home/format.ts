@@ -1,0 +1,26 @@
+import { DISPLAY_LOCALE, DISPLAY_TIME_ZONE } from "@/config"
+import type { Account } from "@/mail/source"
+
+const WEEKDAY_MARK = "."
+
+function partOf(date: Date, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(DISPLAY_LOCALE, { ...options, timeZone: DISPLAY_TIME_ZONE }).format(date)
+}
+
+export function formatDay(date: Date): string {
+  const weekday = partOf(date, { weekday: "narrow" })
+  const dayMonth = partOf(date, { day: "numeric", month: "short" })
+  return `${weekday}${WEEKDAY_MARK} ${dayMonth}`
+}
+
+export function formatCount(n: number): string {
+  return n.toLocaleString(DISPLAY_LOCALE)
+}
+
+export function countAccounts(accounts: Array<Account>) {
+  return {
+    live: accounts.filter((a) => a.state === "ok").length,
+    quiet: accounts.filter((a) => a.state === "quiet").length,
+    needsLogin: accounts.filter((a) => a.state === "needs_login"),
+  }
+}

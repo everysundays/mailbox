@@ -1,0 +1,68 @@
+export type AccountState = "ok" | "quiet" | "needs_login"
+
+export interface Account {
+  address: string
+  state: AccountState
+  reason?: string
+  loginUrl?: string
+}
+
+export interface PersonMail {
+  id: string
+  from: string
+  relation: string
+  account: string
+  ask: string
+  due?: string
+  draft: string
+  gmailUrl: string
+}
+
+export interface FinanceAction {
+  id: string
+  from: string
+  fact: string
+}
+
+export interface FinanceKindCount {
+  kind: string
+  count: number
+}
+
+export interface FinanceSummary {
+  actions: Array<FinanceAction>
+  filed: number
+  byKind: Array<FinanceKindCount>
+}
+
+export type SenderRule = "keep" | "look" | "drop"
+
+export interface NewSender {
+  id: string
+  name: string
+  count: number
+  kind: string
+  lastSubject: string
+  suggested?: SenderRule
+}
+
+export interface SenderRuleChoice {
+  senderId: string
+  rule: SenderRule
+}
+
+export interface AutoHandled {
+  deleted: number
+  kept: number
+}
+
+export interface MailSource {
+  accounts: () => Promise<Array<Account>>
+  peopleMails: () => Promise<Array<PersonMail>>
+  financeSummary: () => Promise<FinanceSummary>
+  newSenders: () => Promise<Array<NewSender>>
+  autoHandled: () => Promise<AutoHandled>
+  archiveBacklog: () => Promise<number>
+  saveSenderRules: (rules: Array<SenderRuleChoice>) => Promise<void>
+  sendReply: (mailId: string, body: string) => Promise<void>
+}
