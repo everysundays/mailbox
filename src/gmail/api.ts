@@ -1,0 +1,136 @@
+import { gmail_v1 } from "@googleapis/gmail"
+import type { OAuth2Client } from "google-auth-library"
+
+export interface GmailProfile {
+  emailAddress: string
+  historyId: string
+}
+
+export interface GmailHeader {
+  name: string
+  value: string
+}
+
+export interface GmailMessage {
+  id: string
+  threadId: string
+  labelIds: string[]
+  snippet: string
+  internalDate: string
+  historyId: string
+  headers: GmailHeader[]
+}
+
+export interface MessagePage {
+  ids: string[]
+  nextPageToken?: string
+}
+
+export interface HistoryChange {
+  changedIds: string[]
+  deletedIds: string[]
+}
+
+export interface HistoryPage extends HistoryChange {
+  historyId: string
+  nextPageToken?: string
+}
+
+export interface GmailApi {
+  getProfile: () => Promise<GmailProfile>
+  listMessageIds: (pageToken?: string) => Promise<MessagePage>
+  getMessage: (id: string) => Promise<GmailMessage>
+  listHistory: (
+    startHistoryId: string,
+    pageToken?: string
+  ) => Promise<HistoryPage>
+}
+
+export const MESSAGE_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe"]
+const PAGE_SIZE = 500
+
+function toHeaders(headers: gmail_v1.Schema$MessagePartHeader[] | undefined) {
+  return (headers ?? []).map((header) => ({
+    name: header.name ?? "",
+    value: header.value ?? "",
+  }))
+}
+
+function toMessage(data: gmail_v1.Schema$Message): GmailMessage {
+  return {
+    id: data.id ?? "",
+    threadId: data.threadId ?? "",
+    labelIds: data.labelIds ?? [],
+    snippet: data.snippet ?? "",
+    internalDate: data.internalDate ?? "0",
+    historyId: data.historyId ?? "",
+    headers: toHeaders(data.payload?.headers),
+  }
+}
+
+function idsOf(
+  items: Array<{ message?: gmail_v1.Schema$Message }> | undefined
+) {
+  return (items ?? []).flatMap((item) =>
+    item.message?.id ? [item.message.id] : []
+  )
+}
+
+function toHistoryPage(data: gmail_v1.Schema$ListHistoryResponse): HistoryPage {
+  const records = data.history ?? []
+  return {
+    historyId: data.historyId ?? "",
+    nextPageToken: data.nextPageToken ?? undefined,
+    changedIds: records.flatMap((record) => [
+      ...idsOf(record.messagesAdded),
+      ...idsOf(record.labelsAdded),
+      ...idsOf(record.labelsRemoved),
+    ]),
+    deletedIds: records.flatMap((record) => idsOf(record.messagesDeleted)),
+  }
+}
+
+export function createGmailApi(auth: OAuth2Client): GmailApi {
+  const gmail = new gmail_v1.Gmail({ auth })
+  const userId = "me"
+  return {
+    async getProfile() {
+      const { data } = await gmail.users.getProfile({ userId })
+      return {
+        emailAddress: data.emailAddress ?? "",
+        historyId: data.historyId ?? "",
+      }
+    },
+    async listMessageIds(pageToken) {
+      const { data } = await gmail.users.messages.list({
+        userId,
+        pageToken,
+        maxResults: PAGE_SIZE,
+      })
+      return {
+        ids: (data.messages ?? []).flatMap((message) =>
+          message.id ? [message.id] : []
+        ),
+        nextPageToken: data.nextPageToken ?? undefined,
+      }
+    },
+    async getMessage(id) {
+      const { data } = await gmail.users.messages.get({
+        userId,
+        id,
+        format: "metadata",
+        metadataHeaders: MESSAGE_HEADERS,
+      })
+      return toMessage(data)
+    },
+    async listHistory(startHistoryId, pageToken) {
+      const { data } = await gmail.users.history.list({
+        userId,
+        startHistoryId,
+        pageToken,
+        maxResults: PAGE_SIZE,
+      })
+      return toHistoryPage(data)
+    },
+  }
+}

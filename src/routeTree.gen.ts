@@ -10,33 +10,53 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiAccountsCallbackRouteImport } from './routes/api/accounts/callback'
+import { Route as ApiAccountsConnectRouteImport } from './routes/api/accounts/connect'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAccountsCallbackRoute = ApiAccountsCallbackRouteImport.update({
+  id: '/api/accounts/callback',
+  path: '/api/accounts/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAccountsConnectRoute = ApiAccountsConnectRouteImport.update({
+  id: '/api/accounts/connect',
+  path: '/api/accounts/connect',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/accounts/callback': typeof ApiAccountsCallbackRoute
+  '/api/accounts/connect': typeof ApiAccountsConnectRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/accounts/callback': typeof ApiAccountsCallbackRoute
+  '/api/accounts/connect': typeof ApiAccountsConnectRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/accounts/callback': typeof ApiAccountsCallbackRoute
+  '/api/accounts/connect': typeof ApiAccountsConnectRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/api/accounts/callback' | '/api/accounts/connect'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/api/accounts/callback' | '/api/accounts/connect'
+  id: '__root__' | '/' | '/api/accounts/callback' | '/api/accounts/connect'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiAccountsCallbackRoute: typeof ApiAccountsCallbackRoute
+  ApiAccountsConnectRoute: typeof ApiAccountsConnectRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +68,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/accounts/callback': {
+      id: '/api/accounts/callback'
+      path: '/api/accounts/callback'
+      fullPath: '/api/accounts/callback'
+      preLoaderRoute: typeof ApiAccountsCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/accounts/connect': {
+      id: '/api/accounts/connect'
+      path: '/api/accounts/connect'
+      fullPath: '/api/accounts/connect'
+      preLoaderRoute: typeof ApiAccountsConnectRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiAccountsCallbackRoute: ApiAccountsCallbackRoute,
+  ApiAccountsConnectRoute: ApiAccountsConnectRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
