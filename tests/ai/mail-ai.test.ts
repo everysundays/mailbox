@@ -3,7 +3,10 @@ import { readAiConfig } from "@/ai/config"
 import { kindOfInsight } from "@/ai/insights"
 import { classify, composeReply, suggestRule, summarize } from "@/ai/mail-ai"
 import type { AiMail } from "@/ai/mail-ai"
-import { resultText } from "@/ai/runner"
+import { claudeRunner, resultText } from "@/ai/runner"
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
 import { ASK_MAX_CHARS } from "@/config"
 import { isGuarded, PROTECTED_KINDS, SUSPICIOUS_KIND } from "@/mail/archive"
 import { fakeAi } from "./fake-ai"
@@ -102,7 +105,8 @@ test("invalid JSON from the AI fails with its cause and the task it was for", as
   const failure = await summarize(ai.runner, THAI_MAIL).catch((error: unknown) => error)
   expect(failure).toBeInstanceOf(Error)
   expect((failure as Error).message).toMatch(/summarize mail m1: the AI answer is not JSON/)
-  expect((failure as Error).cause).toBeInstanceOf(SyntaxError)
+  expect((failure as Error).message).not.toContain("Sure")
+  expect(((failure as Error).cause as Error).message).toBe("SyntaxError")
 })
 
 test("a fenced JSON answer is accepted", async () => {
@@ -131,4 +135,26 @@ test("AI config reads the binary path, timeout and per round limit", () => {
   expect(
     readAiConfig({ MAILBOX_CLAUDE_PATH: "/opt/claude", MAILBOX_CLAUDE_TIMEOUT_SECONDS: "5" })
   ).toMatchObject({ claudePath: "/opt/claude", timeoutMs: 5000 })
+})
+
+test("a claude binary that exits before reading a large prompt fails the call, not the process", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "mailbox-claude-"))
+  const binary = path.join(dir, "claude")
+  writeFileSync(binary, "#!/bin/sh\nexit 1\n")
+  chmodSync(binary, 0o755)
+  const runner = claudeRunner({ ...readAiConfig({}), claudePath: binary })
+  const prompt = "x".repeat(2 * 1024 * 1024)
+  await expect(runner(prompt)).rejects.toThrow(binary)
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test("an answer outside the choices is reported without its text", async () => {
+  const ai = fakeAi(() => ({ kind: "secret mail words", action: "", suspicious: false }))
+  const failure: unknown = await classify(ai.runner, THAI_MAIL).then(
+    () => undefined,
+    (error: unknown) => error
+  )
+  expect(failure).toBeInstanceOf(Error)
+  expect(String(failure)).toMatch(/"kind" with a value outside/)
+  expect(String(failure)).not.toContain("secret mail words")
 })

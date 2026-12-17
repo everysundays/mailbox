@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start"
+import { GIST_MAX_CHARS } from "@/config"
 import type { ReplyComposer } from "@/mail/compose"
 
 interface ComposeRequest {
@@ -10,6 +11,9 @@ export function validateCompose(input: unknown): ComposeRequest {
   const request = input as { mailId?: unknown; gist?: unknown } | null
   if (typeof request?.mailId !== "string" || typeof request.gist !== "string") {
     throw new Error("Composing a reply needs a mailId and a gist")
+  }
+  if (Array.from(request.gist).length > GIST_MAX_CHARS) {
+    throw new Error(`A gist can be at most ${GIST_MAX_CHARS} characters`)
   }
   return { mailId: request.mailId, gist: request.gist }
 }

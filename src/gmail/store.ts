@@ -176,7 +176,7 @@ export class AccountStore {
     return new Map(rows.map((row) => [row.key.slice(prefix.length), row.value]))
   }
 
-  readMeta(key: string) {
+  private readMeta(key: string) {
     const row = this.db
       .prepare("SELECT value FROM meta WHERE key = ?")
       .get(key) as { value: string } | undefined

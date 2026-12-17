@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import os from "node:os"
+import { contentFreeCause } from "./answer"
 import type { AiConfig } from "./config"
 import { readAiConfig } from "./config"
 
@@ -45,6 +46,10 @@ function runClaude(config: AiConfig, prompt: string): Promise<string> {
       clearTimeout(timer)
       reject(new Error(`cannot start ${config.claudePath}`, { cause }))
     })
+    child.stdin.on("error", (cause) => {
+      clearTimeout(timer)
+      reject(new Error(`${config.claudePath} -p stopped reading the prompt`, { cause }))
+    })
     child.on("close", (code) => {
       clearTimeout(timer)
       if (code === 0) return resolve(Buffer.concat(stdout).toString("utf8"))
@@ -59,7 +64,9 @@ function parseEnvelope(stdout: string): ClaudeEnvelope {
   try {
     return JSON.parse(stdout) as ClaudeEnvelope
   } catch (cause) {
-    throw new Error("claude -p printed something other than its JSON result", { cause })
+    throw new Error("claude -p printed something other than its JSON result", {
+      cause: contentFreeCause(cause),
+    })
   }
 }
 

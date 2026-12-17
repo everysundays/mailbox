@@ -7,6 +7,7 @@ import { readInsights } from "@/ai/insights"
 import { aiRemoteComposer, validateCompose } from "@/ai/remote"
 import { aiRulesStep } from "@/ai/round"
 import { readAiConfig } from "@/ai/config"
+import { GIST_MAX_CHARS } from "@/config"
 import type { AccountDeps } from "@/gmail/accounts"
 import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
@@ -38,7 +39,7 @@ const friendMail = fakeMessage("friend", {
 function answerFor(prompt: string) {
   if (prompt.includes("Suggest a rule")) return { rule: "drop" }
   if (prompt.includes("Say in Thai")) return { summary: AI_SUMMARY }
-  if (prompt.includes("Subject broken")) return "not json"
+  if (prompt.includes("Subject broken")) return "leaked mail text"
   if (prompt.includes("Subject receipt")) return { kind: "ใบเสร็จ", action: BILL_ACTION, suspicious: false }
   if (prompt.includes("Subject bait")) return { kind: "โฆษณา", action: "", suspicious: true }
   if (prompt.includes("Workshop")) return { kind: "คน", action: "", suspicious: false }
@@ -87,6 +88,7 @@ test("the scheduler step reads new mail with AI and the drop rule follows its ki
   expect(trashed("broken")).toBe(false)
   expect(counts).toEqual({ trashed: 1, kept: 3, failed: 0 })
   expect(lines.join("\n")).toMatch(/AI could not read message broken .* <- classify mail broken: the AI answer is not JSON/)
+  expect(lines.join("\n")).not.toContain("leaked mail text")
   const insights = withStore(config.dataDir, accountId, readInsights)
   expect(insights.get("bait")?.suspicious).toBe(true)
   expect(insights.has("broken")).toBe(false)
@@ -147,4 +149,6 @@ test("fixtures keep the example composer and gmail uses the AI composer", async 
   const mail = { id: "x", from: "", relation: "", account: "", ask: "", draft: "เดิม", gmailUrl: "" }
   expect(await aiRemoteComposer.composeReply(mail, "  ")).toBe("เดิม")
   expect(() => validateCompose({ mailId: 1 })).toThrow(/mailId and a gist/)
+  expect(validateCompose({ mailId: "x", gist: "ก".repeat(GIST_MAX_CHARS) }).gist).toHaveLength(GIST_MAX_CHARS)
+  expect(() => validateCompose({ mailId: "x", gist: "ก".repeat(GIST_MAX_CHARS + 1) })).toThrow(/at most/)
 })
