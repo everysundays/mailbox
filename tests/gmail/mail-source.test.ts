@@ -44,7 +44,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }))
 async function connectedSource() {
   const accountId = await connectAccount(deps, fakeOAuth, "code")
   await syncAccount(deps, accountId)
-  return { accountId, source: createGmailSource(config, () => NOW) }
+  return { accountId, source: createGmailSource(config, () => NOW, deps.apiFor) }
 }
 
 test("MAILBOX_SOURCE picks fixtures by default and gmail when set", () => {
@@ -121,4 +121,31 @@ test("rule choices from the client are validated", () => {
     validateRuleChoices([{ senderId: "x", rule: "explode" }])
   ).toThrow()
   expect(validateRuleChoices([{ senderId: "x", rule: "keep" }])).toHaveLength(1)
+})
+
+const ARCHIVED = ["UNREAD"]
+
+test("gmail archive trashes a sender, keeps replied threads, and undo restores", async () => {
+  gmail.messages.clear()
+  ;["a1", "a2", "a3"].forEach((id) =>
+    gmail.messages.set(id, fakeMessage(id, { labelIds: ARCHIVED }))
+  )
+  gmail.messages.set(
+    "a3-sent",
+    fakeMessage("a3-sent", { threadId: "thread-a3", labelIds: ["SENT"] })
+  )
+  const { source } = await connectedSource()
+  const before = await source.archiveSenders()
+  const [sender] = before.senders
+  expect(sender).toMatchObject({ id: NEWS_SENDER, count: 3, kept: 1, unread: 3 })
+
+  const batch = await source.trashSender(NEWS_SENDER)
+  expect(batch.ids.sort()).toEqual(["a1", "a2"])
+  expect(gmail.messages.get("a1")?.labelIds).toContain("TRASH")
+  expect(gmail.messages.get("a3")?.labelIds).not.toContain("TRASH")
+  expect((await source.archiveSenders()).senders[0].count).toBe(1)
+
+  await source.undoTrash(batch)
+  expect(gmail.messages.get("a1")?.labelIds).not.toContain("TRASH")
+  expect(await source.archiveSenders()).toEqual(before)
 })

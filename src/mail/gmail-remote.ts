@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start"
+import type { TrashBatch } from "@/mail/archive"
 import type { MailSource, SenderRule, SenderRuleChoice } from "@/mail/source"
 
 const SENDER_RULES: ReadonlyArray<string> = [
@@ -38,6 +39,36 @@ function validateReply(input: unknown) {
   return { mailId: reply.mailId, body: reply.body }
 }
 
+export function validateSenderId(input: unknown): string {
+  if (typeof input !== "string" || input.length === 0) {
+    throw new Error("Trashing a sender needs its sender id")
+  }
+  return input
+}
+
+export function validateBatch(input: unknown): TrashBatch {
+  const batch = input as { senderId?: unknown; ids?: unknown } | null
+  const ids = batch?.ids
+  if (
+    typeof batch?.senderId !== "string" ||
+    !Array.isArray(ids) ||
+    !ids.every((id) => typeof id === "string")
+  ) {
+    throw new Error("Undo needs a batch of { senderId, ids: string[] }")
+  }
+  return { senderId: batch.senderId, ids }
+}
+
+const archiveSendersFn = createServerFn().handler(async () =>
+  (await gmailSource()).archiveSenders()
+)
+const trashSenderFn = createServerFn({ method: "POST" })
+  .validator(validateSenderId)
+  .handler(async ({ data }) => (await gmailSource()).trashSender(data))
+const undoTrashFn = createServerFn({ method: "POST" })
+  .validator(validateBatch)
+  .handler(async ({ data }) => (await gmailSource()).undoTrash(data))
+
 const accountsFn = createServerFn().handler(async () =>
   (await gmailSource()).accounts()
 )
@@ -74,4 +105,7 @@ export const gmailRemoteSource: MailSource = {
   archiveBacklog: () => backlogFn(),
   saveSenderRules: (rules) => saveRulesFn({ data: rules }),
   sendReply: (mailId, body) => sendReplyFn({ data: { mailId, body } }),
+  archiveSenders: () => archiveSendersFn(),
+  trashSender: (senderId) => trashSenderFn({ data: senderId }),
+  undoTrash: (batch) => undoTrashFn({ data: batch }),
 }
