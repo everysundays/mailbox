@@ -5,7 +5,7 @@ import { GMAIL_SCOPES, assertOAuthConfigured } from "./config"
 import type { StoredTokens } from "./tokens"
 
 const STATE_BYTES = 32
-const STATE_TTL_MS = 10 * 60 * 1000
+export const STATE_TTL_MS = 10 * 60 * 1000
 
 export interface OAuthClient {
   authUrl: (state: string) => string

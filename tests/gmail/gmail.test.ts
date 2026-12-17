@@ -9,7 +9,8 @@ import type { GmailConfig } from "@/gmail/config"
 import { GMAIL_SCOPES, readGmailConfig } from "@/gmail/config"
 import type { OAuthClient } from "@/gmail/oauth"
 import { createStateStore } from "@/gmail/oauth"
-import { finishConnect, startConnect } from "@/gmail/routes"
+import { STATE_COOKIE, finishConnect, startConnect } from "@/gmail/routes"
+import { causeChain } from "@/gmail/errors"
 import { accountStatuses } from "@/gmail/status"
 import { recentMessages } from "@/gmail/store"
 import { TOKEN_FILE_MODE, listAccountIds, tokenFilePath } from "@/gmail/tokens"
@@ -73,14 +74,57 @@ test("callback rejects a state it did not issue", async () => {
   expect(listAccountIds(config.accountsDir)).toEqual([])
 })
 
-test("connect then callback with the issued state stores and syncs the account", async () => {
+function issuedState() {
   const states = createStateStore()
   const start = startConnect(fakeOAuth, states)
-  const state = new URL(start.headers.get("Location") ?? "").searchParams.get(
-    "state"
+  const state =
+    new URL(start.headers.get("Location") ?? "").searchParams.get("state") ?? ""
+  return { states, state, setCookie: start.headers.get("Set-Cookie") ?? "" }
+}
+
+function callback(state: string, cookie: string) {
+  return new Request(
+    `http://localhost/api/accounts/callback?code=x&state=${state}`,
+    {
+      headers: { Cookie: cookie },
+    }
   )
+}
+
+test("connect binds the state to the browser with an httpOnly SameSite=Lax cookie", () => {
+  const { state, setCookie } = issuedState()
+  expect(setCookie).toContain(`${STATE_COOKIE}=${state}`)
+  expect(setCookie).toContain("HttpOnly")
+  expect(setCookie).toContain("SameSite=Lax")
+})
+
+test("callback rejects a valid state whose cookie belongs to another browser", async () => {
+  const { states, state } = issuedState()
   const response = await finishConnect(
-    new Request(`http://localhost/api/accounts/callback?code=x&state=${state}`),
+    callback(state, `${STATE_COOKIE}=someone-else`),
+    deps,
+    fakeOAuth,
+    states
+  )
+  expect(response.status).toBe(400)
+  expect(listAccountIds(config.accountsDir)).toEqual([])
+})
+
+test("callback rejects a state without its cookie", async () => {
+  const { states, state } = issuedState()
+  const response = await finishConnect(
+    callback(state, ""),
+    deps,
+    fakeOAuth,
+    states
+  )
+  expect(response.status).toBe(400)
+})
+
+test("connect then callback with the issued state and cookie stores and syncs the account", async () => {
+  const { states, state } = issuedState()
+  const response = await finishConnect(
+    callback(state, `${STATE_COOKIE}=${state}`),
     deps,
     fakeOAuth,
     states
@@ -88,6 +132,22 @@ test("connect then callback with the issued state stores and syncs the account",
   expect(response.status).toBe(302)
   const [accountId] = listAccountIds(config.accountsDir)
   expect(recentMessages(config.dataDir, accountId, 0)).toHaveLength(3)
+})
+
+test("error log carries every cause without addresses or tokens", () => {
+  const original = new Error(
+    `token ya29.secretvalue rejected for ${FAKE_ADDRESS}`
+  )
+  const chain = causeChain(
+    new Error("Sync failed", {
+      cause: new Error("Cannot fetch", { cause: original }),
+    })
+  )
+  expect(chain).toContain("Sync failed")
+  expect(chain).toContain("Cannot fetch")
+  expect(chain).toContain("rejected")
+  expect(chain).not.toContain(FAKE_ADDRESS)
+  expect(chain).not.toContain("ya29.secretvalue")
 })
 
 test("first sync pages through every message and keeps the headers", async () => {
@@ -151,6 +211,16 @@ test("status is ok after fresh mail and quiet when nothing arrived for the confi
   const later = accountStatuses(config, newest + 8 * DAY_MS)[0]
   expect(later.state).toBe("quiet")
   expect(later.reason).toContain("7 days")
+})
+
+test("the account server routes are tracked by git", () => {
+  const tracked = execFileSync("git", ["ls-files", "src/routes/api/accounts"], {
+    encoding: "utf8",
+  })
+  expect(tracked.trim().split("\n").sort()).toEqual([
+    "src/routes/api/accounts/callback.ts",
+    "src/routes/api/accounts/connect.ts",
+  ])
 })
 
 test("no account or data file is tracked by git", () => {

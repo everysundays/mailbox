@@ -97,17 +97,6 @@ export class AccountStore {
     this.db.close()
   }
 
-  transaction(work: () => void) {
-    this.db.exec("BEGIN")
-    try {
-      work()
-      this.db.exec("COMMIT")
-    } catch (error) {
-      this.db.exec("ROLLBACK")
-      throw new Error("Store transaction rolled back", { cause: error })
-    }
-  }
-
   upsertMessage(message: StoredMessage) {
     this.db
       .prepare(
@@ -142,15 +131,6 @@ export class AccountStore {
       .prepare("SELECT * FROM messages WHERE date >= ? ORDER BY date DESC")
       .all(since) as unknown as MessageRow[]
     return rows.map(fromRow)
-  }
-
-  messageCount() {
-    const row = this.db
-      .prepare("SELECT COUNT(*) AS count FROM messages")
-      .get() as {
-      count: number
-    }
-    return row.count
   }
 
   newestMessageDate(): number | undefined {
