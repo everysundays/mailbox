@@ -20,7 +20,6 @@ function failed(mailbox: SenderMailbox, reason: FailReason, at: number) {
 
 async function unsubscribeMailbox(
   mailbox: SenderMailbox,
-  senderId: string,
   post: OneClickPost,
   at: number
 ): Promise<UnsubscribeOutcome> {
@@ -31,7 +30,7 @@ async function unsubscribeMailbox(
     await post(mailbox.url)
     return outcome(mailbox, { state: "unsubscribed", at })
   } catch (cause) {
-    console.error(new Error(`one-click unsubscribe from ${senderId} for ${mailbox.account} failed`, { cause }))
+    console.error(new Error("one-click unsubscribe of one mailbox failed", { cause }))
     return failed(mailbox, failReasonOf(cause), at)
   }
 }
@@ -44,5 +43,5 @@ export function runUnsubscribe(
 ): Promise<Array<UnsubscribeOutcome>> {
   const chosen = sender.mailboxes.filter((m) => request.accounts.includes(m.account))
   if (sender.guarded) return Promise.resolve(chosen.map((m) => failed(m, "guarded", at)))
-  return Promise.all(chosen.map((m) => unsubscribeMailbox(m, request.senderId, post, at)))
+  return Promise.all(chosen.map((m) => unsubscribeMailbox(m, post, at)))
 }

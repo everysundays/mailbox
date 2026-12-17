@@ -63,6 +63,23 @@ test("a refused one-click is recorded as failed with its reason", async () => {
   error.mockRestore()
 })
 
+function messageChain(error: unknown): Array<string> {
+  if (!(error instanceof Error)) return [String(error)]
+  return [error.message, ...messageChain(error.cause ?? "")]
+}
+
+test("the failure log names the host and reason but no email address", async () => {
+  const { source } = sourceWithFakePost(async (url) => {
+    throw new OneClickError("http-status", `unsubscribe host ${new URL(url).hostname} answered 500`)
+  })
+  const error = vi.spyOn(console, "error").mockImplementation(() => {})
+  await source.unsubscribe({ senderId: "n1", accounts: ["me@example.com"], dropAfter: false })
+  const logged = error.mock.calls.flat().flatMap(messageChain).join("\n")
+  error.mockRestore()
+  expect(logged).toContain("jobs.example.com answered 500")
+  expect(logged).not.toContain("@")
+})
+
 test("guarded senders and senders Lh replied to are never unsubscribed", async () => {
   const { source, fake } = sourceWithFakePost()
   const summary = await source.archiveSenders()

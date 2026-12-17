@@ -10,6 +10,7 @@ import { readGmailConfig } from "@/gmail/config"
 import type { OAuthClient } from "@/gmail/oauth"
 import { AccountStore, databasePath, withStore } from "@/gmail/store"
 import { validateUnsubscribeRequest } from "@/mail/gmail-remote"
+import { PERSON_KIND, SUSPICIOUS_KIND } from "@/mail/archive"
 import { createGmailSource } from "@/mail/gmail-source"
 import type { OneClickPost } from "@/unsubscribe/one-click-error"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
@@ -55,7 +56,7 @@ async function connected(kindOf?: () => string) {
   const accountId = await connectAccount(deps, fakeOAuth, "code")
   await syncAccount(deps, accountId)
   const post = vi.fn<OneClickPost>(async () => {})
-  return { accountId, post, source: createGmailSource(config, () => NOW, deps.apiFor, kindOf, post) }
+  return { accountId, post, source: createGmailSource(config, () => NOW, deps.apiFor, kindOf, undefined, post) }
 }
 
 test("sync stores List-Unsubscribe-Post and the new sender offers one-click", async () => {
@@ -87,6 +88,13 @@ test("mail of unknown kind is never unsubscribed and gets no drop rule", async (
   await unknown.source.unsubscribe({ senderId: NEWS_SENDER, accounts: [FAKE_ADDRESS], dropAfter: true })
   expect(unknown.post).not.toHaveBeenCalled()
   expect(withStore(config.dataDir, unknown.accountId, (store) => store.senderRules()).size).toBe(0)
+})
+
+test.each([PERSON_KIND, SUSPICIOUS_KIND, "ใบเสร็จ"])("mail the AI files as %s is never unsubscribed", async (kind) => {
+  const { source, post } = await connected(() => kind)
+  expect((await source.newSenders())[0].unsubscribe.guarded).toBe(true)
+  await source.unsubscribe({ senderId: NEWS_SENDER, accounts: [FAKE_ADDRESS], dropAfter: false })
+  expect(post).not.toHaveBeenCalled()
 })
 
 test("a sender Lh replied to is never unsubscribed", async () => {

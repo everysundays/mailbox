@@ -1,3 +1,4 @@
+import { aiRemoteComposer } from "@/ai/remote"
 import { readMailSourceName } from "@/config"
 import type { MailSourceName } from "@/config"
 import { exampleComposer } from "@/mail/compose"
@@ -45,8 +46,15 @@ export function getMailSource(
   return SOURCE_FACTORIES[name](options)
 }
 
-export function getComposer(): ReplyComposer {
-  return exampleComposer
+const COMPOSERS: Record<MailSourceName, ReplyComposer> = {
+  fixtures: exampleComposer,
+  gmail: aiRemoteComposer,
+}
+
+export function getComposer(
+  name: MailSourceName = readMailSourceName()
+): ReplyComposer {
+  return COMPOSERS[name]
 }
 
 export async function loadHome(source: MailSource): Promise<HomeData> {

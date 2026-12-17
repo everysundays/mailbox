@@ -1,0 +1,128 @@
+import type { AccountDeps } from "@/gmail/accounts"
+import { causeChain } from "@/gmail/errors"
+import type { KindOf, RulesStep } from "@/gmail/schedule"
+import { senderRulesStep } from "@/gmail/schedule"
+import type { AccountStore, StoredMessage } from "@/gmail/store"
+import { withStore } from "@/gmail/store"
+import { DAY_MS, SENT_LABEL, TRASH_LABEL, senderAddress, senderName } from "@/mail/gmail-source"
+import type { AiConfig } from "./config"
+import {
+  kindOfInsight,
+  readAllAccounts,
+  readInsights,
+  readSuggestions,
+  saveInsight,
+  saveSuggestion,
+  toAiMail,
+} from "./insights"
+import { classify, suggestRule, summarize } from "./mail-ai"
+import type { AiSender } from "./mail-ai"
+import type { AiRunner } from "./runner"
+
+type Log = (line: string) => void
+
+function isLive(message: StoredMessage) {
+  return !message.labels.includes(TRASH_LABEL) && !message.labels.includes(SENT_LABEL)
+}
+
+function recentSince(deps: AccountDeps) {
+  return (deps.now ?? Date.now)() - deps.config.recentDays * DAY_MS
+}
+
+function unreadMail(store: AccountStore, since: number, limit: number) {
+  const read = readInsights(store)
+  return store
+    .messagesSince(since)
+    .filter((message) => isLive(message) && !read.has(message.id))
+    .slice(0, limit)
+}
+
+function unsuggestedSenders(store: AccountStore, since: number, limit: number): Array<AiSender> {
+  const ruled = store.senderRules()
+  const suggested = readSuggestions(store)
+  const senders = new Map<string, AiSender>()
+  store
+    .messagesSince(since)
+    .filter((message) => message.listUnsubscribe)
+    .forEach((message) => {
+      const id = senderAddress(message.sender)
+      if (ruled.has(id) || suggested.has(id)) return
+      const sender = senders.get(id) ?? { id, name: senderName(message.sender), subjects: [] }
+      senders.set(id, { ...sender, subjects: [...sender.subjects, message.subject] })
+    })
+  return [...senders.values()].slice(0, limit)
+}
+
+async function eachSafely<T>(
+  items: Array<T>,
+  work: (item: T) => Promise<void>,
+  describe: (item: T) => string,
+  log: Log
+) {
+  for (const item of items) {
+    try {
+      await work(item)
+    } catch (cause) {
+      log(causeChain(new Error(describe(item), { cause })))
+    }
+  }
+}
+
+export async function readNewMail(
+  runner: AiRunner,
+  deps: AccountDeps,
+  accountId: string,
+  limit: number,
+  log: Log
+) {
+  const { dataDir } = deps.config
+  const mails = withStore(dataDir, accountId, (store) =>
+    unreadMail(store, recentSince(deps), limit)
+  )
+  await eachSafely(
+    mails,
+    async (message) => {
+      const mail = toAiMail(message)
+      const insight = { summary: await summarize(runner, mail), ...(await classify(runner, mail)) }
+      withStore(dataDir, accountId, (store) => saveInsight(store, message.id, insight))
+    },
+    (message) => `AI could not read message ${message.id} of account ${accountId}`,
+    log
+  )
+}
+
+export async function suggestNewSenderRules(
+  runner: AiRunner,
+  deps: AccountDeps,
+  accountId: string,
+  limit: number,
+  log: Log
+) {
+  const { dataDir } = deps.config
+  const senders = withStore(dataDir, accountId, (store) =>
+    unsuggestedSenders(store, recentSince(deps), limit)
+  )
+  await eachSafely(
+    senders,
+    async (sender) => {
+      const rule = await suggestRule(runner, sender)
+      withStore(dataDir, accountId, (store) => saveSuggestion(store, sender.id, rule))
+    },
+    (sender) => `AI could not suggest a rule for sender ${sender.id} of account ${accountId}`,
+    log
+  )
+}
+
+export function storedKindOf(dataDir: string, accountIds: Array<string>): KindOf {
+  const insights = readAllAccounts(dataDir, accountIds, readInsights)
+  return (message) => kindOfInsight(insights.get(message.id))
+}
+
+export function aiRulesStep(runner: AiRunner, config: AiConfig, log: Log): RulesStep {
+  return async (deps, accountId) => {
+    await readNewMail(runner, deps, accountId, config.mailsPerRound, log)
+    await suggestNewSenderRules(runner, deps, accountId, config.mailsPerRound, log)
+    const kindOf = storedKindOf(deps.config.dataDir, [accountId])
+    return senderRulesStep(kindOf, log)(deps, accountId)
+  }
+}

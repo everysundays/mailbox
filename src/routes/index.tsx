@@ -38,7 +38,7 @@ function HomeRoute() {
       data={home}
       day={dayLabel}
       source={getMailSource({ day }, sourceName)}
-      composer={getComposer()}
+      composer={getComposer(sourceName)}
     />
   )
 }

@@ -1,0 +1,154 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { afterEach, beforeEach, expect, test } from "vitest"
+import { composeStoredReply, createAiGmailSource } from "@/ai/gmail"
+import { readInsights } from "@/ai/insights"
+import { aiRemoteComposer, validateCompose } from "@/ai/remote"
+import { aiRulesStep } from "@/ai/round"
+import { readAiConfig } from "@/ai/config"
+import { GIST_MAX_CHARS } from "@/config"
+import type { AccountDeps } from "@/gmail/accounts"
+import { syncAccount } from "@/gmail/accounts"
+import type { GmailConfig } from "@/gmail/config"
+import { readGmailConfig } from "@/gmail/config"
+import { withStore } from "@/gmail/store"
+import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
+import { exampleComposer } from "@/mail/compose"
+import { getComposer } from "@/mail/index"
+import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
+import { fakeAi } from "./fake-ai"
+
+const NOW = Date.UTC(2026, 11, 2)
+const SHOP_SENDER = "news@shop.example.test"
+const FRIEND = "Friend <friend@example.test>"
+const AI_SUMMARY = "ขอนัดคุยเรื่องเวิร์กช็อป"
+const BILL_ACTION = "จ่ายบิลภายใน 20 ธ.ค."
+
+let root: string
+let config: GmailConfig
+let lines: Array<string>
+
+const friendMail = fakeMessage("friend", {
+  headers: [
+    { name: "From", value: FRIEND },
+    { name: "Subject", value: "Workshop" },
+  ],
+})
+
+function answerFor(prompt: string) {
+  if (prompt.includes("Suggest a rule")) return { rule: "drop" }
+  if (prompt.includes("Say in Thai")) return { summary: AI_SUMMARY }
+  if (prompt.includes("Subject broken")) return "leaked mail text"
+  if (prompt.includes("Subject receipt")) return { kind: "ใบเสร็จ", action: BILL_ACTION, suspicious: false }
+  if (prompt.includes("Subject bait")) return { kind: "โฆษณา", action: "", suspicious: true }
+  if (prompt.includes("Workshop")) return { kind: "คน", action: "", suspicious: false }
+  return { kind: "โฆษณา", action: "", suspicious: false }
+}
+
+function setUp() {
+  const accountId = accountIdFor(FAKE_ADDRESS)
+  saveAccountFile(config.accountsDir, {
+    accountId,
+    emailAddress: FAKE_ADDRESS,
+    tokens: { access_token: "fake-access" },
+  })
+  const gmail = new FakeGmail([
+    fakeMessage("plain"),
+    fakeMessage("receipt"),
+    fakeMessage("bait"),
+    fakeMessage("broken"),
+    friendMail,
+  ])
+  const deps: AccountDeps = { config, apiFor: () => gmail, now: () => NOW }
+  return { accountId, gmail, deps }
+}
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(os.tmpdir(), "mailbox-ai-"))
+  config = readGmailConfig({
+    MAILBOX_ACCOUNTS_DIR: path.join(root, "accounts"),
+    MAILBOX_DATA_DIR: path.join(root, "data"),
+  })
+  lines = []
+})
+
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+test("the scheduler step reads new mail with AI and the drop rule follows its kinds", async () => {
+  const { accountId, gmail, deps } = setUp()
+  await syncAccount(deps, accountId)
+  withStore(config.dataDir, accountId, (store) => store.setSenderRule(SHOP_SENDER, "drop"))
+  const ai = fakeAi(answerFor)
+  const counts = await aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))(deps, accountId)
+  const trashed = (id: string) => gmail.messages.get(id)?.labelIds.includes("TRASH")
+  expect(trashed("plain")).toBe(true)
+  expect(trashed("receipt")).toBe(false)
+  expect(trashed("bait")).toBe(false)
+  expect(trashed("broken")).toBe(false)
+  expect(counts).toEqual({ trashed: 1, kept: 3, failed: 0 })
+  expect(lines.join("\n")).toMatch(/AI could not read message broken .* <- classify mail broken: the AI answer is not JSON/)
+  expect(lines.join("\n")).not.toContain("leaked mail text")
+  const insights = withStore(config.dataDir, accountId, readInsights)
+  expect(insights.get("bait")?.suspicious).toBe(true)
+  expect(insights.has("broken")).toBe(false)
+})
+
+test("each mail is read by AI only once", async () => {
+  const { accountId, deps } = setUp()
+  await syncAccount(deps, accountId)
+  const ai = fakeAi(answerFor)
+  const step = aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))
+  await step(deps, accountId)
+  const first = ai.prompts.length
+  await step(deps, accountId)
+  expect(ai.prompts.length - first).toBe(2)
+})
+
+test("the gmail source shows AI summaries, kinds, suggestions and finance actions", async () => {
+  const { accountId, deps } = setUp()
+  await syncAccount(deps, accountId)
+  await aiRulesStep(fakeAi(answerFor).runner, readAiConfig({}), (line) => lines.push(line))(deps, accountId)
+  const source = createAiGmailSource(config, () => NOW)
+  const [person] = await source.peopleMails()
+  expect(person).toMatchObject({ from: "Friend", ask: AI_SUMMARY })
+  const [sender] = await source.newSenders()
+  expect(sender).toMatchObject({ id: SHOP_SENDER, suggested: "drop" })
+  expect(await source.financeSummary()).toEqual({
+    actions: [{ id: "receipt", from: "Sender receipt", fact: BILL_ACTION, account: FAKE_ADDRESS }],
+    filed: 0,
+    byKind: [],
+  })
+  const documents = await source.financeDocuments({})
+  expect(documents.map((doc) => [doc.id, doc.kind])).toEqual([["receipt", "ใบเสร็จ"]])
+})
+
+test("without AI readings the gmail source keeps its plain defaults", async () => {
+  const { accountId, deps } = setUp()
+  await syncAccount(deps, accountId)
+  const source = createAiGmailSource(config, () => NOW)
+  const [person] = await source.peopleMails()
+  expect(person.ask).toBe("snippet friend")
+  const [sender] = await source.newSenders()
+  expect(sender.suggested).toBeUndefined()
+})
+
+test("a reply is composed from the stored mail and the gist", async () => {
+  const { accountId, deps } = setUp()
+  await syncAccount(deps, accountId)
+  const ai = fakeAi(() => ({ reply: "Hi, yes, I am free next week." }))
+  const reply = await composeStoredReply("friend", "yes free next week", config, ai.runner)
+  expect(reply).toBe("Hi, yes, I am free next week.")
+  expect(ai.prompts[0]).toContain("snippet friend")
+  await expect(composeStoredReply("missing", "ok", config, ai.runner)).rejects.toThrow(/missing/)
+})
+
+test("fixtures keep the example composer and gmail uses the AI composer", async () => {
+  expect(getComposer("fixtures")).toBe(exampleComposer)
+  expect(getComposer("gmail")).toBe(aiRemoteComposer)
+  const mail = { id: "x", from: "", relation: "", account: "", ask: "", draft: "เดิม", gmailUrl: "" }
+  expect(await aiRemoteComposer.composeReply(mail, "  ")).toBe("เดิม")
+  expect(() => validateCompose({ mailId: 1 })).toThrow(/mailId and a gist/)
+  expect(validateCompose({ mailId: "x", gist: "ก".repeat(GIST_MAX_CHARS) }).gist).toHaveLength(GIST_MAX_CHARS)
+  expect(() => validateCompose({ mailId: "x", gist: "ก".repeat(GIST_MAX_CHARS + 1) })).toThrow(/at most/)
+})

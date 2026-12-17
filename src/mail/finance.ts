@@ -12,6 +12,8 @@ export const FINANCE_KINDS: ReadonlyArray<FinanceKind> = [
   { slug: "tax", kind: "ภาษี" },
 ]
 
+export const FINANCE_KIND_NAMES: ReadonlyArray<string> = FINANCE_KINDS.map((k) => k.kind)
+
 const DIGIT_GROUPING = /,/g
 
 export function isFinanceKind(kind: string) {

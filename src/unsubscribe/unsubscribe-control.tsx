@@ -80,7 +80,7 @@ export function UnsubscribeControl({ senderId, senderName, unsubscribe, onUnsubs
       await onUnsubscribe({ senderId, accounts: picked, dropAfter })
       setOpen(false)
     } catch (cause) {
-      console.error(new Error(`unsubscribing ${senderId} from ${picked.length} accounts failed`, { cause }))
+      console.error(new Error(`unsubscribing a sender from ${picked.length} accounts failed`, { cause }))
     } finally {
       setRunning(false)
     }

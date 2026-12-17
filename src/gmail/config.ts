@@ -30,7 +30,7 @@ export interface GmailConfig {
 
 type Env = Record<string, string | undefined>
 
-function positiveNumber(value: string | undefined, fallback: number) {
+export function positiveNumber(value: string | undefined, fallback: number) {
   const parsed = Number(value)
   if (!value || !Number.isFinite(parsed) || parsed <= 0) return fallback
   return parsed

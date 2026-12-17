@@ -1,3 +1,4 @@
+import { FINANCE_KIND_NAMES } from "@/mail/finance"
 import type { SenderRule } from "@/mail/source"
 import type { SenderUnsubscribe } from "@/unsubscribe/model"
 
@@ -5,7 +6,20 @@ export const PREVIEW_SIZE = 3
 
 export const UNKNOWN_KIND = ""
 
-export const PROTECTED_KINDS: ReadonlyArray<string> = ["ใบเสร็จ", "ภาษี", "โอนเงิน", "ธนาคาร", "หน่วยราชการ"]
+export const PERSON_KIND = "คน"
+
+export const SUSPICIOUS_KIND = "น่าสงสัย"
+
+const GOVERNMENT_KIND = "หน่วยราชการ"
+
+export const AUTOMATED_KINDS: ReadonlyArray<string> = ["แจ้งเตือน", "โฆษณา", "จดหมายข่าว"]
+
+export const PROTECTED_KINDS: ReadonlyArray<string> = [
+  ...FINANCE_KIND_NAMES,
+  GOVERNMENT_KIND,
+  PERSON_KIND,
+  SUSPICIOUS_KIND,
+]
 
 export interface ArchiveMail {
   id: string
