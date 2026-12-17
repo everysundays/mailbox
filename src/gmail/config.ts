@@ -11,6 +11,7 @@ const DEFAULT_QUIET_DAYS = 14
 const DEFAULT_RECENT_DAYS = 7
 const DEFAULT_FULL_SYNC_LIMIT = 2000
 const DEFAULT_SYNC_INTERVAL_MINUTES = 15
+const DEFAULT_MAX_ROUND_MINUTES = 60
 
 export interface GmailConfig {
   clientId: string
@@ -22,6 +23,7 @@ export interface GmailConfig {
   recentDays: number
   fullSyncLimit: number
   syncIntervalMinutes: number
+  maxRoundMinutes: number
 }
 
 type Env = Record<string, string | undefined>
@@ -48,6 +50,10 @@ export function readGmailConfig(env: Env = process.env): GmailConfig {
     syncIntervalMinutes: positiveNumber(
       env.MAILBOX_SYNC_INTERVAL_MINUTES,
       DEFAULT_SYNC_INTERVAL_MINUTES
+    ),
+    maxRoundMinutes: positiveNumber(
+      env.MAILBOX_MAX_ROUND_MINUTES,
+      DEFAULT_MAX_ROUND_MINUTES
     ),
   }
 }

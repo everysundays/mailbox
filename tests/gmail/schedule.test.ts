@@ -5,6 +5,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
+import { spawnSync } from "node:child_process"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
@@ -12,7 +13,7 @@ import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import type { ScheduleDeps } from "@/gmail/schedule"
-import { classifyBySenderRules, intervalMs, runRound } from "@/gmail/schedule"
+import { applySenderRules, intervalMs, runRound } from "@/gmail/schedule"
 import { withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { FakeGmail, fakeMessage } from "./fake-gmail"
@@ -34,6 +35,11 @@ function connect(emailAddress: string, tokens = TOKENS) {
   const accountId = accountIdFor(emailAddress)
   saveAccountFile(config.accountsDir, { accountId, emailAddress, tokens })
   return accountId
+}
+
+function deadPid() {
+  const child = spawnSync(process.execPath, ["-e", ""])
+  return child.pid
 }
 
 function deps(overrides: Partial<ScheduleDeps> = {}): ScheduleDeps {
@@ -83,15 +89,37 @@ test("a round never overlaps another round in the same process", async () => {
   expect((await first).state).toBe("done")
 })
 
-test("a round is skipped while another process holds the lock file", async () => {
-  connect(WORKING)
+function writeLock(pid: number, startedAt: number) {
   mkdirSync(config.dataDir, { recursive: true })
-  const lock = path.join(config.dataDir, "sync.lock")
-  writeFileSync(lock, "")
-  expect((await runRound(deps())).state).toBe("skipped")
-  rmSync(lock)
+  writeFileSync(
+    path.join(config.dataDir, "sync.lock"),
+    JSON.stringify({ pid, startedAt })
+  )
+}
+
+test("a live lock from another round is respected and logged", async () => {
+  connect(WORKING)
+  writeLock(process.pid, Date.now())
+  const result = await runRound(deps())
+  expect(result.state).toBe("skipped")
+  expect(lines.some((line) => line.startsWith("round skipped"))).toBe(true)
+  expect(existsSync(path.join(config.dataDir, "sync.lock"))).toBe(true)
+})
+
+test("a stale lock left by a dead process is taken over", async () => {
+  connect(WORKING)
+  writeLock(deadPid(), Date.now())
   expect((await runRound(deps())).state).toBe("done")
-  expect(existsSync(lock)).toBe(false)
+  expect(existsSync(path.join(config.dataDir, "sync.lock"))).toBe(false)
+})
+
+test("a lock older than the max round time is taken over", async () => {
+  connect(WORKING)
+  writeLock(
+    process.pid,
+    Date.now() - (config.maxRoundMinutes + 1) * MS_PER_MINUTE
+  )
+  expect((await runRound(deps())).state).toBe("done")
 })
 
 test("a broken account is skipped, recorded, and the others still sync", async () => {
@@ -133,7 +161,7 @@ test("sender rules are applied after the fetch", async () => {
       },
       applyRules: async (inner, id) => {
         order.push("rules")
-        return classifyBySenderRules(inner, id)
+        return applySenderRules(inner, id)
       },
     })
   )
@@ -141,4 +169,8 @@ test("sender rules are applied after the fetch", async () => {
   expect(result.state === "done" && result.accounts[0].rules).toEqual({
     drop: 2,
   })
+  expect(
+    withStore(config.dataDir, accountId, (store) => store.ruleCounts())
+  ).toEqual({ drop: 2 })
+  expect(lines.some((line) => line.includes('"drop":2'))).toBe(true)
 })

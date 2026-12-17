@@ -16,11 +16,23 @@ function npmPath() {
   return execFileSync("which", ["npm"], { encoding: "utf8" }).trim()
 }
 
+const XML_ENTITIES = new Map([
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&apos;"],
+])
+
+function escapeXml(value: string) {
+  return value.replace(/[&<>"']/g, (char) => XML_ENTITIES.get(char) ?? char)
+}
+
 function renderPlist() {
   return readFileSync(TEMPLATE, "utf8")
-    .replaceAll("__NPM__", npmPath())
-    .replaceAll("__REPO__", REPO)
-    .replaceAll("__PATH__", process.env.PATH ?? "")
+    .replaceAll("__NPM__", escapeXml(npmPath()))
+    .replaceAll("__REPO__", escapeXml(REPO))
+    .replaceAll("__PATH__", escapeXml(process.env.PATH ?? ""))
 }
 
 function bootout() {
