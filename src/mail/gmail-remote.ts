@@ -1,6 +1,11 @@
 import { createServerFn } from "@tanstack/react-start"
 import type { TrashBatch } from "@/mail/archive"
-import type { MailSource, SenderRule, SenderRuleChoice } from "@/mail/source"
+import type {
+  FinanceQuery,
+  MailSource,
+  SenderRule,
+  SenderRuleChoice,
+} from "@/mail/source"
 
 const SENDER_RULES: ReadonlyArray<string> = [
   "keep",
@@ -71,6 +76,20 @@ export function validateBatch(input: unknown): TrashBatch {
     : { ...base, previousRule: previousRule as SenderRule }
 }
 
+function optionalText(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === "string"
+}
+
+export function validateFinanceQuery(input: unknown): FinanceQuery {
+  const query = input as { kind?: unknown; text?: unknown } | null
+  const kind = query?.kind
+  const text = query?.text
+  if (!query || !optionalText(kind) || !optionalText(text)) {
+    throw new Error("A finance query is { kind?: string, text?: string }")
+  }
+  return { kind, text }
+}
+
 const archiveSendersFn = createServerFn().handler(async () =>
   (await gmailSource()).archiveSenders()
 )
@@ -90,6 +109,9 @@ const peopleFn = createServerFn().handler(async () =>
 const financeFn = createServerFn().handler(async () =>
   (await gmailSource()).financeSummary()
 )
+const financeDocumentsFn = createServerFn()
+  .validator(validateFinanceQuery)
+  .handler(async ({ data }) => (await gmailSource()).financeDocuments(data))
 const newSendersFn = createServerFn().handler(async () =>
   (await gmailSource()).newSenders()
 )
@@ -112,6 +134,7 @@ export const gmailRemoteSource: MailSource = {
   accounts: () => accountsFn(),
   peopleMails: () => peopleFn(),
   financeSummary: () => financeFn(),
+  financeDocuments: (query) => financeDocumentsFn({ data: query }),
   newSenders: () => newSendersFn(),
   autoHandled: () => autoHandledFn(),
   archiveBacklog: () => backlogFn(),
