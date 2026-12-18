@@ -118,3 +118,9 @@ test("every page links the manifest and the mobile viewport", async () => {
     content: "width=device-width, initial-scale=1, viewport-fit=cover",
   })
 })
+
+test("header links to adding a Gmail account under the base path", async () => {
+  await renderHome("empty")
+  const link = screen.getByRole("link", { name: "เพิ่มบัญชี Gmail" })
+  expect(link.getAttribute("href")).toBe("/mailbox/api/accounts/connect")
+})
