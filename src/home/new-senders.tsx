@@ -31,10 +31,11 @@ export function NewSenders({ senders, choices, onChoose, onUnsubscribe }: NewSen
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-medium">
-                    {s.name} <span className="font-normal text-muted-foreground">{COPY.senderMeta(s.count)}</span>
+                    {s.name} <span className="font-normal text-muted-foreground">{COPY.senderMeta(s.count, s.kind)}</span>
                   </p>
+                  <p className="truncate text-sm text-muted-foreground">{s.lastSubject}</p>
                   <p className="text-xs text-muted-foreground">
-                    {UNSUBSCRIBE_COPY.withAccounts(s.kind, s.unsubscribe.mailboxes.length)}
+                    {UNSUBSCRIBE_COPY.withAccounts("", s.unsubscribe.mailboxes.length)}
                   </p>
                 </div>
                 <UnsubscribeControl
