@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+  <linearGradient id="g0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#56705F"/><stop offset="1" stop-color="#3F5560"/></linearGradient>
+  <radialGradient id="g1" cx="0.95" cy="0.95" r="0.85"><stop offset="0" stop-color="#D4BE8E" stop-opacity="0.6"/><stop offset="1" stop-color="#D4BE8E" stop-opacity="0"/></radialGradient>
+  <radialGradient id="g2" cx="0.1" cy="0.05" r="0.7"><stop offset="0" stop-color="#8FB39A" stop-opacity="0.6"/><stop offset="1" stop-color="#8FB39A" stop-opacity="0"/></radialGradient>
+  <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.07 0"/></filter>
+</defs>
+<rect width="512" height="512" rx="112" fill="url(#g0)"/><rect width="512" height="512" rx="112" fill="url(#g1)"/><rect width="512" height="512" rx="112" fill="url(#g2)"/><rect width="512" height="512" rx="112" filter="url(#grain)"/>
+<g transform="translate(88 88) scale(14)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 1-1.732"/><path d="m22 5.5-6.419 4.179a2 2 0 0 1-2.162 0L7 5.5"/><rect x="7" y="3" width="15" height="12" rx="2"/></g>
+</svg>
