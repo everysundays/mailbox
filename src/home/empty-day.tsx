@@ -1,4 +1,5 @@
 import { Check } from "lucide-react"
+import { appPath } from "@/base-path"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { COPY } from "@/home/copy"
@@ -30,7 +31,7 @@ export function ArchiveEntryCard({ backlog }: { backlog: number }) {
           <p className="text-muted-foreground">{COPY.archiveLeft(formatCount(backlog))}</p>
         </div>
         <Button variant="outline" className="h-11" asChild>
-          <a href={ARCHIVE_PATH}>{COPY.archiveStart}</a>
+          <a href={appPath(ARCHIVE_PATH)}>{COPY.archiveStart}</a>
         </Button>
       </CardContent>
     </Card>

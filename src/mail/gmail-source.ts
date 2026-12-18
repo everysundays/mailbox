@@ -1,3 +1,4 @@
+import { appPath } from "@/base-path"
 import type { GmailApiFactory } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import type { Command } from "@/gmail/commands"
@@ -32,7 +33,7 @@ import type { OneClickPost } from "@/unsubscribe/one-click-error"
 import { runUnsubscribe } from "@/unsubscribe/run"
 
 export const DAY_MS = 24 * 60 * 60 * 1000
-const CONNECT_PATH = "/api/accounts/connect"
+const CONNECT_PATH = appPath("/api/accounts/connect")
 const INBOX_LABEL = "INBOX"
 export const TRASH_LABEL = "TRASH"
 export const SENT_LABEL = "SENT"

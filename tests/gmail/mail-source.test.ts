@@ -75,7 +75,7 @@ test("an account that needs login links back to connect", async () => {
   await syncAccount(deps, accountId)
   const [account] = await createGmailSource(config, () => NOW).accounts()
   expect(account.state).toBe("needs_login")
-  expect(account.loginUrl).toBe("/api/accounts/connect")
+  expect(account.loginUrl).toBe("/mailbox/api/accounts/connect")
 })
 
 test("synced newsletter mail shows as a new sender until a rule is saved", async () => {

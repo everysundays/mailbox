@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import {
   Outlet,
   RouterProvider,
@@ -8,6 +8,7 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router"
+import { BASE_PATH } from "@/base-path"
 import { TabBar } from "@/nav/tab-bar"
 
 afterEach(cleanup)
@@ -32,16 +33,18 @@ function renderAt(path: string) {
   )
   const router = createRouter({
     routeTree,
+    basepath: BASE_PATH,
     history: createMemoryHistory({ initialEntries: [path] }),
   })
   render(<RouterProvider router={router} />)
+  return router
 }
 
 const CASES = [
-  ["/", "หน้าแรก"],
-  ["/archive", "ล้าง archive"],
-  ["/money", "เอกสารการเงิน"],
-  ["/money/receipt", "เอกสารการเงิน"],
+  ["/mailbox/", "หน้าแรก"],
+  ["/mailbox/archive", "ล้าง archive"],
+  ["/mailbox/money", "เอกสารการเงิน"],
+  ["/mailbox/money/receipt", "เอกสารการเงิน"],
 ] as const
 
 test.each(CASES)(
@@ -58,10 +61,19 @@ test.each(CASES)(
   }
 )
 
-test("the tabs link to home, archive and money", async () => {
-  renderAt("/")
+test("the tabs link to home, archive and money under /mailbox", async () => {
+  renderAt("/mailbox/")
   const nav = await screen.findByRole("navigation", { name: "เมนูหลัก" })
   expect(
     [...nav.querySelectorAll("a")].map((a) => a.getAttribute("href"))
-  ).toEqual(["/", "/archive", "/money"])
+  ).toEqual(["/mailbox/", "/mailbox/archive", "/mailbox/money"])
+})
+
+test("clicking a tab moves to its page under /mailbox", async () => {
+  const router = renderAt("/mailbox/")
+  fireEvent.click(await screen.findByRole("link", { name: "เอกสารการเงิน" }))
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/money")
+  )
+  expect(router.history.location.pathname).toBe("/mailbox/money")
 })

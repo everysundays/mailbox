@@ -1,3 +1,4 @@
+import { appPath } from "@/base-path"
 import { Card, CardContent } from "@/components/ui/card"
 import { FINANCE_COPY } from "@/finance/copy"
 import { DocumentList, GmailSearchLine, PageHead, SearchBox } from "@/finance/parts"
@@ -26,7 +27,7 @@ function MustLook({ action }: { action: FinanceAction }) {
 
 function ShelfCard({ shelf }: { shelf: FinanceShelf }) {
   return (
-    <a href={financeKindPath(shelf.slug)} className="block min-w-0 rounded-xl" data-testid="finance-shelf">
+    <a href={appPath(financeKindPath(shelf.slug))} className="block min-w-0 rounded-xl" data-testid="finance-shelf">
       <Card className="h-full gap-1 py-4">
         <CardContent className="px-4">
           <p className="text-sm text-muted-foreground">{shelf.kind}</p>

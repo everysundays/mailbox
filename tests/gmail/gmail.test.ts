@@ -65,7 +65,7 @@ test("connecting an account writes one token file with mode 600", async () => {
 test("callback rejects a state it did not issue", async () => {
   const states = createStateStore()
   const response = await finishConnect(
-    new Request("http://localhost/api/accounts/callback?code=x&state=forged"),
+    new Request("http://localhost/mailbox/api/accounts/callback?code=x&state=forged"),
     deps,
     fakeOAuth,
     states
@@ -84,7 +84,7 @@ function issuedState() {
 
 function callback(state: string, cookie: string) {
   return new Request(
-    `http://localhost/api/accounts/callback?code=x&state=${state}`,
+    `http://localhost/mailbox/api/accounts/callback?code=x&state=${state}`,
     {
       headers: { Cookie: cookie },
     }
@@ -96,6 +96,13 @@ test("connect binds the state to the browser with an httpOnly SameSite=Lax cooki
   expect(setCookie).toContain(`${STATE_COOKIE}=${state}`)
   expect(setCookie).toContain("HttpOnly")
   expect(setCookie).toContain("SameSite=Lax")
+})
+
+test("the state cookie path covers the callback under the base path", () => {
+  const { setCookie } = issuedState()
+  const cookiePath = /Path=([^;]+)/.exec(setCookie)?.[1] ?? ""
+  expect(cookiePath).toBe("/mailbox/api/accounts")
+  expect(new URL(callback("x", "").url).pathname.startsWith(`${cookiePath}/`)).toBe(true)
 })
 
 test("callback rejects a valid state whose cookie belongs to another browser", async () => {
@@ -130,6 +137,7 @@ test("connect then callback with the issued state and cookie stores and syncs th
     states
   )
   expect(response.status).toBe(302)
+  expect(response.headers.get("Location")).toBe("/mailbox/")
   const [accountId] = listAccountIds(config.accountsDir)
   expect(recentMessages(config.dataDir, accountId, 0)).toHaveLength(3)
 })

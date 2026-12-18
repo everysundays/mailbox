@@ -1,4 +1,5 @@
 import { ChevronLeft, ExternalLink, Search } from "lucide-react"
+import { appPath } from "@/base-path"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -12,7 +13,7 @@ export function PageHead({ title, backHref }: { title: string; backHref: string 
   return (
     <header className="flex items-center gap-1 px-2 pt-3">
       <Button variant="ghost" size="icon" className="size-11" aria-label={FINANCE_COPY.back} asChild>
-        <a href={backHref}>
+        <a href={appPath(backHref)}>
           <ChevronLeft />
         </a>
       </Button>
