@@ -11,6 +11,11 @@ const WAYS: Record<UnsubscribeWay, string> = {
   none: "เลิกรับเองไม่ได้",
 }
 
+const WAITING: Record<UnsubscribeWay, string> = {
+  ...WAYS,
+  mail: "ส่งเมลเลิกรับแล้ว รอผู้ส่งยืนยัน",
+}
+
 const REASONS: Record<FailReason, string> = {
   guarded: "ผู้ส่งในกลุ่มที่กันไว้",
   "no-way": "เลิกรับเองไม่ได้",
@@ -34,7 +39,7 @@ export const UNSUBSCRIBE_COPY = {
   submit: (n: number) => `เลิกรับ ${n} บัญชี`,
   running: "กำลังเลิกรับ",
   resultTitle: (name: string, n: number) => `เลิกรับ ${name} แล้ว ${n} บัญชี`,
-  waiting: (account: string, way: UnsubscribeWay) => `${account}: ${WAYS[way]}`,
+  waiting: (account: string, way: UnsubscribeWay) => `${account}: ${WAITING[way]}`,
   failed: (account: string, reason: FailReason) => `${account}: ไม่สำเร็จ ${REASONS[reason]}`,
   dropOn: `${META_SEPARATOR}ลบเสมอเปิดอยู่`,
 } as const

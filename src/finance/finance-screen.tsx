@@ -5,7 +5,7 @@ import { DocumentList, GmailSearchLine, PageHead, SearchBox } from "@/finance/pa
 import { HOME_PATH, financeKindPath } from "@/finance/paths"
 import { useFinanceSearch } from "@/finance/use-finance-search"
 import { formatCount } from "@/home/format"
-import { financeShelves } from "@/mail/finance"
+import { financeShelves, latestFact } from "@/mail/finance"
 import type { FinanceShelf } from "@/mail/finance"
 import type { FinanceAction, FinanceDocument, MailSource } from "@/mail/source"
 
@@ -33,7 +33,7 @@ function ShelfCard({ shelf }: { shelf: FinanceShelf }) {
           <p className="text-sm text-muted-foreground">{shelf.kind}</p>
           <p className="text-3xl font-semibold tabular-nums">{formatCount(shelf.count)}</p>
           {shelf.latest && (
-            <p className="mt-1 truncate text-xs text-muted-foreground">{FINANCE_COPY.latest(shelf.latest.fact)}</p>
+            <p className="mt-1 truncate text-xs text-muted-foreground">{FINANCE_COPY.latest(latestFact(shelf.latest))}</p>
           )}
         </CardContent>
       </Card>

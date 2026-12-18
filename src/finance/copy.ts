@@ -2,7 +2,7 @@ export const FINANCE_COPY = {
   title: "เอกสารการเงิน",
   back: "ย้อน",
   mustLook: "ต้องดู",
-  latest: (fact: string) => `ล่าสุด ${fact}`,
+  latest: (parts: ReadonlyArray<string>) => `ล่าสุด ${parts.join(" · ")}`,
   searchAll: "ค้นร้าน ผู้ส่ง หรือจำนวนเงิน",
   searchKind: (kind: string) => `ค้นใน${kind}`,
   kindTitle: (kind: string, count: string) => `${kind} ${count}`,

@@ -23,7 +23,7 @@ export function UnsubscribeNote({ note, onClose }: { note: UnsubscribeNoteData; 
       <button type="button" onClick={onClose} className="block min-h-11 w-full p-4 text-left">
         <span className="block font-medium">{UNSUBSCRIBE_COPY.resultTitle(note.senderName, done)}</span>
         {open.map((o) => (
-          <span key={o.account} className="block text-sm break-all text-muted-foreground">
+          <span key={o.account} className="block text-sm wrap-anywhere text-muted-foreground">
             {outcomeLine(o, dropAfter)}
           </span>
         ))}

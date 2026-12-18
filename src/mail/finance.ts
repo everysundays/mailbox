@@ -55,3 +55,9 @@ export function financeShelves(docs: Array<FinanceDocument>): Array<FinanceShelf
     return { slug, kind, count: ofKind.length, latest: ofKind.at(0) }
   })
 }
+
+export function latestFact(doc: FinanceDocument): Array<string> {
+  if (!doc.fact.startsWith(doc.kind)) return [doc.fact]
+  const rest = doc.fact.slice(doc.kind.length).trim()
+  return rest ? [doc.from, rest] : [doc.from]
+}

@@ -17,8 +17,10 @@ async function renderHome() {
 test("new sender rows say how many accounts they reach and their unsubscribe state", async () => {
   await renderHome()
   const rows = screen.getAllByTestId("new-sender")
-  expect(rows[0].textContent).toContain("LinkedIn · 11 ฉบับ")
-  expect(rows[0].textContent).toContain("แจ้งเตือนงาน · ส่งเข้า 3 บัญชี")
+  expect(within(rows[0]).getByText("· 11 ฉบับ · แจ้งเตือนงาน").parentElement?.textContent).toBe("LinkedIn · 11 ฉบับ · แจ้งเตือนงาน")
+  expect(within(rows[0]).getByText("งานใหม่ที่ตรงกับคุณ 24 ตำแหน่ง")).toBeTruthy()
+  expect(within(rows[0]).getByText("ส่งเข้า 3 บัญชี")).toBeTruthy()
+  expect(within(rows[1]).getByText("รับเครดิตเงินคืน 10% สุดสัปดาห์นี้")).toBeTruthy()
   expect(within(rows[0]).getByRole("button", { name: "เลิกรับ" })).toBeTruthy()
   expect(within(rows[1]).getByText("เลิกรับเองไม่ได้")).toBeTruthy()
   expect(within(rows[2]).getByText("เลิกรับแล้ว")).toBeTruthy()
@@ -42,7 +44,7 @@ test("the sheet lists each account by address with its way, then reports per acc
 
   const note = await screen.findByRole("status", { hidden: true })
   expect(note.textContent).toContain("เลิกรับ LinkedIn แล้ว 1 บัญชี")
-  expect(note.textContent).toContain("news@example.com: ส่งเมลเลิกรับ · ลบเสมอเปิดอยู่")
+  expect(note.textContent).toContain("news@example.com: ส่งเมลเลิกรับแล้ว รอผู้ส่งยืนยัน · ลบเสมอเปิดอยู่")
   expect(source.unsubscribes.get("n1/me@example.com")?.state).toBe("unsubscribed")
   expect(source.unsubscribes.has("n1/studio@example.com")).toBe(false)
   expect(source.rules).toEqual([{ senderId: "n1", rule: "drop" }])

@@ -4,7 +4,7 @@ import { FinanceScreen } from "@/finance/finance-screen"
 import { FinanceKindScreen } from "@/finance/kind-screen"
 import { HomeScreen } from "@/home/home-screen"
 import { exampleComposer } from "@/mail/compose"
-import { financeKindBySlug, financeShelves } from "@/mail/finance"
+import { financeKindBySlug, financeShelves, latestFact } from "@/mail/finance"
 import { createFixtureSource } from "@/mail/fixtures"
 import { validateFinanceQuery } from "@/mail/gmail-remote"
 import { loadHome } from "@/mail/index"
@@ -62,7 +62,9 @@ test("the finance page shows the must-look box by account address, four shelves 
     "/mailbox/money/bank",
     "/mailbox/money/tax",
   ])
+  expect(shelves[0].textContent).toBe("ใบเสร็จ6ล่าสุด ร้านกาแฟ · 145 บาท")
   expect(shelves[1].textContent).toBe("โอนเงิน2ล่าสุด โอนเข้า 12,000 บาท")
+  expect(shelves[2].textContent).toBe("ธนาคาร1ล่าสุด บัตรเครดิตครบกำหนด 20 ธ.ค.")
   expect(shelves[3].textContent).toBe("ภาษี0")
   expect(screen.queryAllByTestId("finance-document")).toHaveLength(0)
   fireEvent.change(screen.getByPlaceholderText("ค้นร้าน ผู้ส่ง หรือจำนวนเงิน"), { target: { value: "ร้านกาแฟ" } })
@@ -107,4 +109,11 @@ test("finance queries from the client are validated", () => {
   expect(validateFinanceQuery({})).toEqual({ kind: undefined, text: undefined })
   expect(() => validateFinanceQuery({ text: 5 })).toThrow()
   expect(() => validateFinanceQuery(null)).toThrow()
+})
+
+test("a shelf's latest line names the shop and amount when the fact starts with the kind", () => {
+  const base = { id: "x", date: 0, account: "me@example.com", gmailUrl: "" }
+  expect(latestFact({ ...base, kind: "ใบเสร็จ", from: "ร้านกาแฟ", fact: "ใบเสร็จ 145 บาท" })).toEqual(["ร้านกาแฟ", "145 บาท"])
+  expect(latestFact({ ...base, kind: "ใบเสร็จ", from: "ร้านกาแฟ", fact: "ใบเสร็จ" })).toEqual(["ร้านกาแฟ"])
+  expect(latestFact({ ...base, kind: "โอนเงิน", from: "ธนาคาร", fact: "โอนเข้า 12,000 บาท" })).toEqual(["โอนเข้า 12,000 บาท"])
 })
