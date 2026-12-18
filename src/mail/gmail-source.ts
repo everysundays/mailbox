@@ -1,5 +1,6 @@
 import { appPath } from "@/base-path"
 import type { GmailApiFactory } from "@/gmail/accounts"
+import { removeAccountFiles } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import type { Command } from "@/gmail/commands"
 import { recordCommand } from "@/gmail/commands"
@@ -129,6 +130,7 @@ export function createGmailSource(
   const toAccount = (accountId: string): Account => {
     const status = accountStatus(config, accountId, now())
     const account: Account = {
+      id: accountId,
       address: addressOf(accountId),
       state: status.state,
       reason: status.reason,
@@ -418,6 +420,7 @@ export function createGmailSource(
     undoTrash,
     unsubscribe,
     accounts: async () => accountIds().map(toAccount),
+    removeAccount: async (accountId) => removeAccountFiles(config, accountId),
     peopleMails: async () =>
       recentMail()
         .filter((mail) => isInbox(mail.message) && isPersonal(mail.message))

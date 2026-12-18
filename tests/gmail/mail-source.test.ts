@@ -61,9 +61,9 @@ test("MAILBOX_SOURCE picks fixtures by default and gmail when set", () => {
 })
 
 test("gmail source lists account addresses with their status", async () => {
-  const { source } = await connectedSource()
+  const { source, accountId } = await connectedSource()
   expect(await source.accounts()).toEqual([
-    { address: FAKE_ADDRESS, state: "ok", reason: "Synced" },
+    { id: accountId, address: FAKE_ADDRESS, state: "ok", reason: "Synced" },
   ])
 })
 

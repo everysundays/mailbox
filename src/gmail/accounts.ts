@@ -1,13 +1,20 @@
+import { rmSync } from "node:fs"
 import type { GmailApi } from "./api"
 import type { GmailConfig } from "./config"
 import { authFailureReason } from "./errors"
 import type { OAuthClient } from "./oauth"
 import type { AccountStore } from "./store"
-import { AccountStore as Store } from "./store"
+import { AccountStore as Store, databasePath } from "./store"
 import type { SyncResult } from "./sync"
 import { syncMessages } from "./sync"
 import type { StoredTokens } from "./tokens"
-import { accountIdFor, loadAccountFile, saveAccountFile } from "./tokens"
+import {
+  accountIdFor,
+  listAccountIds,
+  loadAccountFile,
+  saveAccountFile,
+  tokenFilePath,
+} from "./tokens"
 
 export type GmailApiFactory = (tokens: StoredTokens) => GmailApi
 
@@ -65,4 +72,12 @@ export async function syncAccount(deps: AccountDeps, accountId: string) {
   } finally {
     store.close()
   }
+}
+
+export function removeAccountFiles(config: GmailConfig, accountId: string) {
+  if (!listAccountIds(config.accountsDir).includes(accountId)) {
+    throw new Error(`No connected account ${accountId}`)
+  }
+  rmSync(tokenFilePath(config.accountsDir, accountId))
+  rmSync(databasePath(config.dataDir, accountId), { force: true })
 }

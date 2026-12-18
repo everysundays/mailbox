@@ -128,7 +128,7 @@ test("callback rejects a state without its cookie", async () => {
   expect(response.status).toBe(400)
 })
 
-test("connect then callback with the issued state and cookie stores and syncs the account", async () => {
+test("connect then callback with the issued state and cookie stores, syncs and returns to settings", async () => {
   const { states, state } = issuedState()
   const response = await finishConnect(
     callback(state, `${STATE_COOKIE}=${state}`),
@@ -137,7 +137,7 @@ test("connect then callback with the issued state and cookie stores and syncs th
     states
   )
   expect(response.status).toBe(302)
-  expect(response.headers.get("Location")).toBe("/mailbox/")
+  expect(response.headers.get("Location")).toBe("/mailbox/settings")
   const [accountId] = listAccountIds(config.accountsDir)
   expect(recentMessages(config.dataDir, accountId, 0)).toHaveLength(3)
 })
