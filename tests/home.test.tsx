@@ -115,6 +115,6 @@ test("every page links the manifest and the mobile viewport", async () => {
   expect(head.links).toContainEqual({ rel: "manifest", href: "/manifest.json" })
   expect(head.meta).toContainEqual({
     name: "viewport",
-    content: "width=device-width, initial-scale=1",
+    content: "width=device-width, initial-scale=1, viewport-fit=cover",
   })
 })
