@@ -14,7 +14,8 @@
     "sync:loop": "tsx scripts/sync.ts",
     "sync:once": "tsx scripts/sync.ts --once",
     "service:install": "tsx scripts/service.ts install",
-    "service:uninstall": "tsx scripts/service.ts uninstall"
+    "service:uninstall": "tsx scripts/service.ts uninstall",
+    "icons": "tsx scripts/icons.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
@@ -36,6 +37,7 @@
     "vaul": "^1.1.2"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@tanstack/eslint-config": "^0.5.0",
     "@tanstack/router-cli": "^1.167.45",
     "@testing-library/dom": "^10.4.2",

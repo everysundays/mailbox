@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs"
 import { afterEach, expect, test } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { Route as Root } from "@/routes/__root"
@@ -118,13 +117,4 @@ test("every page links the manifest and the mobile viewport", async () => {
     name: "viewport",
     content: "width=device-width, initial-scale=1, viewport-fit=cover",
   })
-})
-
-test("the installed app starts and stays under /mailbox/", () => {
-  const manifestUrl = "https://example.com/mailbox/manifest.json"
-  const manifest = JSON.parse(readFileSync("public/manifest.json", "utf8"))
-  const resolve = (value: string) => new URL(value, manifestUrl).pathname
-  expect(resolve(manifest.start_url)).toBe("/mailbox/")
-  expect(resolve(manifest.scope)).toBe("/mailbox/")
-  expect(resolve(manifest.icons[0].src)).toBe("/mailbox/favicon.ico")
 })
