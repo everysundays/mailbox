@@ -116,4 +116,8 @@ test("a shelf's latest line names the shop and amount when the fact starts with 
   expect(latestFact({ ...base, kind: "ใบเสร็จ", from: "ร้านกาแฟ", fact: "ใบเสร็จ 145 บาท" })).toEqual(["ร้านกาแฟ", "145 บาท"])
   expect(latestFact({ ...base, kind: "ใบเสร็จ", from: "ร้านกาแฟ", fact: "ใบเสร็จ" })).toEqual(["ร้านกาแฟ"])
   expect(latestFact({ ...base, kind: "โอนเงิน", from: "ธนาคาร", fact: "โอนเข้า 12,000 บาท" })).toEqual(["โอนเข้า 12,000 บาท"])
+  expect(latestFact({ ...base, kind: "ใบเสร็จ", from: "ร้านกาแฟ", fact: "ใบเสร็จรับเงิน 145 บาท" })).toEqual(["ใบเสร็จรับเงิน 145 บาท"])
+  expect(latestFact({ ...base, kind: "ภาษี", from: "กรมสรรพากร", fact: "ภาษีเงินได้ ยื่นสำเร็จ" })).toEqual(["ภาษีเงินได้ ยื่นสำเร็จ"])
+  expect(latestFact({ ...base, kind: "โอนเงิน", from: "ธนาคาร", fact: "โอนเงินสำเร็จ 500 บาท" })).toEqual(["โอนเงินสำเร็จ 500 บาท"])
+  expect(latestFact({ ...base, kind: "ใบเสร็จ", from: "", fact: "ใบเสร็จ 20 USD" })).toEqual(["ใบเสร็จ 20 USD"])
 })

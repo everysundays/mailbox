@@ -57,7 +57,8 @@ export function financeShelves(docs: Array<FinanceDocument>): Array<FinanceShelf
 }
 
 export function latestFact(doc: FinanceDocument): Array<string> {
-  if (!doc.fact.startsWith(doc.kind)) return [doc.fact]
+  const startsWithKind = doc.fact === doc.kind || doc.fact.startsWith(`${doc.kind} `)
+  if (!startsWithKind || !doc.from) return [doc.fact]
   const rest = doc.fact.slice(doc.kind.length).trim()
   return rest ? [doc.from, rest] : [doc.from]
 }
