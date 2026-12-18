@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto"
+import { appPath } from "@/base-path"
 import type { AccountDeps } from "./accounts"
 import { connectAccount, syncAccount } from "./accounts"
 import { causeChain } from "./errors"
@@ -8,10 +9,10 @@ import { STATE_TTL_MS } from "./oauth"
 const HTTP_FOUND = 302
 const HTTP_BAD_REQUEST = 400
 const HTTP_BAD_GATEWAY = 502
-const AFTER_CONNECT_PATH = "/"
+const AFTER_CONNECT_PATH = appPath("/")
 const MS_PER_SECOND = 1000
 export const STATE_COOKIE = "mailbox_oauth_state"
-const STATE_COOKIE_PATH = "/api/accounts"
+const STATE_COOKIE_PATH = appPath("/api/accounts")
 
 function stateCookie(value: string, maxAgeSeconds: number) {
   return [

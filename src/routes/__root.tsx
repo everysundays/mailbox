@@ -1,5 +1,6 @@
 import { HeadContent, Scripts, createRootRoute } from "@tanstack/react-router"
 
+import { appPath } from "@/base-path"
 import { TabBar } from "@/nav/tab-bar"
 import appCss from "../styles.css?url"
 
@@ -16,8 +17,8 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "manifest", href: "/manifest.json" },
-      { rel: "icon", href: "/favicon.ico" },
+      { rel: "manifest", href: appPath("/manifest.json") },
+      { rel: "icon", href: appPath("/favicon.ico") },
     ],
   }),
   notFoundComponent: () => (

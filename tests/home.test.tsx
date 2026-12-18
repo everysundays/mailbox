@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { afterEach, expect, test } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { Route as Root } from "@/routes/__root"
@@ -51,7 +52,7 @@ test("empty day shows no people, auto-handled split, finance and archive entry",
   expect(screen.getByTestId("finance")).toBeTruthy()
   expect(screen.getByText("ล้าง archive")).toBeTruthy()
   expect(screen.getByText("ยังเหลือ 1,313 ฉบับ")).toBeTruthy()
-  expect(screen.getByRole("link", { name: "เริ่มล้าง" }).getAttribute("href")).toBe("/archive")
+  expect(screen.getByRole("link", { name: "เริ่มล้าง" }).getAttribute("href")).toBe("/mailbox/archive")
 })
 
 test("apply and remember saves rules and removes those senders from new senders", async () => {
@@ -112,9 +113,18 @@ test("only ?day=empty is accepted as a day search param", () => {
 
 test("every page links the manifest and the mobile viewport", async () => {
   const head = await Root.options.head!({} as never)
-  expect(head.links).toContainEqual({ rel: "manifest", href: "/manifest.json" })
+  expect(head.links).toContainEqual({ rel: "manifest", href: "/mailbox/manifest.json" })
   expect(head.meta).toContainEqual({
     name: "viewport",
     content: "width=device-width, initial-scale=1, viewport-fit=cover",
   })
+})
+
+test("the installed app starts and stays under /mailbox/", () => {
+  const manifestUrl = "https://example.com/mailbox/manifest.json"
+  const manifest = JSON.parse(readFileSync("public/manifest.json", "utf8"))
+  const resolve = (value: string) => new URL(value, manifestUrl).pathname
+  expect(resolve(manifest.start_url)).toBe("/mailbox/")
+  expect(resolve(manifest.scope)).toBe("/mailbox/")
+  expect(resolve(manifest.icons[0].src)).toBe("/mailbox/favicon.ico")
 })

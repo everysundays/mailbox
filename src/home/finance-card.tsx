@@ -1,4 +1,5 @@
 import { Search } from "lucide-react"
+import { appPath } from "@/base-path"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
@@ -21,7 +22,7 @@ export function FinanceCard({ finance }: { finance: FinanceSummary }) {
           </div>
         ))}
         {finance.actions.length > 0 && <Separator />}
-        <a className="flex min-h-11 items-center justify-between gap-2 text-muted-foreground" href={FINANCE_PATH}>
+        <a className="flex min-h-11 items-center justify-between gap-2 text-muted-foreground" href={appPath(FINANCE_PATH)}>
           <span>{COPY.financeFiled(finance.filed)}</span>
           <Search className="size-4 shrink-0" />
         </a>

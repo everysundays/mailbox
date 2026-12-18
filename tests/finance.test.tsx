@@ -53,14 +53,14 @@ test("the finance page shows the must-look box by account address, four shelves 
   const { actions } = await source.financeSummary()
   render(<FinanceScreen actions={actions} docs={await source.financeDocuments({})} source={source} />)
   expect(screen.getByRole("heading", { level: 1, name: "เอกสารการเงิน" })).toBeTruthy()
-  expect(screen.getByRole("link", { name: "ย้อน" }).getAttribute("href")).toBe("/")
+  expect(screen.getByRole("link", { name: "ย้อน" }).getAttribute("href")).toBe("/mailbox/")
   expect(screen.getByTestId("must-look").textContent).toContain("ธนาคาร · me@example.com")
   const shelves = screen.getAllByTestId("finance-shelf")
   expect(shelves.map((s) => s.getAttribute("href"))).toEqual([
-    "/money/receipt",
-    "/money/transfer",
-    "/money/bank",
-    "/money/tax",
+    "/mailbox/money/receipt",
+    "/mailbox/money/transfer",
+    "/mailbox/money/bank",
+    "/mailbox/money/tax",
   ])
   expect(shelves[1].textContent).toBe("โอนเงิน2ล่าสุด โอนเข้า 12,000 บาท")
   expect(shelves[3].textContent).toBe("ภาษี0")
@@ -83,7 +83,7 @@ test("a kind page lists one line per document and searches inside the kind", asy
   const source = createFixtureSource()
   render(<FinanceKindScreen kind={RECEIPT} docs={await source.financeDocuments({ kind: RECEIPT.kind })} source={source} />)
   expect(screen.getByRole("heading", { level: 1, name: "ใบเสร็จ 6" })).toBeTruthy()
-  expect(screen.getByRole("link", { name: "ย้อน" }).getAttribute("href")).toBe("/money")
+  expect(screen.getByRole("link", { name: "ย้อน" }).getAttribute("href")).toBe("/mailbox/money")
   const rows = screen.getAllByTestId("finance-document")
   expect(rows).toHaveLength(6)
   expect(rows[0].textContent).toBe("ร้านกาแฟ · ใบเสร็จ 145 บาท16 ธ.ค. · me@example.com")
@@ -99,7 +99,7 @@ test("the home finance line opens the finance page", async () => {
   render(<HomeScreen data={await loadHome(source)} day="พฤ. 17 ธ.ค." source={source} composer={exampleComposer} />)
   expect(
     screen.getByRole("link", { name: "จัดเก็บเอกสารการเงินแล้ว 9 ฉบับ · ค้นหาได้" }).getAttribute("href")
-  ).toBe("/money")
+  ).toBe("/mailbox/money")
 })
 
 test("finance queries from the client are validated", () => {
