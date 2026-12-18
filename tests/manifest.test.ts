@@ -37,8 +37,8 @@ test("the manifest installs mailbox as a standalone app under /mailbox/", () => 
     start_url: "/mailbox/",
     scope: "/mailbox/",
     display: "standalone",
-    theme_color: "#171717",
-    background_color: "#171717",
+    theme_color: "#0B7F6A",
+    background_color: "#0B7F6A",
   })
 })
 
