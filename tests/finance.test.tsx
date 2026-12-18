@@ -2,12 +2,9 @@ import { afterEach, expect, test } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { FinanceScreen } from "@/finance/finance-screen"
 import { FinanceKindScreen } from "@/finance/kind-screen"
-import { HomeScreen } from "@/home/home-screen"
-import { exampleComposer } from "@/mail/compose"
 import { financeKindBySlug, financeShelves, latestFact } from "@/mail/finance"
 import { createFixtureSource } from "@/mail/fixtures"
 import { validateFinanceQuery } from "@/mail/gmail-remote"
-import { loadHome } from "@/mail/index"
 
 afterEach(cleanup)
 
@@ -52,8 +49,8 @@ test("the finance page shows the must-look box by account address, four shelves 
   const source = createFixtureSource()
   const { actions } = await source.financeSummary()
   render(<FinanceScreen actions={actions} docs={await source.financeDocuments({})} source={source} />)
-  expect(screen.getByRole("heading", { level: 1, name: "เอกสารการเงิน" })).toBeTruthy()
-  expect(screen.getByRole("link", { name: "ย้อน" }).getAttribute("href")).toBe("/mailbox/")
+  expect(screen.queryByRole("heading", { level: 1 })).toBeNull()
+  expect(screen.queryByRole("link", { name: "ย้อน" })).toBeNull()
   expect(screen.getByTestId("must-look").textContent).toContain("ธนาคาร · me@example.com")
   const shelves = screen.getAllByTestId("finance-shelf")
   expect(shelves.map((s) => s.getAttribute("href"))).toEqual([
@@ -85,7 +82,7 @@ test("a kind page lists one line per document and searches inside the kind", asy
   const source = createFixtureSource()
   render(<FinanceKindScreen kind={RECEIPT} docs={await source.financeDocuments({ kind: RECEIPT.kind })} source={source} />)
   expect(screen.getByRole("heading", { level: 1, name: "ใบเสร็จ 6" })).toBeTruthy()
-  expect(screen.getByRole("link", { name: "ย้อน" }).getAttribute("href")).toBe("/mailbox/money")
+  expect(screen.getByRole("link", { name: "ย้อน" }).getAttribute("href")).toBe("/mailbox/clear?view=money")
   const rows = screen.getAllByTestId("finance-document")
   expect(rows).toHaveLength(6)
   expect(rows[0].textContent).toBe("ร้านกาแฟ · ใบเสร็จ 145 บาท16 ธ.ค. · me@example.com")
@@ -94,14 +91,6 @@ test("a kind page lists one line per document and searches inside the kind", asy
   await waitFor(() => expect(screen.queryAllByTestId("finance-document")).toHaveLength(0))
   expect(screen.getByRole("heading", { level: 1, name: "ใบเสร็จ 6" })).toBeTruthy()
   expect(screen.getByText("ไม่พบที่หา? ค้นใน Gmail ด้วยคำเดิม")).toBeTruthy()
-})
-
-test("the home finance line opens the finance page", async () => {
-  const source = createFixtureSource()
-  render(<HomeScreen data={await loadHome(source)} day="พฤ. 17 ธ.ค." source={source} composer={exampleComposer} />)
-  expect(
-    screen.getByRole("link", { name: "จัดเก็บเอกสารการเงินแล้ว 9 ฉบับ · ค้นหาได้" }).getAttribute("href")
-  ).toBe("/mailbox/money")
 })
 
 test("finance queries from the client are validated", () => {

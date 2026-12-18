@@ -11,10 +11,8 @@ import { gmailRemoteSource } from "@/mail/gmail-remote"
 export interface HomeData {
   accounts: Awaited<ReturnType<MailSource["accounts"]>>
   people: Awaited<ReturnType<MailSource["peopleMails"]>>
-  finance: Awaited<ReturnType<MailSource["financeSummary"]>>
   newSenders: Awaited<ReturnType<MailSource["newSenders"]>>
   autoHandled: Awaited<ReturnType<MailSource["autoHandled"]>>
-  archiveBacklog: number
 }
 
 export interface SourceOptions {
@@ -59,15 +57,13 @@ export function getComposer(
 
 export async function loadHome(source: MailSource): Promise<HomeData> {
   try {
-    const [accounts, people, finance, newSenders, autoHandled, archiveBacklog] = await Promise.all([
+    const [accounts, people, newSenders, autoHandled] = await Promise.all([
       source.accounts(),
       source.peopleMails(),
-      source.financeSummary(),
       source.newSenders(),
       source.autoHandled(),
-      source.archiveBacklog(),
     ])
-    return { accounts, people, finance, newSenders, autoHandled, archiveBacklog }
+    return { accounts, people, newSenders, autoHandled }
   } catch (cause) {
     throw new Error("loading the home screen from the mail source failed", { cause })
   }

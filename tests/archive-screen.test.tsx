@@ -13,9 +13,8 @@ async function renderArchive() {
 
 test("archive lists senders by count with the guard box and trash counts net of guarded", async () => {
   await renderArchive()
-  expect(screen.getByRole("heading", { level: 1, name: "ล้าง archive" })).toBeTruthy()
-  expect(screen.getByText("1,313 ฉบับ · เรียงผู้ส่งตามจำนวน")).toBeTruthy()
-  expect(screen.getByText(/กันแล้ว 47 ฉบับ/)).toBeTruthy()
+  expect(screen.queryByRole("heading", { level: 1 })).toBeNull()
+  expect(screen.getByText(/^เรียงผู้ส่งตามจำนวน · กันไว้ไม่ลบ: .* · กันแล้ว 47 ฉบับ$/)).toBeTruthy()
   expect(screen.getByRole("button", { name: "ลบ 577 + ลบเสมอ" })).toBeTruthy()
   expect(screen.getByText("user1@example.com · user2@example.com · user3@example.com")).toBeTruthy()
 })

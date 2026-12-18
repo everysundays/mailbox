@@ -1,4 +1,3 @@
-export const HOME_PATH = "/"
 export const FINANCE_PATH = "/money"
 export const GMAIL_SEARCH_URL = "https://mail.google.com/mail/#search/"
 
