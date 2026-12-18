@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { HomeScreen } from "@/home/home-screen"
+import { MailScreen } from "@/home/mail-screen"
 import { formatDay } from "@/home/format"
 import { getComposer, getMailSource, loadHome } from "@/mail/index"
 import type { FixtureDay } from "@/mail/fixtures"
@@ -33,7 +33,7 @@ function HomeRoute() {
   const { home, dayLabel, sourceName } = Route.useLoaderData()
   const { day } = Route.useSearch()
   return (
-    <HomeScreen
+    <MailScreen
       key={day ?? "normal"}
       data={home}
       day={dayLabel}

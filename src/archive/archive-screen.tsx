@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Check, ShieldCheck } from "lucide-react"
+import { Check } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
@@ -92,15 +92,20 @@ function SenderRow({ sender, onTrash, onSkip, onUnsubscribe }: SenderRowProps) {
 interface ArchiveScreenProps {
   initial: ArchiveSummary
   source: MailSource
+  onSummary?: (summary: ArchiveSummary) => void
 }
 
-export function ArchiveScreen({ initial, source }: ArchiveScreenProps) {
+export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps) {
   const [summary, setSummary] = useState(initial)
   const [done, setDone] = useState<Array<DoneRow>>([])
   const [skipped, setSkipped] = useState<Array<string>>([])
   const [note, setNote] = useState<UnsubscribeNoteData>()
 
-  const refresh = async () => setSummary(await source.archiveSenders())
+  const refresh = async () => {
+    const next = await source.archiveSenders()
+    setSummary(next)
+    onSummary?.(next)
+  }
 
   const trash = async (sender: ArchiveSender) => {
     const batch = await source.trashSender(sender.id)
@@ -124,16 +129,11 @@ export function ArchiveScreen({ initial, source }: ArchiveScreenProps) {
   const open = summary.senders.filter((s) => !handled.has(s.id))
 
   return (
-    <main className="min-h-dvh bg-muted/40 pb-4">
-      <header className="px-4 pt-4">
-        <h1 className="text-2xl font-semibold">{ARCHIVE_COPY.title}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{ARCHIVE_COPY.subtitle(formatCount(summary.total))}</p>
-      </header>
-      <div className="mx-3 mt-3 flex items-start gap-2 rounded-lg border bg-background p-3 text-sm">
-        <ShieldCheck className="mt-0.5 size-4 shrink-0" />
-        <span>{ARCHIVE_COPY.guard(formatCount(summary.guarded))}</span>
-      </div>
-      <Card className="mx-3 mt-3 py-1">
+    <main className="pb-4">
+      <p className="px-4 pt-3 pb-2 text-xs text-muted-foreground">
+        {ARCHIVE_COPY.guardLine(formatCount(summary.guarded))}
+      </p>
+      <Card className="mx-3 py-1">
         <CardContent className="px-4">
           {done.map((row) => (
             <DoneLine key={row.sender.id} row={row} onUndo={() => void undo(row)} />

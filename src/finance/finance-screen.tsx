@@ -1,8 +1,8 @@
 import { appPath } from "@/base-path"
 import { Card, CardContent } from "@/components/ui/card"
 import { FINANCE_COPY } from "@/finance/copy"
-import { DocumentList, GmailSearchLine, PageHead, SearchBox } from "@/finance/parts"
-import { HOME_PATH, financeKindPath } from "@/finance/paths"
+import { DocumentList, GmailSearchLine, SearchBox } from "@/finance/parts"
+import { financeKindPath } from "@/finance/paths"
 import { useFinanceSearch } from "@/finance/use-finance-search"
 import { formatCount } from "@/home/format"
 import { financeShelves, latestFact } from "@/mail/finance"
@@ -52,8 +52,7 @@ export function FinanceScreen({ actions, docs, source }: FinanceScreenProps) {
   const searching = text.trim().length > 0
 
   return (
-    <main className="min-h-dvh space-y-3 overflow-x-hidden bg-muted/40 pb-6">
-      <PageHead title={FINANCE_COPY.title} backHref={HOME_PATH} />
+    <main className="overflow-x-hidden pt-3 pb-6">
       <div className="space-y-3 px-3">
         {actions.map((action) => (
           <MustLook key={action.id} action={action} />

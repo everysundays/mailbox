@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ArchiveRouteImport } from './routes/archive'
+import { Route as ClearRouteImport } from './routes/clear'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as MoneyIndexRouteImport } from './routes/money.index'
 import { Route as MoneyKindRouteImport } from './routes/money.$kind'
@@ -25,6 +26,11 @@ const IndexRoute = IndexRouteImport.update({
 const ArchiveRoute = ArchiveRouteImport.update({
   id: '/archive',
   path: '/archive',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ClearRoute = ClearRouteImport.update({
+  id: '/clear',
+  path: '/clear',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -56,6 +62,7 @@ const ApiAccountsConnectRoute = ApiAccountsConnectRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/archive': typeof ArchiveRoute
+  '/clear': typeof ClearRoute
   '/settings': typeof SettingsRoute
   '/money/$kind': typeof MoneyKindRoute
   '/money/': typeof MoneyIndexRoute
@@ -65,6 +72,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/archive': typeof ArchiveRoute
+  '/clear': typeof ClearRoute
   '/settings': typeof SettingsRoute
   '/money/$kind': typeof MoneyKindRoute
   '/money': typeof MoneyIndexRoute
@@ -75,6 +83,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/archive': typeof ArchiveRoute
+  '/clear': typeof ClearRoute
   '/settings': typeof SettingsRoute
   '/money/$kind': typeof MoneyKindRoute
   '/money/': typeof MoneyIndexRoute
@@ -86,6 +95,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/archive'
+    | '/clear'
     | '/settings'
     | '/money/$kind'
     | '/money/'
@@ -95,6 +105,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/archive'
+    | '/clear'
     | '/settings'
     | '/money/$kind'
     | '/money'
@@ -104,6 +115,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/archive'
+    | '/clear'
     | '/settings'
     | '/money/$kind'
     | '/money/'
@@ -114,6 +126,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ArchiveRoute: typeof ArchiveRoute
+  ClearRoute: typeof ClearRoute
   SettingsRoute: typeof SettingsRoute
   MoneyKindRoute: typeof MoneyKindRoute
   MoneyIndexRoute: typeof MoneyIndexRoute
@@ -135,6 +148,13 @@ declare module '@tanstack/react-router' {
       path: '/archive'
       fullPath: '/archive'
       preLoaderRoute: typeof ArchiveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/clear': {
+      id: '/clear'
+      path: '/clear'
+      fullPath: '/clear'
+      preLoaderRoute: typeof ClearRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -178,6 +198,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ArchiveRoute: ArchiveRoute,
+  ClearRoute: ClearRoute,
   SettingsRoute: SettingsRoute,
   MoneyKindRoute: MoneyKindRoute,
   MoneyIndexRoute: MoneyIndexRoute,

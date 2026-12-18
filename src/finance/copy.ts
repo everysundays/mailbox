@@ -1,5 +1,4 @@
 export const FINANCE_COPY = {
-  title: "เอกสารการเงิน",
   back: "ย้อน",
   mustLook: "ต้องดู",
   latest: (parts: ReadonlyArray<string>) => `ล่าสุด ${parts.join(" · ")}`,

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { Route as Root } from "@/routes/__root"
 import { validateHomeSearch } from "@/routes/index"
 import { HomeScreen } from "@/home/home-screen"
+import { MailScreen } from "@/home/mail-screen"
 import { exampleComposer } from "@/mail/compose"
 import { createFixtureSource } from "@/mail/fixtures"
 import type { FixtureDay } from "@/mail/fixtures"
@@ -19,13 +20,10 @@ async function renderHome(day: FixtureDay) {
   return { source, data }
 }
 
-test("normal day shows two people, finance and new senders", async () => {
+test("normal day shows two people and new senders", async () => {
   await renderHome("normal")
   expect(screen.getByRole("heading", { level: 1, name: "คน 2" })).toBeTruthy()
   expect(screen.getAllByTestId("person-card")).toHaveLength(2)
-  expect(screen.getByText("ต้องดู")).toBeTruthy()
-  expect(screen.getByText("จัดเก็บเอกสารการเงินแล้ว 9 ฉบับ · ค้นหาได้")).toBeTruthy()
-  expect(screen.getByText("ใบเสร็จ 6 · โอนเงิน 2 · ธนาคาร 1")).toBeTruthy()
   expect(screen.getByRole("heading", { name: "ผู้ส่งใหม่ 3" })).toBeTruthy()
   expect(screen.getByText("ผู้ส่งที่จำไว้ จัดให้เองแล้ว 38 ฉบับ")).toBeTruthy()
   expect(screen.getAllByRole("button", { name: "ส่งร่างนี้" })).toHaveLength(2)
@@ -42,16 +40,12 @@ test("AI-suggested rules are preselected and unsure senders stay blank", async (
   expect(within(unsure).queryAllByRole("radio", { checked: true })).toHaveLength(0)
 })
 
-test("empty day shows no people, auto-handled split, finance and archive entry", async () => {
+test("empty day shows no people and the auto-handled split", async () => {
   await renderHome("empty")
   expect(screen.getByRole("heading", { level: 1, name: "ไม่มีเมลจากคน" })).toBeTruthy()
   expect(screen.queryAllByTestId("person-card")).toHaveLength(0)
   expect(screen.getByText("จัดให้เองแล้ว 38 ฉบับ จากผู้ส่งที่จำไว้")).toBeTruthy()
   expect(screen.getByText("ลบ 31 · เก็บ 7 · ไม่มีผู้ส่งใหม่")).toBeTruthy()
-  expect(screen.getByTestId("finance")).toBeTruthy()
-  expect(screen.getByText("ล้าง archive")).toBeTruthy()
-  expect(screen.getByText("ยังเหลือ 1,313 ฉบับ")).toBeTruthy()
-  expect(screen.getByRole("link", { name: "เริ่มล้าง" }).getAttribute("href")).toBe("/mailbox/archive")
 })
 
 test("apply and remember saves rules and removes those senders from new senders", async () => {
@@ -119,8 +113,33 @@ test("every page links the manifest and the mobile viewport", async () => {
   })
 })
 
-test("header links to adding a Gmail account under the base path", async () => {
-  await renderHome("empty")
-  const link = screen.getByRole("link", { name: "เพิ่มบัญชี Gmail" })
-  expect(link.getAttribute("href")).toBe("/mailbox/api/accounts/connect")
+test.each(["normal", "empty"] as const)(
+  "the %s day home has no archive card, finance card or add-account link",
+  async (day) => {
+    await renderHome(day)
+    expect(screen.queryByTestId("finance")).toBeNull()
+    expect(screen.queryByText("ล้าง archive")).toBeNull()
+    expect(screen.queryByText(/เอกสารการเงิน/)).toBeNull()
+    expect(screen.queryByRole("link", { name: "เริ่มล้าง" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "เพิ่มบัญชี Gmail" })).toBeNull()
+    expect(document.querySelector('a[href$="/archive"], a[href$="/money"], a[href$="/api/accounts/connect"]')).toBeNull()
+  }
+)
+
+test("with no accounts the mail page is เมล with a ไปตั้งค่า button to /settings", async () => {
+  const source = createFixtureSource("normal")
+  const data = { ...(await loadHome(source)), accounts: [] }
+  render(<MailScreen data={data} day={DAY_LABEL} source={source} composer={exampleComposer} />)
+  expect(screen.getByRole("heading", { level: 1, name: "เมล" })).toBeTruthy()
+  expect(screen.getByText("ยังไม่มีบัญชีเมล")).toBeTruthy()
+  expect(screen.getByText("เพิ่มบัญชี Gmail ที่หน้าตั้งค่า แล้วเมลทุกบัญชีจะมารวมที่นี่")).toBeTruthy()
+  expect(screen.getByRole("link", { name: "ไปตั้งค่า" }).getAttribute("href")).toBe("/mailbox/settings")
+  expect(screen.queryAllByTestId("person-card")).toHaveLength(0)
+})
+
+test("with accounts the mail page is the home page", async () => {
+  const source = createFixtureSource("normal")
+  render(<MailScreen data={await loadHome(source)} day={DAY_LABEL} source={source} composer={exampleComposer} />)
+  expect(screen.getByRole("heading", { level: 1, name: "คน 2" })).toBeTruthy()
+  expect(screen.queryByRole("link", { name: "ไปตั้งค่า" })).toBeNull()
 })

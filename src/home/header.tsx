@@ -1,9 +1,6 @@
-import { appPath } from "@/base-path"
 import { COPY } from "@/home/copy"
 import { countAccounts } from "@/home/format"
 import type { Account } from "@/mail/source"
-
-const CONNECT_PATH = "/api/accounts/connect"
 
 export function HomeHeader({ title, day, accounts }: { title: string; day: string; accounts: Array<Account> }) {
   const { live, quiet, needsLogin } = countAccounts(accounts)
@@ -25,12 +22,6 @@ export function HomeHeader({ title, day, accounts }: { title: string; day: strin
           </span>
         ))}
       </p>
-      <a
-        className="mt-1 inline-flex min-h-11 items-center text-sm underline underline-offset-4"
-        href={appPath(CONNECT_PATH)}
-      >
-        {COPY.addAccount}
-      </a>
     </header>
   )
 }

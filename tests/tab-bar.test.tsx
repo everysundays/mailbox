@@ -23,7 +23,7 @@ function renderAt(path: string) {
     ),
   })
   const routeTree = rootRoute.addChildren(
-    ["/", "/archive", "/money", "/money/$kind"].map((routePath) =>
+    ["/", "/clear", "/money/$kind", "/settings"].map((routePath) =>
       createRoute({
         getParentRoute: () => rootRoute,
         path: routePath,
@@ -41,10 +41,11 @@ function renderAt(path: string) {
 }
 
 const CASES = [
-  ["/mailbox/", "หน้าแรก"],
-  ["/mailbox/archive", "ล้างเมล"],
-  ["/mailbox/money", "การเงิน"],
-  ["/mailbox/money/receipt", "การเงิน"],
+  ["/mailbox/", "เมล"],
+  ["/mailbox/clear", "เคลียร์"],
+  ["/mailbox/clear?view=money", "เคลียร์"],
+  ["/mailbox/money/receipt", "เคลียร์"],
+  ["/mailbox/settings", "ตั้งค่า"],
 ] as const
 
 test.each(CASES)(
@@ -61,19 +62,19 @@ test.each(CASES)(
   }
 )
 
-test("the tabs link to home, archive and money under /mailbox", async () => {
+test("the tabs are เมล, เคลียร์ and ตั้งค่า linking to /, /clear and /settings under /mailbox", async () => {
   renderAt("/mailbox/")
   const nav = await screen.findByRole("navigation", { name: "เมนูหลัก" })
-  expect(
-    [...nav.querySelectorAll("a")].map((a) => a.getAttribute("href"))
-  ).toEqual(["/mailbox/", "/mailbox/archive", "/mailbox/money"])
+  const links = [...nav.querySelectorAll("a")]
+  expect(links.map((a) => a.textContent)).toEqual(["เมล", "เคลียร์", "ตั้งค่า"])
+  expect(links.map((a) => a.getAttribute("href"))).toEqual(["/mailbox/", "/mailbox/clear", "/mailbox/settings"])
 })
 
 test("clicking a tab moves to its page under /mailbox", async () => {
   const router = renderAt("/mailbox/")
-  fireEvent.click(await screen.findByRole("link", { name: "การเงิน" }))
+  fireEvent.click(await screen.findByRole("link", { name: "เคลียร์" }))
   await waitFor(() =>
-    expect(router.state.location.pathname).toBe("/money")
+    expect(router.state.location.pathname).toBe("/clear")
   )
-  expect(router.history.location.pathname).toBe("/mailbox/money")
+  expect(router.history.location.pathname).toBe("/mailbox/clear")
 })
