@@ -10,12 +10,6 @@ import { SETTINGS_COPY } from "@/settings/copy"
 
 const CONNECT_PATH = "/api/accounts/connect"
 
-function stateText(account: Account) {
-  return account.state === "needs_login"
-    ? (account.reason ?? SETTINGS_COPY.states.needs_login)
-    : SETTINGS_COPY.states[account.state]
-}
-
 function AccountRow({ account, onRemove }: { account: Account; onRemove: () => void }) {
   return (
     <div className="flex items-center gap-3 py-2 text-sm" data-testid="account-row">
@@ -24,7 +18,7 @@ function AccountRow({ account, onRemove }: { account: Account; onRemove: () => v
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate">{account.address}</p>
-        <p className="text-xs break-words text-muted-foreground">{stateText(account)}</p>
+        <p className="text-xs break-words text-muted-foreground">{SETTINGS_COPY.states[account.state]}</p>
       </div>
       {account.state === "needs_login" ? (
         <Button asChild variant="outline" className="h-11">
@@ -98,7 +92,7 @@ export function SettingsScreen({ initial, source }: { initial: Array<Account>; s
       </header>
       <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
         <h2 className="text-base font-semibold">{SETTINGS_COPY.accountsTitle(accounts.length)}</h2>
-        <Button asChild variant="outline" className="h-11">
+        <Button asChild variant="outline" className="h-11 bg-background">
           <a href={appPath(CONNECT_PATH)}>
             <Plus />
             {SETTINGS_COPY.addAccount}
