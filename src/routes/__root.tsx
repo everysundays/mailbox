@@ -4,6 +4,8 @@ import { appPath } from "@/base-path"
 import { TabBar } from "@/nav/tab-bar"
 import appCss from "../styles.css?url"
 
+const THEME_COLOR = "#171717"
+
 export const Route = createRootRoute({
   head: () => ({
     meta: [
@@ -12,13 +14,14 @@ export const Route = createRootRoute({
         name: "viewport",
         content: "width=device-width, initial-scale=1, viewport-fit=cover",
       },
-      { name: "theme-color", content: "#ffffff" },
+      { name: "theme-color", content: THEME_COLOR },
       { title: "mailbox" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "manifest", href: appPath("/manifest.json") },
       { rel: "icon", href: appPath("/favicon.ico") },
+      { rel: "apple-touch-icon", href: appPath("/apple-touch-icon.png") },
     ],
   }),
   notFoundComponent: () => (
