@@ -4,7 +4,7 @@ import { appPath } from "@/base-path"
 import { TabBar } from "@/nav/tab-bar"
 import appCss from "../styles.css?url"
 
-const THEME_COLOR = "#171717"
+const THEME_COLOR = "#0B7F6A"
 
 export const Route = createRootRoute({
   head: () => ({
