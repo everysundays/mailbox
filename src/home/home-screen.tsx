@@ -73,7 +73,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
   const isEmptyDay = people.length === 0 && senders.length === 0
 
   return (
-    <div className="min-h-dvh overflow-x-hidden bg-muted/40">
+    <div className="min-h-dvh overflow-x-clip bg-muted/40">
       <HomeHeader title={title} day={day} accounts={data.accounts} />
       <main className="space-y-3 px-3 pt-3 pb-4">
         {people.map((p) => (
@@ -91,7 +91,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
         {isEmptyDay && <ArchiveEntryCard backlog={data.archiveBacklog} />}
       </main>
       {senders.length > 0 && (
-        <footer className="sticky bottom-0 border-t bg-background px-4 pt-3 pb-4">
+        <footer className="sticky bottom-(--tab-bar-space) border-t bg-background px-4 pt-3 pb-4">
           <Button className="h-12 w-full text-base" onClick={() => void applyRules()}>
             {COPY.apply}
           </Button>

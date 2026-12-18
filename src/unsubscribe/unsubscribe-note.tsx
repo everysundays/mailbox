@@ -19,7 +19,7 @@ export function UnsubscribeNote({ note, onClose }: { note: UnsubscribeNoteData; 
   const done = outcomes.filter((o) => o.status.state === "unsubscribed").length
   const open = outcomes.filter((o) => o.status.state !== "unsubscribed")
   return (
-    <div role="status" className="fixed inset-x-3 bottom-4 z-40 rounded-xl border bg-background shadow-lg">
+    <div role="status" className="fixed inset-x-3 bottom-[calc(var(--tab-bar-space)+1rem)] z-40 rounded-xl border bg-background shadow-lg">
       <button type="button" onClick={onClose} className="block min-h-11 w-full p-4 text-left">
         <span className="block font-medium">{UNSUBSCRIBE_COPY.resultTitle(note.senderName, done)}</span>
         {open.map((o) => (
