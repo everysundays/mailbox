@@ -42,9 +42,9 @@ function renderAt(path: string) {
 
 const CASES = [
   ["/mailbox/", "หน้าแรก"],
-  ["/mailbox/archive", "ล้าง archive"],
-  ["/mailbox/money", "เอกสารการเงิน"],
-  ["/mailbox/money/receipt", "เอกสารการเงิน"],
+  ["/mailbox/archive", "ล้างเมล"],
+  ["/mailbox/money", "การเงิน"],
+  ["/mailbox/money/receipt", "การเงิน"],
 ] as const
 
 test.each(CASES)(
@@ -71,7 +71,7 @@ test("the tabs link to home, archive and money under /mailbox", async () => {
 
 test("clicking a tab moves to its page under /mailbox", async () => {
   const router = renderAt("/mailbox/")
-  fireEvent.click(await screen.findByRole("link", { name: "เอกสารการเงิน" }))
+  fireEvent.click(await screen.findByRole("link", { name: "การเงิน" }))
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/money")
   )
