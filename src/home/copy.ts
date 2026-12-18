@@ -3,6 +3,7 @@ export const COPY = {
   noPeopleTitle: "ไม่มีเมลจากคน",
   accountsLine: (live: number, quiet: number) => `ใช้อยู่ ${live} กล่อง · เงียบ ${quiet}`,
   login: "ล็อกอิน",
+  addAccount: "เพิ่มบัญชี Gmail",
   gistPlaceholder: "พิมพ์แค่ใจความ",
   draftLabel: "ร่างตอบ",
   send: "ส่งร่างนี้",
