@@ -32,14 +32,15 @@ interface FixtureData {
 }
 
 const ACCOUNTS: Array<Account> = [
-  { address: "me@example.com", state: "ok" },
-  { address: "studio@example.com", state: "ok" },
-  { address: "old@example.com", state: "quiet" },
-  { address: "shop@example.com", state: "quiet" },
-  { address: "news@example.com", state: "quiet" },
-  { address: "school@example.com", state: "quiet" },
-  { address: "travel@example.com", state: "quiet" },
+  { id: "me", address: "me@example.com", state: "ok" },
+  { id: "studio", address: "studio@example.com", state: "ok" },
+  { id: "old", address: "old@example.com", state: "quiet" },
+  { id: "shop", address: "shop@example.com", state: "quiet" },
+  { id: "news", address: "news@example.com", state: "quiet" },
+  { id: "school", address: "school@example.com", state: "quiet" },
+  { id: "travel", address: "travel@example.com", state: "quiet" },
   {
+    id: "work",
     address: "work@example.com",
     state: "needs_login",
     reason: "ต้องล็อกอินใหม่",
@@ -246,6 +247,7 @@ export function createFixtureSource(
   post: OneClickPost = acceptingOneClick
 ): FixtureMailSource {
   const data = DAYS[day]
+  const accounts = [...data.accounts]
   const rules: Array<SenderRuleChoice> = []
   const sent: Array<SentReply> = []
   const trash: Array<string> = []
@@ -276,7 +278,12 @@ export function createFixtureSource(
     sent,
     trash,
     unsubscribes,
-    accounts: async () => data.accounts,
+    accounts: async () => [...accounts],
+    removeAccount: async (accountId) => {
+      const index = accounts.findIndex((a) => a.id === accountId)
+      if (index < 0) throw new Error(`No connected account ${accountId}`)
+      accounts.splice(index, 1)
+    },
     peopleMails: async () => data.people.filter((p) => !sent.some((s) => s.mailId === p.id)),
     financeSummary: async () => data.finance,
     financeDocuments: async (query) => findFinanceDocuments(FINANCE_DOCUMENTS, query),

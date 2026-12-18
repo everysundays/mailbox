@@ -60,6 +60,13 @@ export function validateSenderId(input: unknown): string {
   return input
 }
 
+export function validateAccountId(input: unknown): string {
+  if (typeof input !== "string" || input.length === 0) {
+    throw new Error("Removing an account needs its account id")
+  }
+  return input
+}
+
 export function validateBatch(input: unknown): TrashBatch {
   const batch = input as
     | { senderId?: unknown; ids?: unknown; previousRule?: unknown }
@@ -135,6 +142,9 @@ const undoTrashFn = createServerFn({ method: "POST" })
 const accountsFn = createServerFn().handler(async () =>
   (await gmailSource()).accounts()
 )
+const removeAccountFn = createServerFn({ method: "POST" })
+  .validator(validateAccountId)
+  .handler(async ({ data }) => (await gmailSource()).removeAccount(data))
 const peopleFn = createServerFn().handler(async () =>
   (await gmailSource()).peopleMails()
 )
@@ -164,6 +174,7 @@ const sendReplyFn = createServerFn({ method: "POST" })
 
 export const gmailRemoteSource: MailSource = {
   accounts: () => accountsFn(),
+  removeAccount: (accountId) => removeAccountFn({ data: accountId }),
   peopleMails: () => peopleFn(),
   financeSummary: () => financeFn(),
   financeDocuments: (query) => financeDocumentsFn({ data: query }),

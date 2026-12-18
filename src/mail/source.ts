@@ -4,6 +4,7 @@ import type { SenderUnsubscribe, UnsubscribeRequest, UnsubscribeResult } from "@
 export type AccountState = "ok" | "quiet" | "needs_login"
 
 export interface Account {
+  id: string
   address: string
   state: AccountState
   reason?: string
@@ -80,6 +81,7 @@ export interface AutoHandled {
 
 export interface MailSource {
   accounts: () => Promise<Array<Account>>
+  removeAccount: (accountId: string) => Promise<void>
   peopleMails: () => Promise<Array<PersonMail>>
   financeSummary: () => Promise<FinanceSummary>
   financeDocuments: (query: FinanceQuery) => Promise<Array<FinanceDocument>>
