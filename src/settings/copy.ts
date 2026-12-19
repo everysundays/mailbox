@@ -6,6 +6,7 @@ export const SETTINGS_COPY = {
   addAccount: "เพิ่มบัญชีเมล",
   signs: { ok: "●", quiet: "○", needs_login: "!" } satisfies Record<AccountState, string>,
   states: { ok: "ใช้อยู่", quiet: "เงียบ", needs_login: "หลุดล็อกอิน" } satisfies Record<AccountState, string>,
+  syncing: "กำลังดึงเมล",
   remove: "เอาออก",
   login: "ล็อกอิน",
   removeTitle: (address: string) => `เอา ${address} ออกจาก mailbox?`,

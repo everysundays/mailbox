@@ -1,8 +1,8 @@
-import { afterEach, expect, test } from "vitest"
+import { afterEach, expect, test, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { createFixtureSource } from "@/mail/fixtures"
-import type { MailSource } from "@/mail/source"
-import { SettingsScreen } from "@/settings/settings-screen"
+import type { Account, MailSource } from "@/mail/source"
+import { SYNC_POLL_MS, SettingsScreen } from "@/settings/settings-screen"
 
 afterEach(cleanup)
 
@@ -15,7 +15,7 @@ function emptySource(): MailSource {
   return { ...createFixtureSource(), accounts: async () => [] }
 }
 
-test("lists every account with its sign, address, state and row button", async () => {
+test("lists every account with its sign and address only, and its row button", async () => {
   await renderSettings()
   expect(screen.getByRole("heading", { level: 1, name: "ตั้งค่า" })).toBeTruthy()
   expect(screen.getByRole("heading", { level: 2, name: "บัญชีเมล 8" })).toBeTruthy()
@@ -25,15 +25,15 @@ test("lists every account with its sign, address, state and row button", async (
   const me = within(rows[0])
   expect(me.getByRole("img", { name: "ใช้อยู่" }).textContent).toBe("●")
   expect(me.getByText("me@example.com")).toBeTruthy()
-  expect(me.getByText("ใช้อยู่")).toBeTruthy()
+  expect(me.queryByText("ใช้อยู่")).toBeNull()
   expect(me.getByRole("button", { name: "เอาออก" })).toBeTruthy()
   const old = within(rows[2])
   expect(old.getByRole("img", { name: "เงียบ" }).textContent).toBe("○")
-  expect(old.getByText("เงียบ")).toBeTruthy()
+  expect(old.queryByText("เงียบ")).toBeNull()
   const work = within(rows[7])
   expect(work.getByRole("img", { name: "หลุดล็อกอิน" }).textContent).toBe("!")
   expect(work.getByText("work@example.com")).toBeTruthy()
-  expect(work.getByText("หลุดล็อกอิน")).toBeTruthy()
+  expect(work.queryByText("หลุดล็อกอิน")).toBeNull()
   expect(work.queryByText("ต้องล็อกอินใหม่")).toBeNull()
   expect(work.getByRole("link", { name: "ล็อกอิน" }).getAttribute("href")).toBe("https://accounts.example.com/login")
   expect(work.queryByRole("button", { name: "เอาออก" })).toBeNull()
@@ -83,4 +83,26 @@ test("with no account the page shows บัญชีเมล 0 and the add butt
   expect(screen.getByRole("heading", { level: 2, name: "บัญชีเมล 0" })).toBeTruthy()
   expect(screen.getByRole("link", { name: "เพิ่มบัญชีเมล" })).toBeTruthy()
   expect(screen.queryAllByTestId("account-row")).toHaveLength(0)
+})
+
+test("an account still on its first sync shows a spinning icon until the next read says it finished", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const syncing: Account = { id: "new", address: "new@example.com", state: "quiet", syncing: true }
+    const done: Account = { ...syncing, state: "ok", syncing: false }
+    let reads = 0
+    const source: MailSource = {
+      ...createFixtureSource(),
+      accounts: async () => (reads++ === 0 ? [syncing] : [done]),
+    }
+    await renderSettings(source)
+    const row = within(screen.getByTestId("account-row"))
+    const icon = row.getByRole("img", { name: "กำลังดึงเมล" })
+    expect(icon.querySelector("svg.animate-spin")).toBeTruthy()
+    await vi.advanceTimersByTimeAsync(SYNC_POLL_MS)
+    await waitFor(() => expect(row.getByRole("img", { name: "ใช้อยู่" }).textContent).toBe("●"))
+    expect(row.queryByRole("img", { name: "กำลังดึงเมล" })).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
 })

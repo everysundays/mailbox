@@ -134,6 +134,7 @@ export function createGmailSource(
       address: addressOf(accountId),
       state: status.state,
       reason: status.reason,
+      syncing: status.syncing,
     }
     return status.state === "needs_login"
       ? { ...account, loginUrl: CONNECT_PATH }

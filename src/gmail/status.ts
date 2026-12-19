@@ -11,6 +11,7 @@ export interface AccountStatus {
   accountId: string
   state: AccountState
   reason: string
+  syncing: boolean
   lastSyncAt?: number
   newestMessageAt?: number
 }
@@ -23,8 +24,8 @@ export function statusFromStore(
 ): AccountStatus {
   const lastSyncAt = store.lastSyncAt()
   const newestMessageAt = store.newestMessageDate()
-  const base = { accountId, lastSyncAt, newestMessageAt }
   const authError = store.authError()
+  const base = { accountId, lastSyncAt, newestMessageAt, syncing: lastSyncAt === undefined && !authError }
   if (authError) return { ...base, state: "needs_login", reason: authError }
   if (lastSyncAt === undefined) {
     return { ...base, state: "quiet", reason: "Not synced yet" }
