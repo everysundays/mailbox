@@ -73,6 +73,15 @@ test("an account connected but not yet synced reads as syncing", async () => {
   expect(account).toMatchObject({ id: accountId, syncing: true })
 })
 
+test("a first sync that fails without an auth error stops reading as syncing", async () => {
+  const accountId = await connectAccount(deps, fakeOAuth, "code")
+  gmail.failWith = new Error("Gmail answered 503")
+  await expect(syncAccount(deps, accountId)).rejects.toThrow()
+  gmail.failWith = undefined
+  const [account] = await createGmailSource(config, () => NOW).accounts()
+  expect(account).toMatchObject({ id: accountId, syncing: false, state: "quiet" })
+})
+
 test("an account that needs login links back to connect", async () => {
   const { accountId } = await connectedSource()
   gmail.failWith = Object.assign(new Error("invalid_grant"), {

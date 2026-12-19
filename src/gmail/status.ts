@@ -25,7 +25,7 @@ export function statusFromStore(
   const lastSyncAt = store.lastSyncAt()
   const newestMessageAt = store.newestMessageDate()
   const authError = store.authError()
-  const base = { accountId, lastSyncAt, newestMessageAt, syncing: lastSyncAt === undefined && !authError }
+  const base = { accountId, lastSyncAt, newestMessageAt, syncing: lastSyncAt === undefined && !authError && !store.syncError() }
   if (authError) return { ...base, state: "needs_login", reason: authError }
   if (lastSyncAt === undefined) {
     return { ...base, state: "quiet", reason: "Not synced yet" }

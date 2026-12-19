@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs"
 import type { GmailApi } from "./api"
 import type { GmailConfig } from "./config"
-import { authFailureReason } from "./errors"
+import { authFailureReason, causeChain } from "./errors"
 import type { OAuthClient } from "./oauth"
 import type { AccountStore } from "./store"
 import { AccountStore as Store, databasePath } from "./store"
@@ -51,12 +51,16 @@ async function syncWithStore(
       deps.config.fullSyncLimit
     )
     store.setAuthError(undefined)
+    store.setSyncError(undefined)
     store.setLastSyncAt(now())
     return result
   } catch (error) {
     const reason =
       authFailureReason(error) ?? authFailureReason((error as Error).cause)
-    if (!reason) throw error
+    if (!reason) {
+      store.setSyncError(causeChain(error))
+      throw error
+    }
     store.setAuthError(reason)
     return undefined
   }
