@@ -61,11 +61,18 @@ export function startConnect(oauth: OAuthClient, states: StateStore) {
   return redirect(oauth.authUrl(state), stateCookie(state, maxAge))
 }
 
+function syncInBackground(task: Promise<unknown>) {
+  task.catch((error: unknown) => {
+    console.error("First sync of a new Gmail account failed:", causeChain(error))
+  })
+}
+
 export async function finishConnect(
   request: Request,
   deps: AccountDeps,
   oauth: OAuthClient,
-  states: StateStore
+  states: StateStore,
+  runLater: (task: Promise<unknown>) => void = syncInBackground
 ) {
   const params = new URL(request.url).searchParams
   const state = params.get("state")
@@ -77,7 +84,7 @@ export async function finishConnect(
   if (!code) return badRequest("Google did not grant access")
   try {
     const accountId = await connectAccount(deps, oauth, code)
-    await syncAccount(deps, accountId)
+    runLater(syncAccount(deps, accountId))
     return redirect(AFTER_CONNECT_PATH, stateCookie("", 0))
   } catch (error) {
     console.error("Connecting a Gmail account failed:", causeChain(error))

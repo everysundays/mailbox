@@ -128,17 +128,21 @@ test("callback rejects a state without its cookie", async () => {
   expect(response.status).toBe(400)
 })
 
-test("connect then callback with the issued state and cookie stores, syncs and returns to settings", async () => {
+test("connect then callback returns to settings before the first sync finishes, then syncs", async () => {
   const { states, state } = issuedState()
+  const later: Array<Promise<unknown>> = []
   const response = await finishConnect(
     callback(state, `${STATE_COOKIE}=${state}`),
     deps,
     fakeOAuth,
-    states
+    states,
+    (task) => later.push(task)
   )
   expect(response.status).toBe(302)
   expect(response.headers.get("Location")).toBe("/mailbox/settings")
+  expect(later).toHaveLength(1)
   const [accountId] = listAccountIds(config.accountsDir)
+  await Promise.all(later)
   expect(recentMessages(config.dataDir, accountId, 0)).toHaveLength(3)
 })
 
