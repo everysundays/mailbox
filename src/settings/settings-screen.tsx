@@ -1,5 +1,5 @@
-import { useState } from "react"
-import { Plus } from "lucide-react"
+import { useEffect, useState } from "react"
+import { LoaderCircle, Plus } from "lucide-react"
 import { appPath } from "@/base-path"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -9,17 +9,28 @@ import type { Account, MailSource } from "@/mail/source"
 import { SETTINGS_COPY } from "@/settings/copy"
 
 const CONNECT_PATH = "/api/accounts/connect"
+export const SYNC_POLL_MS = 3000
+
+function AccountSign({ account }: { account: Account }) {
+  if (account.syncing) {
+    return (
+      <span role="img" className="flex w-4 shrink-0 justify-center" aria-label={SETTINGS_COPY.syncing}>
+        <LoaderCircle className="size-4 animate-spin text-muted-foreground" aria-hidden />
+      </span>
+    )
+  }
+  return (
+    <span role="img" className="w-4 shrink-0 text-center font-semibold" aria-label={SETTINGS_COPY.states[account.state]}>
+      {SETTINGS_COPY.signs[account.state]}
+    </span>
+  )
+}
 
 function AccountRow({ account, onRemove }: { account: Account; onRemove: () => void }) {
   return (
     <div className="flex items-center gap-3 py-2 text-sm" data-testid="account-row">
-      <span role="img" className="w-4 shrink-0 text-center font-semibold" aria-label={SETTINGS_COPY.states[account.state]}>
-        {SETTINGS_COPY.signs[account.state]}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate">{account.address}</p>
-        <p className="text-xs break-words text-muted-foreground">{SETTINGS_COPY.states[account.state]}</p>
-      </div>
+      <AccountSign account={account} />
+      <p className="min-w-0 flex-1 truncate">{account.address}</p>
       {account.state === "needs_login" ? (
         <Button asChild variant="outline" className="h-11">
           <a href={account.loginUrl}>{SETTINGS_COPY.login}</a>
@@ -71,6 +82,17 @@ export function SettingsScreen({ initial, source }: { initial: Array<Account>; s
   const [accounts, setAccounts] = useState(initial)
   const [asking, setAsking] = useState<Account>()
   const [running, setRunning] = useState(false)
+  const anySyncing = accounts.some((account) => account.syncing)
+
+  useEffect(() => {
+    if (!anySyncing) return
+    const timer = setInterval(() => {
+      source.accounts().then(setAccounts, (cause: unknown) => {
+        console.error(new Error("reloading the mail accounts failed", { cause }))
+      })
+    }, SYNC_POLL_MS)
+    return () => clearInterval(timer)
+  }, [anySyncing, source])
 
   const remove = async (account: Account) => {
     setRunning(true)

@@ -9,6 +9,7 @@ export interface Account {
   state: AccountState
   reason?: string
   loginUrl?: string
+  syncing?: boolean
 }
 
 export interface PersonMail {

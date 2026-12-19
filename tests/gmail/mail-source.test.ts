@@ -63,8 +63,14 @@ test("MAILBOX_SOURCE picks fixtures by default and gmail when set", () => {
 test("gmail source lists account addresses with their status", async () => {
   const { source, accountId } = await connectedSource()
   expect(await source.accounts()).toEqual([
-    { id: accountId, address: FAKE_ADDRESS, state: "ok", reason: "Synced" },
+    { id: accountId, address: FAKE_ADDRESS, state: "ok", reason: "Synced", syncing: false },
   ])
+})
+
+test("an account connected but not yet synced reads as syncing", async () => {
+  const accountId = await connectAccount(deps, fakeOAuth, "code")
+  const [account] = await createGmailSource(config, () => NOW).accounts()
+  expect(account).toMatchObject({ id: accountId, syncing: true })
 })
 
 test("an account that needs login links back to connect", async () => {
