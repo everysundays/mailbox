@@ -34,7 +34,11 @@ export async function connectAccount(
   if (!emailAddress)
     throw new Error("Google did not return the account address")
   const accountId = accountIdFor(emailAddress)
-  saveAccountFile(deps.config.accountsDir, { accountId, emailAddress, tokens })
+  saveAccountFile(
+    deps.config.accountsDir,
+    { accountId, emailAddress, tokens },
+    (deps.now ?? Date.now)()
+  )
   return accountId
 }
 

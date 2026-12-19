@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto"
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  statSync,
   writeFileSync,
 } from "node:fs"
 import path from "node:path"
@@ -26,6 +28,7 @@ export interface AccountFile {
   accountId: string
   emailAddress: string
   tokens: StoredTokens
+  addedAt?: number
 }
 
 export function accountIdFor(emailAddress: string) {
@@ -39,10 +42,34 @@ export function tokenFilePath(accountsDir: string, accountId: string) {
   return path.join(accountsDir, `${accountId}${TOKEN_FILE_EXTENSION}`)
 }
 
-export function saveAccountFile(accountsDir: string, account: AccountFile) {
+function fileCreatedAt(file: string) {
+  const { birthtimeMs, mtimeMs } = statSync(file)
+  return birthtimeMs > 0 ? Math.min(birthtimeMs, mtimeMs) : mtimeMs
+}
+
+function storedAddedAt(file: string) {
+  try {
+    return (JSON.parse(readFileSync(file, "utf8")) as AccountFile).addedAt
+  } catch {
+    return undefined
+  }
+}
+
+function addedAtOf(file: string) {
+  return storedAddedAt(file) ?? fileCreatedAt(file)
+}
+
+export function saveAccountFile(
+  accountsDir: string,
+  account: AccountFile,
+  now = Date.now()
+) {
   mkdirSync(accountsDir, { recursive: true, mode: ACCOUNTS_DIR_MODE })
   const file = tokenFilePath(accountsDir, account.accountId)
-  writeFileSync(file, JSON.stringify(account), { mode: TOKEN_FILE_MODE })
+  const addedAt = existsSync(file) ? addedAtOf(file) : now
+  writeFileSync(file, JSON.stringify({ ...account, addedAt }), {
+    mode: TOKEN_FILE_MODE,
+  })
   chmodSync(file, TOKEN_FILE_MODE)
   return file
 }
@@ -65,8 +92,15 @@ export function listAccountIds(accountsDir: string) {
   try {
     return readdirSync(accountsDir)
       .filter((name) => name.endsWith(TOKEN_FILE_EXTENSION))
-      .map((name) => name.slice(0, -TOKEN_FILE_EXTENSION.length))
-      .sort()
+      .map((name) => ({
+        accountId: name.slice(0, -TOKEN_FILE_EXTENSION.length),
+        addedAt: addedAtOf(path.join(accountsDir, name)),
+      }))
+      .sort(
+        (a, b) =>
+          a.addedAt - b.addedAt || a.accountId.localeCompare(b.accountId)
+      )
+      .map(({ accountId }) => accountId)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
     throw new Error(`Cannot list accounts in ${accountsDir}`, { cause: error })
