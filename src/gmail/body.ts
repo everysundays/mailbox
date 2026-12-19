@@ -8,8 +8,10 @@ const PLAIN_TEXT = "text/plain"
 const HTML_TEXT = "text/html"
 const HIDDEN_OPENING = /<(script|style|head)\b[^<>]*>/gi
 const TAGS = /<[^<>]*>/g
-const NUMERIC_ENTITY = /&#(x?)([0-9a-f]+);/gi
+const DECIMAL_ENTITY = /&#(\d+);/g
+const HEX_ENTITY = /&#x([0-9a-f]+);/gi
 const LAST_CODE_POINT = 0x10ffff
+const SURROGATES = { first: 0xd800, last: 0xdfff }
 const NAMED_ENTITIES: ReadonlyArray<[RegExp, string]> = [
   [/&nbsp;/gi, " "],
   [/&lt;/gi, "<"],
@@ -30,30 +32,36 @@ function textsOf(parts: Array<MessagePart>, mimeType: string) {
 }
 
 function withoutHidden(html: string) {
-  const lower = html.toLowerCase()
   const opening = new RegExp(HIDDEN_OPENING)
   const kept: Array<string> = []
   let from = 0
   for (let match = opening.exec(html); match; match = opening.exec(html)) {
     kept.push(html.slice(from, match.index))
-    const close = lower.indexOf(`</${match[1].toLowerCase()}`, opening.lastIndex)
-    if (close < 0) return kept.join(" ")
-    from = lower.indexOf(">", close) + 1 || html.length
+    const closing = new RegExp(`</${match[1]}[^<>]*>`, "gi")
+    closing.lastIndex = opening.lastIndex
+    if (!closing.exec(html)) return kept.join(" ")
+    from = closing.lastIndex
     opening.lastIndex = from
   }
   kept.push(html.slice(from))
   return kept.join(" ")
 }
 
-function codePoint(hex: string, digits: string) {
-  const value = parseInt(digits, hex ? 16 : 10)
-  return value > LAST_CODE_POINT ? " " : String.fromCodePoint(value)
+function isCharacter(value: number) {
+  const surrogate = value >= SURROGATES.first && value <= SURROGATES.last
+  return Number.isInteger(value) && value >= 0 && value <= LAST_CODE_POINT && !surrogate
+}
+
+function codePoint(digits: string, radix: number) {
+  const value = parseInt(digits, radix)
+  return isCharacter(value) ? String.fromCodePoint(value) : " "
 }
 
 function htmlText(html: string) {
   const text = withoutHidden(html)
     .replace(TAGS, " ")
-    .replace(NUMERIC_ENTITY, (_, hex: string, digits: string) => codePoint(hex, digits))
+    .replace(DECIMAL_ENTITY, (_, digits: string) => codePoint(digits, 10))
+    .replace(HEX_ENTITY, (_, digits: string) => codePoint(digits, 16))
   return NAMED_ENTITIES.reduce((result, [entity, char]) => result.replace(entity, char), text)
 }
 

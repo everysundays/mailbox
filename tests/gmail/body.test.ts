@@ -66,6 +66,15 @@ test("a numeric entity outside unicode does not break the body", () => {
   expect(messageBody(part("text/html", "<p>A&#99999999;B &#x41;</p>"))).toBe("A B A")
 })
 
+test("broken numeric entities never break the body", () => {
+  expect(messageBody(part("text/html", "<p>A&#abc;B &#xZZ;C &#;D &#55296;E &#x1F600;</p>"))).toBe("A&#abc;B &#xZZ;C &#;D E 😀")
+})
+
+test("a hidden element after letters that change length in lower case still keeps the visible text", () => {
+  const html = "İ".repeat(1000) + "<style>hidden</style>visible text here"
+  expect(messageBody(part("text/html", html))).toBe("İ".repeat(1000) + " visible text here")
+})
+
 test("a mail with no text gives an empty body", () => {
   expect(messageBody(undefined)).toBe("")
   expect(messageBody({ mimeType: "image/png", filename: "a.png", body: { attachmentId: "x" } })).toBe("")
