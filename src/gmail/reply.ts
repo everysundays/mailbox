@@ -1,16 +1,21 @@
-import { senderAddress } from "@/mail/gmail-source"
 import type { AccountDeps } from "./accounts"
 import { recordCommand } from "./commands"
+import { senderAddress } from "./message"
 import { headerOf, replyMessage, toRaw } from "./reply-message"
 import { withStore } from "./store"
 import { listAccountIds, loadAccountFile } from "./tokens"
 
-function accountHolding(deps: AccountDeps, mailId: string) {
-  const accountId = listAccountIds(deps.config.accountsDir).find((id) =>
+function accountHolding(deps: AccountDeps, mailId: string, time: number) {
+  const accountIds = listAccountIds(deps.config.accountsDir)
+  const accountId = accountIds.find((id) =>
     withStore(deps.config.dataDir, id, (store) => store.messageById(mailId) !== undefined)
   )
-  if (!accountId) throw new Error(`mail ${mailId} is not in any connected account`)
-  return accountId
+  if (accountId) return accountId
+  const failure = new Error(`mail ${mailId} is not in any connected account`)
+  accountIds.forEach((id) =>
+    recordCommand(deps.config.dataDir, id, time, { command: "reply", count: 0, failure })
+  )
+  throw failure
 }
 
 async function sendFrom(deps: AccountDeps, accountId: string, mailId: string, body: string) {
@@ -31,8 +36,8 @@ async function sendFrom(deps: AccountDeps, accountId: string, mailId: string, bo
 
 export async function sendReply(deps: AccountDeps, mailId: string, body: string) {
   if (!body.trim()) throw new Error(`the reply to mail ${mailId} has no text`)
-  const accountId = accountHolding(deps, mailId)
   const time = (deps.now ?? Date.now)()
+  const accountId = accountHolding(deps, mailId, time)
   try {
     await sendFrom(deps, accountId, mailId, body)
   } catch (cause) {

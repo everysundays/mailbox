@@ -230,3 +230,55 @@ test("a drop rule never trashes guarded mail, and a failing rule trash is record
   expect(entry).toMatchObject({ command: "rule-trash", count: 0, result: "failed" })
   expect(entry.cause).toMatch(/backend error/)
 })
+
+const OTHER_ADDRESS = "other@example.test"
+
+async function twoAccounts() {
+  const first = await connected()
+  const profile = gmail.getProfile
+  gmail.getProfile = async () => ({ emailAddress: OTHER_ADDRESS, historyId: gmail.historyId })
+  const secondId = await connectAccount(deps, fakeOAuth, "code")
+  gmail.getProfile = profile
+  const logOf = (accountId: string) => withStore(config.dataDir, accountId, (store) => store.commandLog())
+  return { source: first.source, logs: () => [logOf(first.accountId), logOf(secondId)] }
+}
+
+function brief(entries: Array<{ command: string; count: number; result: string }>) {
+  return entries.map(({ command, count, result }) => ({ command, count, result }))
+}
+
+test("a trash and an undo that move nothing are still recorded in every connected account", async () => {
+  const { source, logs } = await twoAccounts()
+  const batch = await source.trashSender(NEWS_SENDER)
+  expect(batch.ids).toEqual([])
+  await source.undoTrash(batch)
+  logs().forEach((log) =>
+    expect(brief(log)).toEqual([
+      { command: "trash", count: 0, result: "ok" },
+      { command: "undo", count: 0, result: "ok" },
+    ])
+  )
+})
+
+test("a reply to mail no account holds is recorded as not found in every connected account and still throws", async () => {
+  const { source, logs } = await twoAccounts()
+  await expect(source.sendReply("missing", SHOWN_DRAFT)).rejects.toThrow(/mail missing is not in any connected account/)
+  logs().forEach(([entry, ...rest]) => {
+    expect(rest).toEqual([])
+    expect(entry).toMatchObject({ command: "reply", count: 0, result: "failed" })
+    expect(entry.cause).toMatch(/not in any connected account/)
+  })
+  expect(gmail.sent).toEqual([])
+})
+
+test("a failing trash names the account by id, never by its address", async () => {
+  archived(["a1"])
+  const { accountId, source } = await connected()
+  gmail.trashMessage = async () => {
+    throw new Error("rate limited")
+  }
+  const batch = await source.trashSender(NEWS_SENDER)
+  expect(batch.failure).toContain(accountId)
+  expect(batch.failure).not.toContain(FAKE_ADDRESS)
+  expect(batch.failure).not.toContain("@")
+})

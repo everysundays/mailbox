@@ -5,6 +5,7 @@ import type { GmailConfig } from "@/gmail/config"
 import type { Command } from "@/gmail/commands"
 import { recordCommand } from "@/gmail/commands"
 import { googleAccountDeps } from "@/gmail/google"
+import { INBOX_LABEL, SENT_LABEL, TRASH_LABEL, UNREAD_LABEL, senderAddress } from "@/gmail/message"
 import { sendReply } from "@/gmail/reply"
 import { UNKNOWN_KIND, isGuarded, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
 import type { ArchiveMail, TrashBatch } from "@/mail/archive"
@@ -35,14 +36,9 @@ import { runUnsubscribe } from "@/unsubscribe/run"
 
 export const DAY_MS = 24 * 60 * 60 * 1000
 const CONNECT_PATH = appPath("/api/accounts/connect")
-const INBOX_LABEL = "INBOX"
-export const TRASH_LABEL = "TRASH"
-export const SENT_LABEL = "SENT"
-const UNREAD_LABEL = "UNREAD"
 const CATEGORY_PREFIX = "CATEGORY_"
 const PERSONAL_CATEGORY = "CATEGORY_PERSONAL"
 const GMAIL_MESSAGE_URL = "https://mail.google.com/mail/#all/"
-const ADDRESS_IN_ANGLES = /<([^>]+)>/
 const QUOTES = /^"|"$/g
 
 export interface MailInsights {
@@ -61,11 +57,6 @@ interface AccountMail {
   accountId: string
   address: string
   message: StoredMessage
-}
-
-export function senderAddress(from: string) {
-  const match = ADDRESS_IN_ANGLES.exec(from)
-  return (match ? match[1] : from).trim().toLowerCase()
 }
 
 export function senderName(from: string) {
@@ -335,7 +326,7 @@ export function createGmailSource(
         await step.move(api, message.id)
       } catch (cause) {
         const failure = new Error(
-          `moving message ${message.id} of account ${addressOf(accountId)} failed after ${moved.length} moved`,
+          `moving message ${message.id} of account ${accountId} failed after ${moved.length} moved`,
           { cause }
         )
         return { moved, failure }
@@ -350,12 +341,22 @@ export function createGmailSource(
 
   const relabel = async (ids: Array<string>, step: Relabel): Promise<Moved> => {
     const wanted = new Set(ids)
-    const moved: Array<string> = []
-    for (const accountId of accountIds()) {
-      const mine = withStore(config.dataDir, accountId, (store) =>
-        store.messagesSince(0).filter((message) => wanted.has(message.id))
+    const held = accountIds()
+      .map((accountId) => ({
+        accountId,
+        mine: withStore(config.dataDir, accountId, (store) =>
+          store.messagesSince(0).filter((message) => wanted.has(message.id))
+        ),
+      }))
+      .filter(({ mine }) => mine.length > 0)
+    if (held.length === 0) {
+      accountIds().forEach((accountId) =>
+        recordCommand(config.dataDir, accountId, now(), { command: step.command, count: 0 })
       )
-      if (mine.length === 0) continue
+      return { moved: [] }
+    }
+    const moved: Array<string> = []
+    for (const { accountId, mine } of held) {
       const result = await relabelAccount(accountId, mine, step)
       moved.push(...result.moved)
       recordCommand(config.dataDir, accountId, now(), {

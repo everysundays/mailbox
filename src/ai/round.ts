@@ -1,10 +1,11 @@
 import type { AccountDeps } from "@/gmail/accounts"
 import { causeChain } from "@/gmail/errors"
+import { SENT_LABEL, TRASH_LABEL, senderAddress } from "@/gmail/message"
 import type { KindOf, RulesStep } from "@/gmail/schedule"
 import { senderRulesStep } from "@/gmail/schedule"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
 import { withStore } from "@/gmail/store"
-import { DAY_MS, SENT_LABEL, TRASH_LABEL, senderAddress, senderName } from "@/mail/gmail-source"
+import { DAY_MS, senderName } from "@/mail/gmail-source"
 import type { AiConfig } from "./config"
 import {
   kindOfInsight,
