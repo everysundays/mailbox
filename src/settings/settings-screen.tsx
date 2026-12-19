@@ -85,14 +85,14 @@ export function SettingsScreen({ initial, source }: { initial: Array<Account>; s
   const anySyncing = accounts.some((account) => account.syncing)
 
   useEffect(() => {
-    if (!anySyncing) return
+    if (!anySyncing || running) return
     const timer = setInterval(() => {
       source.accounts().then(setAccounts, (cause: unknown) => {
         console.error(new Error("reloading the mail accounts failed", { cause }))
       })
     }, SYNC_POLL_MS)
     return () => clearInterval(timer)
-  }, [anySyncing, source])
+  }, [anySyncing, running, source])
 
   const remove = async (account: Account) => {
     setRunning(true)

@@ -8,6 +8,7 @@ const DATA_DIR_MODE = 0o700
 const DATABASE_EXTENSION = ".sqlite"
 const HISTORY_ID_KEY = "history_id"
 const AUTH_ERROR_KEY = "auth_error"
+const SYNC_ERROR_KEY = "sync_error"
 const LAST_SYNC_KEY = "last_sync_at"
 
 export interface StoredMessage {
@@ -318,6 +319,14 @@ export class AccountStore {
 
   setAuthError(reason: string | undefined) {
     this.writeMeta(AUTH_ERROR_KEY, reason)
+  }
+
+  syncError() {
+    return this.readMeta(SYNC_ERROR_KEY)
+  }
+
+  setSyncError(reason: string | undefined) {
+    this.writeMeta(SYNC_ERROR_KEY, reason)
   }
 
   lastSyncAt() {
