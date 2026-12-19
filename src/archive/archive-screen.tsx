@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Check } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -51,11 +51,12 @@ function DoneLine({ row, onUndo }: { row: DoneRow; onUndo: () => void }) {
 
 interface SenderRowProps {
   sender: ArchiveSender
+  busy: boolean
   onTrash: () => void
   onSkip: () => void
 }
 
-function SenderRow({ sender, onTrash, onSkip }: SenderRowProps) {
+function SenderRow({ sender, busy, onTrash, onSkip }: SenderRowProps) {
   const [previewing, setPreviewing] = useState(false)
   const way = wayNote(sender.unsubscribe)
   const n = formatCount(trashCount(sender))
@@ -87,7 +88,7 @@ function SenderRow({ sender, onTrash, onSkip }: SenderRowProps) {
         </ul>
       )}
       <div className="mt-3 flex gap-2">
-        <Button className="h-11 flex-1" onClick={onTrash} disabled={trashCount(sender) === 0}>
+        <Button className="h-11 flex-1" onClick={onTrash} disabled={busy || trashCount(sender) === 0}>
           {canUnsubscribeAtOnce(sender.unsubscribe) ? ARCHIVE_COPY.trashUnsubscribe(n) : ARCHIVE_COPY.trash(n)}
         </Button>
         <Button variant="outline" className="h-11" onClick={() => setPreviewing(!previewing)}>
@@ -111,6 +112,8 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
   const [summary, setSummary] = useState(initial)
   const [done, setDone] = useState<Array<DoneRow>>([])
   const [skipped, setSkipped] = useState<Array<string>>([])
+  const [busy, setBusy] = useState(false)
+  const running = useRef(false)
 
   const refresh = async () => {
     const next = await source.archiveSenders()
@@ -127,16 +130,24 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
   }
 
   const trash = async (sender: ArchiveSender) => {
-    const row = canUnsubscribeAtOnce(sender.unsubscribe)
-      ? await trashAndUnsubscribe(sender)
-      : { sender, batch: await source.trashSender(sender.id) }
-    setDone([...done, row])
-    await refresh()
+    if (running.current) return
+    running.current = true
+    setBusy(true)
+    try {
+      const row = canUnsubscribeAtOnce(sender.unsubscribe)
+        ? await trashAndUnsubscribe(sender)
+        : { sender, batch: await source.trashSender(sender.id) }
+      setDone((rows) => [...rows, row])
+      await refresh()
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
   }
 
   const undo = async (row: DoneRow) => {
     await source.undoTrash(row.batch)
-    setDone(done.filter((d) => d !== row))
+    setDone((rows) => rows.filter((d) => d !== row))
     await refresh()
   }
 
@@ -158,6 +169,7 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
               {(i > 0 || done.length > 0) && <Separator />}
               <SenderRow
                 sender={sender}
+                busy={busy}
                 onTrash={() => void trash(sender)}
                 onSkip={() => setSkipped([...skipped, sender.id])}
               />

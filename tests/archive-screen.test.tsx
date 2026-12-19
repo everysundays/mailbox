@@ -134,3 +134,55 @@ test("when no account unsubscribes, ลบ N + เลิกรับ falls back 
   await waitFor(() => expect(source.trash).toHaveLength(0))
   expect(source.rules).toEqual([])
 })
+
+function slowOneClickSource() {
+  const posts: Array<string> = []
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const source = createFixtureSource("normal", async (url) => {
+    posts.push(url)
+    await gate
+  })
+  const batches: Array<number> = []
+  const trashSender = source.trashSender
+  source.trashSender = async (senderId, options) => {
+    const batch = await trashSender(senderId, options)
+    batches.push(batch.ids.length)
+    return batch
+  }
+  return { source, posts, batches, release: () => release() }
+}
+
+test("a double press runs once, keeps every trashed id in the done line, and undo restores them all", async () => {
+  const { source, posts, batches, release } = slowOneClickSource()
+  render(<ArchiveScreen initial={await source.archiveSenders()} source={source} />)
+  const button = screen.getByRole("button", { name: "ลบ 140 + เลิกรับ" })
+  fireEvent.click(button)
+  fireEvent.click(button)
+  release()
+  await waitFor(() => expect(screen.getByText("ลบ จดหมายข่าว 12 ราย 140 ฉบับ + เลิกรับ 1 บัญชี")).toBeTruthy())
+  expect(posts).toHaveLength(1)
+  expect(batches).toEqual([140])
+  expect(source.trash).toHaveLength(140)
+  fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
+  await waitFor(() => expect(source.trash).toHaveLength(0))
+})
+
+test("while a press runs, the primary buttons of other rows do nothing", async () => {
+  const { source, posts, batches, release } = slowOneClickSource()
+  render(<ArchiveScreen initial={await source.archiveSenders()} source={source} />)
+  fireEvent.click(screen.getByRole("button", { name: "ลบ 140 + เลิกรับ" }))
+  const other = screen.getByRole("button", { name: "ลบ 214 + เลิกรับ" })
+  expect(other.hasAttribute("disabled")).toBe(true)
+  fireEvent.click(other)
+  fireEvent.click(screen.getByRole("button", { name: "ลบ 253 + ลบเสมอ" }))
+  release()
+  await waitFor(() => expect(screen.getByText("ลบ จดหมายข่าว 12 ราย 140 ฉบับ + เลิกรับ 1 บัญชี")).toBeTruthy())
+  expect(posts).toHaveLength(1)
+  expect(batches).toEqual([140])
+  expect(source.unsubscribes.has("a1/user1@example.com")).toBe(false)
+  expect(source.rules).toEqual([])
+  await waitFor(() => expect(screen.getByRole("button", { name: "ลบ 214 + เลิกรับ" }).hasAttribute("disabled")).toBe(false))
+})
