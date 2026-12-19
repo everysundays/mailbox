@@ -31,6 +31,7 @@ export interface Classification {
 export const AI_KINDS: ReadonlyArray<string> = [PERSON_KIND, ...FINANCE_KIND_NAMES, ...AUTOMATED_KINDS]
 
 const UNSURE = ""
+const SUMMARY_ATTEMPTS = 2
 const RULE_CHOICES: ReadonlyArray<SenderRule | typeof UNSURE> = [...SENDER_RULES, UNSURE]
 const THAI_LETTERS = /[\u0E00-\u0E7F]/g
 const LATIN_LETTERS = /[A-Za-z]/g
@@ -72,13 +73,12 @@ async function ask(runner: AiRunner, context: string, prompt: string): Promise<A
 export async function summarize(runner: AiRunner, mail: AiMail): Promise<string> {
   const context = `summarize mail ${mail.id}`
   const prompt = buildPrompt(SUMMARIZE_TASK, '{"summary": string}', mailData(mail))
-  const answer = await ask(runner, context, prompt)
-  const summary = oneLine(stringField(answer, "summary", context))
-  const length = Array.from(summary).length
-  if (length > SUMMARY_MAX_CHARS) {
-    throw new Error(`${context}: the AI summary is longer than ${SUMMARY_MAX_CHARS} characters (${length} characters)`)
+  for (let attempt = 0; attempt < SUMMARY_ATTEMPTS; attempt++) {
+    const answer = await ask(runner, context, prompt)
+    const summary = oneLine(stringField(answer, "summary", context))
+    if (Array.from(summary).length <= SUMMARY_MAX_CHARS) return summary
   }
-  return summary
+  return oneLine(mail.subject)
 }
 
 export async function classify(runner: AiRunner, mail: AiMail): Promise<Classification> {

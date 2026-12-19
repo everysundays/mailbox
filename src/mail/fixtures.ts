@@ -52,17 +52,14 @@ const PEOPLE: Array<PersonMail> = [
   {
     id: "p1",
     from: "คุณนิด",
-    relation: "ลูกค้า",
     account: "studio@example.com",
     ask: "ขอใบเสนอราคางานเว็บรอบ 2 ภายในวันศุกร์ และถามว่าปรับราคาจากรอบแรกได้ไหม",
-    due: "ศุกร์",
     draft: "ได้ครับ จะส่งให้ภายในพฤหัสนะครับ",
     gmailUrl: "https://mail.google.com/mail/u/0/#inbox/p1",
   },
   {
     id: "p2",
     from: "คุณต้น",
-    relation: "เพื่อน",
     account: "me@example.com",
     ask: "ว่างคุยเรื่องเวิร์กช็อปสัปดาห์หน้าไหม",
     draft: "ว่างอังคารบ่ายครับ",

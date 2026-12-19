@@ -135,7 +135,6 @@ export function createGmailSource(
   const toPerson = ({ address, message }: AccountMail): PersonMail => ({
     id: message.id,
     from: senderName(message.sender),
-    relation: "",
     account: address,
     ask: insights.askOf(message),
     draft: "",

@@ -15,10 +15,8 @@ export interface Account {
 export interface PersonMail {
   id: string
   from: string
-  relation: string
   account: string
   ask: string
-  due?: string
   draft: string
   gmailUrl: string
 }

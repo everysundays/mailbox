@@ -1,6 +1,7 @@
 export const ASK_MAX_CHARS = 60
 export const SUMMARY_MAX_CHARS = 200
 export const BODY_MAX_CHARS = 4000
+export const BODY_SOURCE_MAX_CHARS = 100_000
 export const GIST_MAX_CHARS = 2000
 export const DISPLAY_LOCALE = "th-TH"
 export const DISPLAY_TIME_ZONE = "Asia/Bangkok"

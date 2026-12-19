@@ -162,6 +162,20 @@ test("a recent mail once summarized from the snippet is summarized again from th
   expect(ai.prompts.slice(before).some((prompt) => prompt.includes("Workshop"))).toBe(false)
 })
 
+test("a mail whose summary stays too long is saved with its subject and not read again", async () => {
+  const { accountId, deps } = setUp()
+  await syncAccount(deps, accountId)
+  const tooLong = (prompt: string) =>
+    prompt.includes("Say in Thai") && prompt.includes("Workshop") ? { summary: "ก".repeat(201) } : answerFor(prompt)
+  const ai = fakeAi(tooLong)
+  const step = aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))
+  await step(deps, accountId)
+  expect(withStore(config.dataDir, accountId, readInsights).get("friend")?.summary).toBe("Workshop")
+  const before = ai.prompts.length
+  await step(deps, accountId)
+  expect(ai.prompts.slice(before).some((prompt) => prompt.includes("Workshop"))).toBe(false)
+})
+
 test("without AI readings the gmail source shows the subject, not the snippet", async () => {
   const { accountId, deps } = setUp()
   await syncAccount(deps, accountId)
@@ -185,7 +199,7 @@ test("a reply is composed from the stored mail and the gist", async () => {
 test("fixtures keep the example composer and gmail uses the AI composer", async () => {
   expect(getComposer("fixtures")).toBe(exampleComposer)
   expect(getComposer("gmail")).toBe(aiRemoteComposer)
-  const mail = { id: "x", from: "", relation: "", account: "", ask: "", draft: "เดิม", gmailUrl: "" }
+  const mail = { id: "x", from: "", account: "", ask: "", draft: "เดิม", gmailUrl: "" }
   expect(await aiRemoteComposer.composeReply(mail, "  ")).toBe("เดิม")
   expect(() => validateCompose({ mailId: 1 })).toThrow(/mailId and a gist/)
   expect(validateCompose({ mailId: "x", gist: "ก".repeat(GIST_MAX_CHARS) }).gist).toHaveLength(GIST_MAX_CHARS)

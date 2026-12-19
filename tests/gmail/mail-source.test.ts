@@ -121,7 +121,6 @@ test("personal inbox mail becomes a person card with plain defaults", async () =
   expect(people).toHaveLength(1)
   expect(people[0]).toMatchObject({
     from: "Friend",
-    relation: "",
     draft: "",
     account: FAKE_ADDRESS,
   })

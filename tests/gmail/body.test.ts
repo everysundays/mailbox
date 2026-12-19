@@ -41,6 +41,31 @@ test("the body is capped before it goes to the AI", () => {
   expect(Array.from(body)).toHaveLength(BODY_MAX_CHARS)
 })
 
+test("a hostile html body of unclosed tags and hidden elements is read in bounded time", () => {
+  const hostile = ["<".repeat(500_000), "<style>".repeat(100_000), "<script".repeat(100_000), "<head>x".repeat(100_000)]
+  hostile.forEach((html) => {
+    const started = performance.now()
+    const body = messageBody(part("text/html", html))
+    expect(performance.now() - started).toBeLessThan(200)
+    expect(Array.from(body).length).toBeLessThanOrEqual(BODY_MAX_CHARS)
+  })
+})
+
+test("a hostile text/plain body is read in bounded time", () => {
+  const started = performance.now()
+  const body = messageBody(part("text/plain", " \n".repeat(2_000_000) + "end"))
+  expect(performance.now() - started).toBeLessThan(200)
+  expect(body).toBe("")
+})
+
+test("an unclosed hidden element hides the rest of the html", () => {
+  expect(messageBody(part("text/html", "<p>Hello</p><style>p{color:red}"))).toBe("Hello")
+})
+
+test("a numeric entity outside unicode does not break the body", () => {
+  expect(messageBody(part("text/html", "<p>A&#99999999;B &#x41;</p>"))).toBe("A B A")
+})
+
 test("a mail with no text gives an empty body", () => {
   expect(messageBody(undefined)).toBe("")
   expect(messageBody({ mimeType: "image/png", filename: "a.png", body: { attachmentId: "x" } })).toBe("")

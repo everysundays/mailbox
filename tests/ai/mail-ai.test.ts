@@ -45,9 +45,17 @@ test("summarize keeps the whole summary of up to 200 characters on one line", as
   expect(summary).not.toContain("…")
 })
 
-test("summarize refuses a summary longer than 200 characters instead of cutting it", async () => {
+test("a summary longer than 200 characters is asked for once more instead of cut", async () => {
+  const answers = ["ก".repeat(SUMMARY_MAX_CHARS + 1), "ขอใบเสนอราคา"]
+  const ai = fakeAi(() => ({ summary: answers.shift() }))
+  expect(await summarize(ai.runner, THAI_MAIL)).toBe("ขอใบเสนอราคา")
+  expect(ai.prompts).toHaveLength(2)
+})
+
+test("a summary still longer than 200 characters after one retry falls back to the subject", async () => {
   const ai = fakeAi(() => ({ summary: "ก".repeat(SUMMARY_MAX_CHARS + 1) }))
-  await expect(summarize(ai.runner, THAI_MAIL)).rejects.toThrow(/summarize mail m1: the AI summary is longer than 200 characters/)
+  expect(await summarize(ai.runner, THAI_MAIL)).toBe(THAI_MAIL.subject)
+  expect(ai.prompts).toHaveLength(2)
 })
 
 test("the summarize prompt asks in Thai for what the sender says or asks, in its own words, within 200 characters", async () => {
