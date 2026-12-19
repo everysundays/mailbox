@@ -142,6 +142,7 @@ test("connect then callback returns to settings before the first sync finishes, 
   expect(response.headers.get("Location")).toBe("/mailbox/settings")
   expect(later).toHaveLength(1)
   const [accountId] = listAccountIds(config.accountsDir)
+  expect(recentMessages(config.dataDir, accountId, 0)).toHaveLength(0)
   await Promise.all(later)
   expect(recentMessages(config.dataDir, accountId, 0)).toHaveLength(3)
 })
