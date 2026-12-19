@@ -1,9 +1,9 @@
-import { ASK_MAX_CHARS } from "@/config"
+import { ASK_MAX_CHARS, SUMMARY_MAX_CHARS } from "@/config"
 import { AUTOMATED_KINDS, PERSON_KIND } from "@/mail/archive"
 import { FINANCE_KIND_NAMES } from "@/mail/finance"
 import { SENDER_RULES } from "@/mail/source"
 import type { SenderRule } from "@/mail/source"
-import { shortenAsk } from "@/mail/text"
+import { oneLine, shortenAsk } from "@/mail/text"
 import { booleanField, choiceField, parseAnswer, stringField } from "./answer"
 import type { Answer } from "./answer"
 import { buildPrompt } from "./prompt"
@@ -36,7 +36,10 @@ const THAI_LETTERS = /[\u0E00-\u0E7F]/g
 const LATIN_LETTERS = /[A-Za-z]/g
 const FIGURE = /\d+(?:[.,:/-]\d+)*/g
 
-const SUMMARIZE_TASK = `Say in Thai, on one line of at most ${ASK_MAX_CHARS} characters, what the sender asks of or tells the reader.`
+const SUMMARIZE_TASK = [
+  `Say in Thai, in your own words and in at most ${SUMMARY_MAX_CHARS} characters, what the sender tells or asks the reader.`,
+  "Do not copy text from the email word for word.",
+].join(" ")
 const CLASSIFY_TASK = [
   `Sort this email. "kind" is "${PERSON_KIND}" when a person wrote to the reader,`,
   `one of ${FINANCE_KIND_NAMES.join(", ")} for a financial document (receipt, transfer, tax, bank),`,
@@ -70,7 +73,12 @@ export async function summarize(runner: AiRunner, mail: AiMail): Promise<string>
   const context = `summarize mail ${mail.id}`
   const prompt = buildPrompt(SUMMARIZE_TASK, '{"summary": string}', mailData(mail))
   const answer = await ask(runner, context, prompt)
-  return shortenAsk(stringField(answer, "summary", context))
+  const summary = oneLine(stringField(answer, "summary", context))
+  const length = Array.from(summary).length
+  if (length > SUMMARY_MAX_CHARS) {
+    throw new Error(`${context}: the AI summary is longer than ${SUMMARY_MAX_CHARS} characters (${length} characters)`)
+  }
+  return summary
 }
 
 export async function classify(runner: AiRunner, mail: AiMail): Promise<Classification> {

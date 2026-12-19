@@ -34,6 +34,7 @@ export class FakeGmail implements GmailApi {
   historyFailure: unknown
   calls: string[] = []
   sent: Array<{ raw: string; threadId: string }> = []
+  bodies = new Map<string, string>()
 
   constructor(messages: GmailMessage[] = []) {
     messages.forEach((message) => this.messages.set(message.id, message))
@@ -89,6 +90,12 @@ export class FakeGmail implements GmailApi {
     const message = this.messages.get(id)
     if (!message) throw Object.assign(new Error("Not Found"), { status: 404 })
     return message
+  }
+
+  async getMessageBody(id: string) {
+    this.guard("getMessageBody")
+    if (!this.messages.has(id)) throw Object.assign(new Error("Not Found"), { status: 404 })
+    return this.bodies.get(id) ?? ""
   }
 
   async listHistory(_startHistoryId: string, pageToken?: string) {

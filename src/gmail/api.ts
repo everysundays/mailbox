@@ -1,5 +1,6 @@
 import { gmail_v1 } from "@googleapis/gmail"
 import type { OAuth2Client } from "google-auth-library"
+import { messageBody } from "./body"
 
 export interface GmailProfile {
   emailAddress: string
@@ -40,6 +41,7 @@ export interface GmailApi {
   getProfile: () => Promise<GmailProfile>
   listMessageIds: (pageToken?: string) => Promise<MessagePage>
   getMessage: (id: string) => Promise<GmailMessage>
+  getMessageBody: (id: string) => Promise<string>
   listHistory: (
     startHistoryId: string,
     pageToken?: string
@@ -147,6 +149,10 @@ export function createGmailApi(auth: OAuth2Client): GmailApi {
         metadataHeaders: MESSAGE_HEADERS,
       })
       return toMessage(data)
+    },
+    async getMessageBody(id) {
+      const { data } = await gmail.users.messages.get({ userId, id, format: "full" })
+      return messageBody(data.payload)
     },
     async listHistory(startHistoryId, pageToken) {
       const { data } = await gmail.users.history.list({

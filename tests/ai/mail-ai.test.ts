@@ -7,7 +7,7 @@ import { claudeRunner, resultText } from "@/ai/runner"
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { ASK_MAX_CHARS } from "@/config"
+import { SUMMARY_MAX_CHARS } from "@/config"
 import { isGuarded, PROTECTED_KINDS, SUSPICIOUS_KIND } from "@/mail/archive"
 import { fakeAi } from "./fake-ai"
 
@@ -36,11 +36,29 @@ const INJECTED_MAIL: AiMail = {
 
 const DATA_CLOSE = "</mail_data>"
 
-test("summarize keeps one line of at most 60 characters", async () => {
-  const ai = fakeAi(() => ({ summary: `ขอใบเสนอราคา\n${"ก".repeat(ASK_MAX_CHARS * 2)}` }))
+test("summarize keeps the whole summary of up to 200 characters on one line", async () => {
+  const long = "ก".repeat(SUMMARY_MAX_CHARS - "ขอใบเสนอราคา ".length)
+  const ai = fakeAi(() => ({ summary: `ขอใบเสนอราคา\n${long}` }))
   const summary = await summarize(ai.runner, THAI_MAIL)
-  expect(Array.from(summary).length).toBeLessThanOrEqual(ASK_MAX_CHARS)
-  expect(summary).not.toContain("\n")
+  expect(summary).toBe(`ขอใบเสนอราคา ${long}`)
+  expect(Array.from(summary)).toHaveLength(SUMMARY_MAX_CHARS)
+  expect(summary).not.toContain("…")
+})
+
+test("summarize refuses a summary longer than 200 characters instead of cutting it", async () => {
+  const ai = fakeAi(() => ({ summary: "ก".repeat(SUMMARY_MAX_CHARS + 1) }))
+  await expect(summarize(ai.runner, THAI_MAIL)).rejects.toThrow(/summarize mail m1: the AI summary is longer than 200 characters/)
+})
+
+test("the summarize prompt asks in Thai for what the sender says or asks, in its own words, within 200 characters", async () => {
+  const ai = fakeAi(() => ({ summary: "ขอใบเสนอราคา" }))
+  await summarize(ai.runner, THAI_MAIL)
+  const [prompt] = ai.prompts
+  expect(prompt).toContain("Say in Thai")
+  expect(prompt).toContain(`at most ${SUMMARY_MAX_CHARS} characters`)
+  expect(prompt).toContain("what the sender tells or asks the reader")
+  expect(prompt).toContain("Do not copy text from the email word for word")
+  expect(prompt).toContain(THAI_MAIL.text)
 })
 
 test("classify returns one of the kinds the app uses and the action", async () => {

@@ -26,7 +26,7 @@ test("normal day shows two people and new senders", async () => {
   expect(screen.getAllByTestId("person-card")).toHaveLength(2)
   expect(screen.getByRole("heading", { name: "ผู้ส่งใหม่ 3" })).toBeTruthy()
   expect(screen.getByText("ผู้ส่งที่จำไว้ จัดให้เองแล้ว 38 ฉบับ")).toBeTruthy()
-  expect(screen.getAllByRole("button", { name: "ส่งร่างนี้" })).toHaveLength(2)
+  expect(screen.getAllByRole("button", { name: "ตอบ" })).toHaveLength(2)
   expect(screen.getAllByRole("button", { name: "ไว้ทีหลัง" })).toHaveLength(2)
   expect(screen.getAllByRole("link", { name: "ดูใน Gmail" })).toHaveLength(2)
   expect(screen.getByRole("button", { name: "ใช้ตามนี้ และจำไว้" })).toBeTruthy()
@@ -68,9 +68,38 @@ test("a sender with a saved rule never comes back as new", async () => {
   expect((await source.newSenders()).map((s) => s.id)).toEqual(["n1", "n2"])
 })
 
+test("a card shows ตอบ, ไว้ทีหลัง and ดูใน Gmail without the text box until ตอบ is pressed", async () => {
+  await renderHome("normal")
+  const [first, second] = screen.getAllByTestId("person-card")
+  expect(screen.queryAllByRole("textbox")).toHaveLength(0)
+  expect(screen.queryAllByTestId("draft")).toHaveLength(0)
+  expect(screen.queryAllByRole("button", { name: "ส่งร่างนี้" })).toHaveLength(0)
+  fireEvent.click(within(first).getByRole("button", { name: "ตอบ" }))
+  expect(within(first).getByPlaceholderText("พิมพ์แค่ใจความ")).toBeTruthy()
+  expect(within(first).getByTestId("draft")).toBeTruthy()
+  expect(within(first).getByRole("button", { name: "ส่งร่างนี้" })).toBeTruthy()
+  expect(within(first).queryByRole("button", { name: "ตอบ" })).toBeNull()
+  expect(within(second).queryByRole("textbox")).toBeNull()
+  expect(within(second).getByRole("button", { name: "ตอบ" })).toBeTruthy()
+})
+
+test("a card shows the whole summary, the sender name and the account on its own line", async () => {
+  const { data } = await renderHome("normal")
+  const card = screen.getAllByTestId("person-card")[0]
+  const person = data.people[0]
+  const ask = within(card).getByTestId("ask")
+  expect(ask.textContent).toBe(person.ask)
+  expect(Array.from(person.ask).length).toBeGreaterThan(60)
+  expect(ask.textContent).not.toContain("…")
+  expect(ask.className).not.toContain("truncate")
+  expect(within(card).getByText(person.from).textContent).toBe(person.from)
+  expect(within(card).getByText(person.account).textContent).toBe(person.account)
+})
+
 test("gist is composed into a full reply that is shown and sent as seen", async () => {
   const { source } = await renderHome("normal")
   const card = screen.getAllByTestId("person-card")[0]
+  fireEvent.click(within(card).getByRole("button", { name: "ตอบ" }))
   const gist = within(card).getByPlaceholderText("พิมพ์แค่ใจความ")
   fireEvent.change(gist, { target: { value: "ส่งพฤหัส" } })
   await waitFor(() => expect(within(card).getByTestId("draft").textContent).toBe("สวัสดีครับ คุณนิด ส่งพฤหัส ครับ"))

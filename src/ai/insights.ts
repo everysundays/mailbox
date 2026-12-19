@@ -7,19 +7,26 @@ import type { AiMail, Classification } from "./mail-ai"
 
 export interface MailInsight extends Classification {
   summary: string
+  version?: number
 }
+
+export const INSIGHT_VERSION = 2
 
 const INSIGHT_PREFIX = "ai_insight:"
 const SUGGESTION_PREFIX = "ai_rule:"
 const UNSURE = ""
 
-export function toAiMail(message: StoredMessage): AiMail {
+export function toAiMail(message: StoredMessage, body = ""): AiMail {
   return {
     id: message.id,
     from: message.sender,
     subject: message.subject,
-    text: message.snippet,
+    text: body || message.snippet,
   }
+}
+
+export function isCurrentInsight(insight: MailInsight | undefined) {
+  return insight?.version === INSIGHT_VERSION
 }
 
 export function kindOfInsight(insight: MailInsight | undefined) {

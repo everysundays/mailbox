@@ -48,7 +48,7 @@ export interface MailInsights {
 }
 
 export const PLAIN_INSIGHTS: MailInsights = {
-  askOf: (message) => shortenAsk(message.snippet || message.subject),
+  askOf: (message) => message.subject,
   actionOf: () => "",
   suggestedFor: () => undefined,
 }

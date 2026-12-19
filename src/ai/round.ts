@@ -5,9 +5,12 @@ import type { KindOf, RulesStep } from "@/gmail/schedule"
 import { senderRulesStep } from "@/gmail/schedule"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
 import { withStore } from "@/gmail/store"
+import { loadAccountFile } from "@/gmail/tokens"
 import { DAY_MS, senderName } from "@/mail/gmail-source"
 import type { AiConfig } from "./config"
 import {
+  INSIGHT_VERSION,
+  isCurrentInsight,
   kindOfInsight,
   readAllAccounts,
   readInsights,
@@ -34,7 +37,7 @@ function unreadMail(store: AccountStore, since: number, limit: number) {
   const read = readInsights(store)
   return store
     .messagesSince(since)
-    .filter((message) => isLive(message) && !read.has(message.id))
+    .filter((message) => isLive(message) && !isCurrentInsight(read.get(message.id)))
     .slice(0, limit)
 }
 
@@ -80,11 +83,17 @@ export async function readNewMail(
   const mails = withStore(dataDir, accountId, (store) =>
     unreadMail(store, recentSince(deps), limit)
   )
+  if (mails.length === 0) return
+  const api = deps.apiFor(loadAccountFile(deps.config.accountsDir, accountId).tokens)
   await eachSafely(
     mails,
     async (message) => {
-      const mail = toAiMail(message)
-      const insight = { summary: await summarize(runner, mail), ...(await classify(runner, mail)) }
+      const mail = toAiMail(message, await api.getMessageBody(message.id))
+      const insight = {
+        summary: await summarize(runner, mail),
+        ...(await classify(runner, mail)),
+        version: INSIGHT_VERSION,
+      }
       withStore(dataDir, accountId, (store) => saveInsight(store, message.id, insight))
     },
     (message) => `AI could not read message ${message.id} of account ${accountId}`,

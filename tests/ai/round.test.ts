@@ -3,7 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { composeStoredReply, createAiGmailSource } from "@/ai/gmail"
-import { readInsights } from "@/ai/insights"
+import { readInsights, saveInsight } from "@/ai/insights"
 import { aiRemoteComposer, validateCompose } from "@/ai/remote"
 import { aiRulesStep } from "@/ai/round"
 import { readAiConfig } from "@/ai/config"
@@ -24,6 +24,7 @@ const SHOP_SENDER = "news@shop.example.test"
 const FRIEND = "Friend <friend@example.test>"
 const AI_SUMMARY = "ขอนัดคุยเรื่องเวิร์กช็อป"
 const BILL_ACTION = "จ่ายบิลภายใน 20 ธ.ค."
+const FRIEND_BODY = "สวัสดีครับ ว่างคุยเรื่องเวิร์กช็อปวันอังคารหน้าไหมครับ"
 
 let root: string
 let config: GmailConfig
@@ -123,12 +124,50 @@ test("the gmail source shows AI summaries, kinds, suggestions and finance action
   expect(documents.map((doc) => [doc.id, doc.kind])).toEqual([["receipt", "ใบเสร็จ"]])
 })
 
-test("without AI readings the gmail source keeps its plain defaults", async () => {
+test("the summarizer reads the body of the mail, not the snippet", async () => {
+  const { accountId, gmail, deps } = setUp()
+  gmail.bodies.set("friend", FRIEND_BODY)
+  await syncAccount(deps, accountId)
+  const ai = fakeAi(answerFor)
+  await aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))(deps, accountId)
+  const summaryPrompt = ai.prompts.find((prompt) => prompt.includes("Say in Thai") && prompt.includes("Workshop"))
+  expect(summaryPrompt).toContain(FRIEND_BODY)
+  expect(summaryPrompt).not.toContain("snippet friend")
+  expect(lines.join("\n")).not.toContain(FRIEND_BODY)
+})
+
+test("a mail with no text body is summarized from its snippet", async () => {
+  const { accountId, deps } = setUp()
+  await syncAccount(deps, accountId)
+  const ai = fakeAi(answerFor)
+  await aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))(deps, accountId)
+  const summaryPrompt = ai.prompts.find((prompt) => prompt.includes("Say in Thai") && prompt.includes("Workshop"))
+  expect(summaryPrompt).toContain("snippet friend")
+})
+
+test("a recent mail once summarized from the snippet is summarized again from the body, only once", async () => {
+  const { accountId, gmail, deps } = setUp()
+  gmail.bodies.set("friend", FRIEND_BODY)
+  await syncAccount(deps, accountId)
+  withStore(config.dataDir, accountId, (store) =>
+    saveInsight(store, "friend", { summary: "snippet summary", kind: "คน", action: "", suspicious: false })
+  )
+  const ai = fakeAi(answerFor)
+  const step = aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))
+  await step(deps, accountId)
+  expect(ai.prompts.some((prompt) => prompt.includes("Say in Thai") && prompt.includes(FRIEND_BODY))).toBe(true)
+  expect(withStore(config.dataDir, accountId, readInsights).get("friend")?.summary).toBe(AI_SUMMARY)
+  const before = ai.prompts.length
+  await step(deps, accountId)
+  expect(ai.prompts.slice(before).some((prompt) => prompt.includes("Workshop"))).toBe(false)
+})
+
+test("without AI readings the gmail source shows the subject, not the snippet", async () => {
   const { accountId, deps } = setUp()
   await syncAccount(deps, accountId)
   const source = createAiGmailSource(config, () => NOW)
   const [person] = await source.peopleMails()
-  expect(person.ask).toBe("snippet friend")
+  expect(person.ask).toBe("Workshop")
   const [sender] = await source.newSenders()
   expect(sender.suggested).toBeUndefined()
 })

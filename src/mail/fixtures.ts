@@ -54,7 +54,7 @@ const PEOPLE: Array<PersonMail> = [
     from: "คุณนิด",
     relation: "ลูกค้า",
     account: "studio@example.com",
-    ask: "ขอใบเสนอราคางานเว็บรอบ 2 ภายในศุกร์",
+    ask: "ขอใบเสนอราคางานเว็บรอบ 2 ภายในวันศุกร์ และถามว่าปรับราคาจากรอบแรกได้ไหม",
     due: "ศุกร์",
     draft: "ได้ครับ จะส่งให้ภายในพฤหัสนะครับ",
     gmailUrl: "https://mail.google.com/mail/u/0/#inbox/p1",

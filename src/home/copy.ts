@@ -9,6 +9,7 @@ export const COPY = {
   login: "ล็อกอิน",
   gistPlaceholder: "พิมพ์แค่ใจความ",
   draftLabel: "ร่างตอบ",
+  reply: "ตอบ",
   send: "ส่งร่างนี้",
   later: "ไว้ทีหลัง",
   openInGmail: "ดูใน Gmail",
