@@ -1,4 +1,4 @@
-import type { ArchiveSummary, TrashBatch } from "@/mail/archive"
+import type { ArchiveSummary, TrashBatch, TrashOptions } from "@/mail/archive"
 import type { SenderUnsubscribe, UnsubscribeRequest, UnsubscribeResult } from "@/unsubscribe/model"
 
 export type AccountState = "ok" | "quiet" | "needs_login"
@@ -92,7 +92,7 @@ export interface MailSource {
   saveSenderRules: (rules: Array<SenderRuleChoice>) => Promise<void>
   sendReply: (mailId: string, body: string) => Promise<void>
   archiveSenders: () => Promise<ArchiveSummary>
-  trashSender: (senderId: string) => Promise<TrashBatch>
+  trashSender: (senderId: string, options?: TrashOptions) => Promise<TrashBatch>
   undoTrash: (batch: TrashBatch) => Promise<void>
   unsubscribe: (request: UnsubscribeRequest) => Promise<UnsubscribeResult>
 }

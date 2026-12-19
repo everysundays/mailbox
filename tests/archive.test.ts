@@ -2,6 +2,7 @@ import { expect, test } from "vitest"
 import { summarizeArchive, trashableIds } from "@/mail/archive"
 import type { ArchiveMail } from "@/mail/archive"
 import { ARCHIVE_SENDER_IDS, createFixtureSource } from "@/mail/fixtures"
+import { canUnsubscribeAtOnce, senderMailbox } from "@/unsubscribe/model"
 
 const mail = (id: string, senderId: string, extra: Partial<ArchiveMail> = {}): ArchiveMail => ({
   id,
@@ -82,4 +83,27 @@ test("undo only restores trashed mail of the batch's own sender", async () => {
   const other = await source.trashSender(second)
   await source.undoTrash({ senderId: first, ids: [...batch.ids, ...other.ids] })
   expect(source.trash).toEqual(other.ids)
+})
+
+test("a sender can be unsubscribed at once only when unguarded with an open one-click mailbox", () => {
+  const oneClick = senderMailbox("user1@example.com", { way: "one-click", url: "https://x.example/u" })
+  const link = senderMailbox("user2@example.com", { way: "link", url: "https://x.example/p" })
+  const done = senderMailbox("user1@example.com", { way: "one-click", url: "https://x.example/u" }, { state: "unsubscribed", at: 1 })
+  expect(canUnsubscribeAtOnce({ guarded: false, mailboxes: [link, oneClick] })).toBe(true)
+  expect(canUnsubscribeAtOnce({ guarded: true, mailboxes: [oneClick] })).toBe(false)
+  expect(canUnsubscribeAtOnce({ guarded: false, mailboxes: [link] })).toBe(false)
+  expect(canUnsubscribeAtOnce({ guarded: false, mailboxes: [done, link] })).toBe(false)
+  expect(canUnsubscribeAtOnce({ guarded: false, mailboxes: [] })).toBe(false)
+})
+
+test("trashing without always drop moves the mail and leaves the rules alone", async () => {
+  const source = createFixtureSource()
+  const senderId = ARCHIVE_SENDER_IDS[0]
+  const before = await source.archiveSenders()
+  const batch = await source.trashSender(senderId, { alwaysDrop: false })
+  expect(source.trash).toEqual(batch.ids)
+  expect(source.rules).toEqual([])
+  await source.undoTrash(batch)
+  expect(await source.archiveSenders()).toEqual(before)
+  expect(source.rules).toEqual([])
 })

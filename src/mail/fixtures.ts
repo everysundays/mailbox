@@ -9,8 +9,8 @@ import type {
   SenderRule,
   SenderRuleChoice,
 } from "@/mail/source"
-import { isGuardedSender, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
-import type { ArchiveMail, TrashBatch } from "@/mail/archive"
+import { ALWAYS_DROP, isGuardedSender, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
+import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { findFinanceDocuments } from "@/mail/finance"
 import { ONE_CLICK_BODY, parseListUnsubscribe } from "@/unsubscribe/headers"
 import { senderMailbox } from "@/unsubscribe/model"
@@ -298,11 +298,11 @@ export function createFixtureSource(
       sent.push({ mailId, body })
     },
     archiveSenders: async () => summarizeArchive(archive(), unsubscribeOf),
-    trashSender: async (senderId): Promise<TrashBatch> => {
+    trashSender: async (senderId, { alwaysDrop }: TrashOptions = ALWAYS_DROP): Promise<TrashBatch> => {
       const ids = trashableIds(archive(), senderId)
       trash.push(...ids)
       const previous = rules.find((r) => r.senderId === senderId)
-      setRule(senderId, "drop")
+      if (alwaysDrop) setRule(senderId, "drop")
       return previous ? { senderId, ids, previousRule: previous.rule } : { senderId, ids }
     },
     undoTrash: async (batch) => {

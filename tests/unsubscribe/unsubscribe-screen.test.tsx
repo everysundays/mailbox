@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { ArchiveScreen } from "@/archive/archive-screen"
 import { HomeScreen } from "@/home/home-screen"
 import { exampleComposer } from "@/mail/compose"
@@ -52,14 +52,11 @@ test("the sheet lists each account by address with its way, then reports per acc
   expect(within(linkedin).getByRole("radio", { name: "ลบเสมอ", hidden: true }).getAttribute("aria-checked")).toBe("true")
 })
 
-test("archive rows use the same button and sheet, and guarded senders get none", async () => {
+test("archive rows name the way to unsubscribe instead of the button and sheet the home screen keeps", async () => {
   const source = createFixtureSource()
   render(<ArchiveScreen initial={await source.archiveSenders()} source={source} />)
   expect(screen.getByText(/แจ้งเตือนงาน · ยังไม่อ่าน 214 · ส่งเข้า 3 บัญชี/)).toBeTruthy()
-  expect(screen.getAllByRole("button", { name: "เลิกรับ" })).toHaveLength(3)
-  fireEvent.click(screen.getAllByRole("button", { name: "เลิกรับ" })[1])
-  const sheet = await screen.findByRole("dialog")
-  fireEvent.click(within(sheet).getByRole("button", { name: "เลิกรับ 3 บัญชี" }))
-  await waitFor(() => expect(screen.getByRole("status", { hidden: true }).textContent).toContain("เลิกรับ LinkedIn แล้ว 2 บัญชี"))
-  expect(source.unsubscribes.get("a1/user3@example.com")?.state).toBe("waiting")
+  expect(screen.queryByRole("button", { name: "เลิกรับ" })).toBeNull()
+  expect(screen.getAllByText("เลิกรับได้ทันที")).toHaveLength(2)
+  expect(screen.getAllByText("ต้องเปิดลิงก์เอง")).toHaveLength(1)
 })

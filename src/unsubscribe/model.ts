@@ -66,6 +66,14 @@ export function canUnsubscribe(mailbox: SenderMailbox) {
   return mailbox.way !== "none" && !isUnsubscribed(mailbox)
 }
 
+export function canUnsubscribeAtOnce(sender: SenderUnsubscribe) {
+  return !sender.guarded && sender.mailboxes.some((m) => m.way === "one-click" && canUnsubscribe(m))
+}
+
+export function unsubscribedCount(outcomes: Array<UnsubscribeOutcome>) {
+  return outcomes.filter((o) => o.status.state === "unsubscribed").length
+}
+
 export function rowState(sender: SenderUnsubscribe): RowState {
   if (sender.guarded) return "guarded"
   if (sender.mailboxes.some(canUnsubscribe)) return "open"

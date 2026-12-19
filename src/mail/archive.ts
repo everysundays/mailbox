@@ -57,6 +57,12 @@ export interface TrashBatch {
   failure?: string
 }
 
+export interface TrashOptions {
+  alwaysDrop: boolean
+}
+
+export const ALWAYS_DROP: TrashOptions = { alwaysDrop: true }
+
 export function isGuarded(mail: ArchiveMail) {
   return mail.repliedTo || mail.kind === UNKNOWN_KIND || PROTECTED_KINDS.includes(mail.kind)
 }

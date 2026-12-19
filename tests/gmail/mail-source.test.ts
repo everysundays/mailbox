@@ -9,7 +9,7 @@ import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import type { OAuthClient } from "@/gmail/oauth"
 import type { StoredMessage } from "@/gmail/store"
-import { gmailRemoteSource, validateRuleChoices } from "@/mail/gmail-remote"
+import { gmailRemoteSource, validateRuleChoices, validateTrashRequest } from "@/mail/gmail-remote"
 import { createGmailSource } from "@/mail/gmail-source"
 import { getMailSource } from "@/mail/index"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
@@ -162,6 +162,26 @@ test("gmail archive trashes a sender, keeps replied threads, and undo restores",
   expect(gmail.messages.get("a1")?.labelIds).not.toContain("TRASH")
   expect(await source.archiveSenders()).toEqual(before)
   expect((await source.newSenders()).map((s) => s.id)).toEqual([NEWS_SENDER])
+})
+
+test("gmail trash without always drop moves the mail but sets no rule", async () => {
+  gmail.messages.clear()
+  ;["a1", "a2"].forEach((id) =>
+    gmail.messages.set(id, fakeMessage(id, { labelIds: ARCHIVED }))
+  )
+  const { source } = await connectedSource(() => ADVERT_KIND)
+  const batch = await source.trashSender(NEWS_SENDER, { alwaysDrop: false })
+  expect(batch.ids.sort()).toEqual(["a1", "a2"])
+  expect(gmail.messages.get("a1")?.labelIds).toContain("TRASH")
+  expect((await source.newSenders()).map((s) => s.id)).toEqual([NEWS_SENDER])
+  expect(await source.autoHandled()).toEqual({ deleted: 0, kept: 0 })
+})
+
+test("trash requests from the client are validated", () => {
+  expect(validateTrashRequest({ senderId: "x", alwaysDrop: false })).toEqual({ senderId: "x", alwaysDrop: false })
+  expect(() => validateTrashRequest({ senderId: "", alwaysDrop: true })).toThrow()
+  expect(() => validateTrashRequest({ senderId: "x", alwaysDrop: "no" })).toThrow()
+  expect(() => validateTrashRequest("x")).toThrow()
 })
 
 test("gmail mail of unknown kind, like a bank, is never trashed", async () => {

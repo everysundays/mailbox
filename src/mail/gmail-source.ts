@@ -7,8 +7,8 @@ import { recordCommand } from "@/gmail/commands"
 import { googleAccountDeps } from "@/gmail/google"
 import { INBOX_LABEL, SENT_LABEL, TRASH_LABEL, UNREAD_LABEL, senderAddress } from "@/gmail/message"
 import { sendReply } from "@/gmail/reply"
-import { UNKNOWN_KIND, isGuarded, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
-import type { ArchiveMail, TrashBatch } from "@/mail/archive"
+import { ALWAYS_DROP, UNKNOWN_KIND, isGuarded, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
+import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
 import type { StoredMessage } from "@/gmail/store"
@@ -378,7 +378,7 @@ export function createGmailSource(
       )
     )
 
-  const trashSender = async (senderId: string): Promise<TrashBatch> => {
+  const trashSender = async (senderId: string, { alwaysDrop }: TrashOptions = ALWAYS_DROP): Promise<TrashBatch> => {
     const ids = trashableIds(toArchiveMails(archiveMail()), senderId)
     const previousRule = ruleOf(senderId)
     const { moved, failure } = await relabel(ids, {
@@ -386,7 +386,7 @@ export function createGmailSource(
       move: (api, id) => api.trashMessage(id),
       labelsAfter: (labels) => [...labels, TRASH_LABEL],
     })
-    await saveSenderRules([{ senderId, rule: "drop" }])
+    if (alwaysDrop) await saveSenderRules([{ senderId, rule: "drop" }])
     const batch: TrashBatch = { senderId, ids: moved, previousRule }
     if (!failure) return batch
     console.error(failure)

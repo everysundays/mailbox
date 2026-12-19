@@ -9,14 +9,30 @@ import { trashCount } from "@/mail/archive"
 import type { ArchiveSender, ArchiveSummary, TrashBatch } from "@/mail/archive"
 import type { MailSource } from "@/mail/source"
 import { UNSUBSCRIBE_COPY } from "@/unsubscribe/copy"
-import type { UnsubscribeRequest } from "@/unsubscribe/model"
-import { UnsubscribeControl } from "@/unsubscribe/unsubscribe-control"
-import { UnsubscribeNote } from "@/unsubscribe/unsubscribe-note"
-import type { UnsubscribeNoteData } from "@/unsubscribe/unsubscribe-note"
+import { canUnsubscribe, canUnsubscribeAtOnce, rowState, unsubscribedCount } from "@/unsubscribe/model"
+import type { SenderUnsubscribe, UnsubscribeWay } from "@/unsubscribe/model"
 
 interface DoneRow {
   sender: ArchiveSender
   batch: TrashBatch
+  unsubscribed?: number
+}
+
+const WAY_ORDER: ReadonlyArray<UnsubscribeWay> = ["one-click", "mail", "link", "none"]
+
+function wayNote(unsubscribe: SenderUnsubscribe) {
+  const state = rowState(unsubscribe)
+  if (state === "guarded") return undefined
+  if (state === "done") return UNSUBSCRIBE_COPY.done
+  const open = unsubscribe.mailboxes.filter(canUnsubscribe).map((m) => m.way)
+  return UNSUBSCRIBE_COPY.ways[WAY_ORDER.find((way) => open.includes(way)) ?? "none"]
+}
+
+function doneText({ sender, batch, unsubscribed }: DoneRow) {
+  const n = formatCount(batch.ids.length)
+  return unsubscribed
+    ? ARCHIVE_COPY.doneUnsubscribe(sender.name, n, unsubscribed)
+    : ARCHIVE_COPY.done(sender.name, n)
 }
 
 function DoneLine({ row, onUndo }: { row: DoneRow; onUndo: () => void }) {
@@ -24,7 +40,7 @@ function DoneLine({ row, onUndo }: { row: DoneRow; onUndo: () => void }) {
     <div className="flex items-center justify-between gap-2 py-3 text-sm text-muted-foreground">
       <span>
         <Check className="mr-1 inline size-4" />
-        {ARCHIVE_COPY.done(row.sender.name, formatCount(row.batch.ids.length))}
+        {doneText(row)}
       </span>
       <Button variant="ghost" className="h-11" onClick={onUndo}>
         {ARCHIVE_COPY.undo}
@@ -37,21 +53,17 @@ interface SenderRowProps {
   sender: ArchiveSender
   onTrash: () => void
   onSkip: () => void
-  onUnsubscribe: (request: UnsubscribeRequest) => Promise<void>
 }
 
-function SenderRow({ sender, onTrash, onSkip, onUnsubscribe }: SenderRowProps) {
+function SenderRow({ sender, onTrash, onSkip }: SenderRowProps) {
   const [previewing, setPreviewing] = useState(false)
+  const way = wayNote(sender.unsubscribe)
+  const n = formatCount(trashCount(sender))
   return (
-    <div className="py-4">
+    <div className="py-4" data-testid="archive-sender">
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 font-medium">{sender.name}</p>
-        <UnsubscribeControl
-          senderId={sender.id}
-          senderName={sender.name}
-          unsubscribe={sender.unsubscribe}
-          onUnsubscribe={onUnsubscribe}
-        />
+        {way && <span className="shrink-0 text-xs text-muted-foreground">{way}</span>}
       </div>
       <p className="text-5xl font-semibold tabular-nums">
         {formatCount(sender.count)}
@@ -76,7 +88,7 @@ function SenderRow({ sender, onTrash, onSkip, onUnsubscribe }: SenderRowProps) {
       )}
       <div className="mt-3 flex gap-2">
         <Button className="h-11 flex-1" onClick={onTrash} disabled={trashCount(sender) === 0}>
-          {ARCHIVE_COPY.trash(formatCount(trashCount(sender)))}
+          {canUnsubscribeAtOnce(sender.unsubscribe) ? ARCHIVE_COPY.trashUnsubscribe(n) : ARCHIVE_COPY.trash(n)}
         </Button>
         <Button variant="outline" className="h-11" onClick={() => setPreviewing(!previewing)}>
           {ARCHIVE_COPY.preview}
@@ -99,7 +111,6 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
   const [summary, setSummary] = useState(initial)
   const [done, setDone] = useState<Array<DoneRow>>([])
   const [skipped, setSkipped] = useState<Array<string>>([])
-  const [note, setNote] = useState<UnsubscribeNoteData>()
 
   const refresh = async () => {
     const next = await source.archiveSenders()
@@ -107,21 +118,25 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
     onSummary?.(next)
   }
 
+  const trashAndUnsubscribe = async (sender: ArchiveSender): Promise<DoneRow> => {
+    const accounts = sender.unsubscribe.mailboxes.filter(canUnsubscribe).map((m) => m.account)
+    const result = await source.unsubscribe({ senderId: sender.id, accounts, dropAfter: false })
+    const unsubscribed = unsubscribedCount(result.outcomes)
+    const batch = await source.trashSender(sender.id, { alwaysDrop: unsubscribed === 0 })
+    return { sender, batch, unsubscribed }
+  }
+
   const trash = async (sender: ArchiveSender) => {
-    const batch = await source.trashSender(sender.id)
-    setDone([...done, { sender, batch }])
+    const row = canUnsubscribeAtOnce(sender.unsubscribe)
+      ? await trashAndUnsubscribe(sender)
+      : { sender, batch: await source.trashSender(sender.id) }
+    setDone([...done, row])
     await refresh()
   }
 
   const undo = async (row: DoneRow) => {
     await source.undoTrash(row.batch)
     setDone(done.filter((d) => d !== row))
-    await refresh()
-  }
-
-  const unsubscribe = async (sender: ArchiveSender, request: UnsubscribeRequest) => {
-    const result = await source.unsubscribe(request)
-    setNote({ senderName: sender.name, result })
     await refresh()
   }
 
@@ -145,13 +160,11 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
                 sender={sender}
                 onTrash={() => void trash(sender)}
                 onSkip={() => setSkipped([...skipped, sender.id])}
-                onUnsubscribe={(request) => unsubscribe(sender, request)}
               />
             </div>
           ))}
         </CardContent>
       </Card>
-      {note && <UnsubscribeNote note={note} onClose={() => setNote(undefined)} />}
     </main>
   )
 }

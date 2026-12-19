@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start"
-import type { TrashBatch } from "@/mail/archive"
+import { ALWAYS_DROP } from "@/mail/archive"
+import type { TrashBatch, TrashOptions } from "@/mail/archive"
 import { SENDER_RULES } from "@/mail/source"
 import type {
   FinanceQuery,
@@ -53,11 +54,20 @@ export function validateReply(input: unknown) {
   return { mailId: reply.mailId, body: reply.body }
 }
 
-export function validateSenderId(input: unknown): string {
-  if (typeof input !== "string" || input.length === 0) {
-    throw new Error("Trashing a sender needs its sender id")
+export interface TrashRequest extends TrashOptions {
+  senderId: string
+}
+
+export function validateTrashRequest(input: unknown): TrashRequest {
+  const request = input as { senderId?: unknown; alwaysDrop?: unknown } | null
+  if (
+    typeof request?.senderId !== "string" ||
+    request.senderId.length === 0 ||
+    typeof request.alwaysDrop !== "boolean"
+  ) {
+    throw new Error("Trashing a sender needs { senderId, alwaysDrop: boolean }")
   }
-  return input
+  return { senderId: request.senderId, alwaysDrop: request.alwaysDrop }
 }
 
 export function validateAccountId(input: unknown): string {
@@ -133,8 +143,10 @@ const archiveSendersFn = createServerFn().handler(async () =>
   (await gmailSource()).archiveSenders()
 )
 const trashSenderFn = createServerFn({ method: "POST" })
-  .validator(validateSenderId)
-  .handler(async ({ data }) => (await gmailSource()).trashSender(data))
+  .validator(validateTrashRequest)
+  .handler(async ({ data }) =>
+    (await gmailSource()).trashSender(data.senderId, { alwaysDrop: data.alwaysDrop })
+  )
 const undoTrashFn = createServerFn({ method: "POST" })
   .validator(validateBatch)
   .handler(async ({ data }) => (await gmailSource()).undoTrash(data))
@@ -184,7 +196,8 @@ export const gmailRemoteSource: MailSource = {
   saveSenderRules: (rules) => saveRulesFn({ data: rules }),
   sendReply: (mailId, body) => sendReplyFn({ data: { mailId, body } }),
   archiveSenders: () => archiveSendersFn(),
-  trashSender: (senderId) => trashSenderFn({ data: senderId }),
+  trashSender: (senderId, options = ALWAYS_DROP) =>
+    trashSenderFn({ data: { senderId, ...options } }),
   undoTrash: (batch) => undoTrashFn({ data: batch }),
   unsubscribe: (request) => unsubscribeFn({ data: request }),
 }

@@ -1,7 +1,12 @@
 import { afterEach, expect, test } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { ArchiveScreen } from "@/archive/archive-screen"
+import { summarizeArchive } from "@/mail/archive"
+import type { ArchiveMail, UnsubscribeLookup } from "@/mail/archive"
 import { createFixtureSource } from "@/mail/fixtures"
+import { parseListUnsubscribe } from "@/unsubscribe/headers"
+import { senderMailbox } from "@/unsubscribe/model"
+import { OneClickError } from "@/unsubscribe/one-click-error"
 
 afterEach(cleanup)
 
@@ -36,4 +41,96 @@ test("skip hides a sender without trashing, preview shows subjects", async () =>
   fireEvent.click(screen.getAllByRole("button", { name: "ข้าม" })[0])
   expect(screen.queryByRole("button", { name: "ลบ 577 + ลบเสมอ" })).toBeNull()
   expect(source.trash).toHaveLength(0)
+})
+
+function row(name: string) {
+  const found = screen.getAllByTestId("archive-sender").find((r) => within(r).queryByText(name))
+  if (!found) throw new Error(`no archive row for ${name}`)
+  return found
+}
+
+test("one-click senders get ลบ N + เลิกรับ, link-only and guarded senders keep ลบ N + ลบเสมอ", async () => {
+  await renderArchive()
+  expect(within(row("LinkedIn")).getByRole("button", { name: "ลบ 214 + เลิกรับ" })).toBeTruthy()
+  expect(within(row("จดหมายข่าว 12 ราย")).getByRole("button", { name: "ลบ 140 + เลิกรับ" })).toBeTruthy()
+  expect(within(row("โฆษณาจากร้านค้า 22 ราย")).getByRole("button", { name: "ลบ 253 + ลบเสมอ" })).toBeTruthy()
+  expect(within(row("แจ้งเตือนจากบริการ 37 ราย")).getByRole("button", { name: "ลบ 577 + ลบเสมอ" })).toBeTruthy()
+  expect(within(row("บัตรเครดิต")).getByRole("button", { name: "ลบ 82 + ลบเสมอ" })).toBeTruthy()
+})
+
+test("the row corner names the way to unsubscribe, with no unsubscribe button, and nothing for guarded senders", async () => {
+  await renderArchive()
+  expect(screen.queryByRole("button", { name: "เลิกรับ" })).toBeNull()
+  expect(within(row("LinkedIn")).getByText("เลิกรับได้ทันที").className).toContain("text-xs text-muted-foreground")
+  expect(within(row("จดหมายข่าว 12 ราย")).getByText("เลิกรับได้ทันที")).toBeTruthy()
+  expect(within(row("โฆษณาจากร้านค้า 22 ราย")).getByText("ต้องเปิดลิงก์เอง")).toBeTruthy()
+  ;["แจ้งเตือนจากบริการ 37 ราย", "บัตรเครดิต"].forEach((name) =>
+    expect(row(name).textContent).not.toMatch(/เลิกรับได้ทันที|ต้องเปิดลิงก์เอง|ส่งเมลเลิกรับ|เลิกรับเองไม่ได้|เลิกรับแล้ว/)
+  )
+})
+
+test("a sender with no unsubscribe header says so and keeps ลบ N + ลบเสมอ", async () => {
+  const mails: Array<ArchiveMail> = [1, 2].map((i) => ({
+    id: `x${i}`,
+    senderId: "x",
+    senderName: "ร้านไม่มีหัว",
+    kind: "โฆษณา",
+    account: "user1@example.com",
+    subject: `ลด #${i}`,
+    unread: true,
+    repliedTo: false,
+  }))
+  const lookup: UnsubscribeLookup = () => ({
+    guarded: false,
+    mailboxes: [senderMailbox("user1@example.com", parseListUnsubscribe("", ""))],
+  })
+  render(<ArchiveScreen initial={summarizeArchive(mails, lookup)} source={createFixtureSource()} />)
+  expect(screen.getByRole("button", { name: "ลบ 2 + ลบเสมอ" })).toBeTruthy()
+  expect(screen.getByText("เลิกรับเองไม่ได้")).toBeTruthy()
+})
+
+test("ลบ N + เลิกรับ trashes the mail, unsubscribes every account and sets no always drop rule", async () => {
+  const source = await renderArchive()
+  fireEvent.click(screen.getByRole("button", { name: "ลบ 140 + เลิกรับ" }))
+  await waitFor(() => expect(screen.getByText("ลบ จดหมายข่าว 12 ราย 140 ฉบับ + เลิกรับ 1 บัญชี")).toBeTruthy())
+  expect(source.trash).toHaveLength(140)
+  expect(source.unsubscribes.get("a4/user1@example.com")?.state).toBe("unsubscribed")
+  expect(source.rules).toEqual([])
+})
+
+test("ลบ N + เลิกรับ counts only accounts that unsubscribed, and a mail-only account waits", async () => {
+  const source = await renderArchive()
+  fireEvent.click(screen.getByRole("button", { name: "ลบ 214 + เลิกรับ" }))
+  await waitFor(() => expect(screen.getByText("ลบ LinkedIn 214 ฉบับ + เลิกรับ 2 บัญชี")).toBeTruthy())
+  expect(source.unsubscribes.get("a1/user1@example.com")?.state).toBe("unsubscribed")
+  expect(source.unsubscribes.get("a1/user2@example.com")?.state).toBe("unsubscribed")
+  expect(source.unsubscribes.get("a1/user3@example.com")?.state).toBe("waiting")
+  expect(source.rules).toEqual([])
+})
+
+test("undo after ลบ N + เลิกรับ brings every mail back but keeps the unsubscribe", async () => {
+  const source = await renderArchive()
+  const before = await source.archiveSenders()
+  fireEvent.click(screen.getByRole("button", { name: "ลบ 140 + เลิกรับ" }))
+  fireEvent.click(await screen.findByRole("button", { name: "ย้อน" }))
+  await waitFor(() => expect(within(row("จดหมายข่าว 12 ราย")).getByText("เลิกรับแล้ว")).toBeTruthy())
+  expect(source.trash).toHaveLength(0)
+  expect((await source.archiveSenders()).senders.map((s) => [s.id, s.count])).toEqual(before.senders.map((s) => [s.id, s.count]))
+  expect(source.unsubscribes.get("a4/user1@example.com")?.state).toBe("unsubscribed")
+  expect(within(row("จดหมายข่าว 12 ราย")).getByRole("button", { name: "ลบ 140 + ลบเสมอ" })).toBeTruthy()
+  expect(source.rules).toEqual([])
+})
+
+test("when no account unsubscribes, ลบ N + เลิกรับ falls back to always drop, and undo removes it", async () => {
+  const source = createFixtureSource("normal", async () => {
+    throw new OneClickError("http-status", "the sender answered 500")
+  })
+  render(<ArchiveScreen initial={await source.archiveSenders()} source={source} />)
+  fireEvent.click(screen.getByRole("button", { name: "ลบ 140 + เลิกรับ" }))
+  await waitFor(() => expect(screen.getByText("ลบ จดหมายข่าว 12 ราย 140 ฉบับ + ลบเสมอ")).toBeTruthy())
+  expect(source.unsubscribes.get("a4/user1@example.com")?.state).toBe("failed")
+  expect(source.rules).toEqual([{ senderId: "a4", rule: "drop" }])
+  fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
+  await waitFor(() => expect(source.trash).toHaveLength(0))
+  expect(source.rules).toEqual([])
 })
