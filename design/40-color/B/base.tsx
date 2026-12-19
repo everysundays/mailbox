@@ -19,9 +19,17 @@ export const PEOPLE = [
 
 export function Mark({ n, children, className }: { n: number; children: ReactNode; className?: string }) {
   return (
-    <div className={'relative rounded-lg outline-3 outline-offset-2 outline-[#f97316] ' + (className ?? '')}>
-      <span className="absolute -top-3 -right-2 z-20 flex size-6 items-center justify-center rounded-full bg-[#f97316] text-xs font-bold text-white">{n}</span>
+    <div className={'relative rounded-lg outline-3 outline-offset-4 outline-[#f97316] ' + (className ?? '')}>
+      <span className="absolute -top-5 -right-3 z-20 flex size-6 items-center justify-center rounded-full bg-[#f97316] text-xs font-bold text-white">{n}</span>
       {children}
+    </div>
+  )
+}
+
+function BarMark({ className }: { className: string }) {
+  return (
+    <div className={'pointer-events-none fixed inset-x-1 z-30 flex items-center justify-center outline-3 -outline-offset-3 outline-[#f97316] ' + className}>
+      <span className="flex size-6 items-center justify-center rounded-full bg-[#f97316] text-xs font-bold text-white">2</span>
     </div>
   )
 }
@@ -33,19 +41,23 @@ export function Screen({ tab, children, header, apply, style }: { tab: 'mail' | 
     { id: 'settings', label: 'ตั้งค่า', Icon: Settings },
   ]
   return (
-    <div className="h-dvh overflow-hidden bg-muted/40 text-foreground" style={style}>
+    <div className="h-dvh overflow-hidden bg-[#fcfcfc] text-foreground" style={style}>
+      <div className="flex h-9 items-center justify-between bg-[var(--bar)] px-6 text-sm font-semibold text-[var(--bar-fg)]"><span>21:58</span><span>▂▄▆ 100</span></div>
+      {tab === 'mail' && <BarMark className="top-0 h-9" />}
       {header}
       <main className="space-y-3 px-3 pt-3">{children}</main>
       <div className="fixed inset-x-0 bottom-0 z-10">
         {apply && <div className="border-t bg-background p-4">{apply}</div>}
-        <nav className="flex border-t bg-background">
+        <nav className="flex border-t bg-[var(--bar)]">
           {tabs.map(({ id, label, Icon }) => (
-            <div key={id} className={'flex h-14 flex-1 flex-col items-center justify-center text-xs ' + (id === tab ? 'font-semibold text-primary' : 'text-muted-foreground')}>
+            <div key={id} className={'flex h-14 flex-1 flex-col items-center justify-center text-xs ' + (id === tab ? 'font-semibold text-[var(--bar-on)]' : 'text-[var(--bar-off)]')}>
               <Icon className="size-5" />
               {label}
             </div>
           ))}
         </nav>
+        <div className="flex h-6 items-center justify-center bg-[var(--bar)]"><span className="h-1 w-32 rounded-full bg-[var(--bar-fg)]" /></div>
+        {tab === 'mail' && <BarMark className="bottom-0 h-6" />}
       </div>
     </div>
   )

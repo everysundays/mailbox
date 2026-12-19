@@ -2,12 +2,12 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { ACCOUNTS, Actions, AddAccount, Box, Header, Mark, PEOPLE, Reply, Screen } from './base'
 
-const BLUE = { '--primary': '#2E6FD6', '--primary-foreground': '#ffffff' } as React.CSSProperties
+const BLUE = { '--primary': '#2E6FD6', '--primary-foreground': '#ffffff', '--bar': '#0b2540', '--bar-fg': '#ffffff', '--bar-on': '#ffffff', '--bar-off': '#8ea3bd' } as React.CSSProperties
 const BOXES = ['#7c3aed', '#2E6FD6', '#0F9C78', '#c2620a']
 
 function Band({ title, line }: { title: string; line?: string }) {
   return (
-    <div className="bg-linear-to-br from-[#0b2540] to-[#2E6FD6] pb-4 text-white [&_*]:text-white">
+    <div className="bg-[#0b2540] pb-4 text-white [&_*]:text-white">
       <Header title={title} line={line} />
     </div>
   )

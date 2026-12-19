@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { ACCOUNTS, Actions, AddAccount, Box, Header, Mark, PEOPLE, Reply, Screen } from './base'
 
-const GREEN = { '--primary': '#0B7F6A', '--primary-foreground': '#ffffff' } as React.CSSProperties
+const GREEN = { '--primary': '#0B7F6A', '--primary-foreground': '#ffffff', '--bar': '#fcfcfc', '--bar-fg': '#171717', '--bar-on': '#0B7F6A', '--bar-off': '#737373' } as React.CSSProperties
 
 function MailPage() {
   return (
