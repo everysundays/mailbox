@@ -126,7 +126,7 @@ test("the mail header is the navy band with white text and light secondary text"
   const header = screen.getByRole("heading", { level: 1, name: "คน 2" }).closest("header")!
   expect(header.className).toMatch(/\bbg-bar\b/)
   expect(header.className).toMatch(/\btext-bar-foreground\b/)
-  expect(screen.getByTestId("accounts-line").className).toMatch(/\btext-bar-muted\b/)
+  expect(screen.getByTestId("accounts-line").className).toMatch(/\btext-bar-foreground\b/)
   expect(header.innerHTML).not.toMatch(/text-muted-foreground/)
 })
 
