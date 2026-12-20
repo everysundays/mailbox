@@ -34,24 +34,38 @@ test("trash collapses the row with undo, and undo brings it back", async () => {
   expect(source.trash).toHaveLength(0)
 })
 
-test("a trashed row stays in its place, faded, and two quick presses on the same spot trash only that sender", async () => {
+test("a trashed row stays in its place, faded and unchanged, and its primary slot no longer acts on any sender", async () => {
   const source = await renderArchive()
-  const before = screen.getAllByTestId("archive-sender").length
-  const first = screen.getAllByTestId("archive-sender")[0]
-  const spot = within(first).getByRole("button", { name: "ลบ 577 + ลบเสมอ" })
-  fireEvent.click(spot)
+  const before = screen.getAllByTestId("archive-sender")
+  const [first, second] = before
+  const firstText = first.querySelector(".opacity-40, div")?.textContent
+  const nextButton = within(second).getByRole("button", { name: "ลบ 253 + ลบเสมอ" })
+  fireEvent.click(within(first).getByRole("button", { name: "ลบ 577 + ลบเสมอ" }))
   await waitFor(() => expect(within(first).getByText("ลบ แจ้งเตือนจากบริการ 37 ราย 577 ฉบับ + ลบเสมอ")).toBeTruthy())
-  const rows = screen.getAllByTestId("archive-sender")
-  expect(rows).toHaveLength(before)
-  expect(rows[0]).toBe(first)
-  expect(first.querySelector(".opacity-40")).toBeTruthy()
-  expect(within(first).queryByRole("button", { name: /^ลบ / })).toBeNull()
-  fireEvent.click(spot)
+  const after = screen.getAllByTestId("archive-sender")
+  expect(after).toEqual(before)
+  const faded = first.querySelector(".opacity-40")
+  expect(faded?.textContent).toBe(firstText)
+  const slot = within(first).getByTestId("archive-done").firstElementChild as HTMLElement
+  expect(slot.tagName).toBe("P")
+  expect(slot.closest("button")).toBeNull()
+  fireEvent.click(slot)
+  expect(within(second).getByRole("button", { name: "ลบ 253 + ลบเสมอ" })).toBe(nextButton)
+  expect(nextButton.hasAttribute("disabled")).toBe(false)
   expect(source.trash).toHaveLength(577)
   expect(source.rules).toHaveLength(1)
-  fireEvent.click(within(first).getByRole("button", { name: "ย้อน" }))
+})
+
+test("undo brings the row back in its place, and a second quick press on ย้อน does nothing", async () => {
+  const source = await renderArchive()
+  const count = screen.getAllByTestId("archive-sender").length
+  fireEvent.click(screen.getByRole("button", { name: "ลบ 577 + ลบเสมอ" }))
+  const first = screen.getAllByTestId("archive-sender")[0]
+  const undo = await within(first).findByRole("button", { name: "ย้อน" })
+  fireEvent.click(undo)
+  fireEvent.click(undo)
   await waitFor(() => expect(within(screen.getAllByTestId("archive-sender")[0]).getByRole("button", { name: "ลบ 577 + ลบเสมอ" })).toBeTruthy())
-  expect(screen.getAllByTestId("archive-sender")).toHaveLength(before)
+  expect(screen.getAllByTestId("archive-sender")).toHaveLength(count)
   expect(source.trash).toHaveLength(0)
 })
 

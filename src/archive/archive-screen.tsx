@@ -45,6 +45,9 @@ function DoneActions({ row, onUndo }: { row: DoneRow; onUndo: () => void }) {
       <Button variant="outline" className="h-11" onClick={onUndo}>
         {ARCHIVE_COPY.undo}
       </Button>
+      <Button variant="ghost" className="invisible h-11" tabIndex={-1} aria-hidden>
+        {ARCHIVE_COPY.skip}
+      </Button>
     </div>
   )
 }
@@ -156,16 +159,24 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
   }
 
   const undo = async (row: DoneRow) => {
-    await source.undoTrash(row.batch)
-    setDone((rows) => rows.filter((d) => d !== row))
-    await refresh()
+    if (running.current) return
+    running.current = true
+    setBusy(true)
+    try {
+      await source.undoTrash(row.batch)
+      setDone((rows) => rows.filter((d) => d !== row))
+      await refresh()
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
   }
 
   const doneById = new Map(done.map((row) => [row.sender.id, row]))
   const senderById = new Map(summary.senders.map((s) => [s.id, s]))
   const rows = order
     .filter((id) => !skipped.includes(id))
-    .map((id) => ({ sender: senderById.get(id) ?? doneById.get(id)?.sender, done: doneById.get(id) }))
+    .map((id) => ({ sender: doneById.get(id)?.sender ?? senderById.get(id), done: doneById.get(id) }))
     .filter((row): row is { sender: ArchiveSender; done: DoneRow | undefined } => row.sender !== undefined)
 
   return (
