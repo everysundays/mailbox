@@ -7,7 +7,7 @@ import { SETTINGS_PATH } from "@/nav/paths"
 export function MailEmpty() {
   return (
     <div className="relative min-h-dvh bg-muted/40">
-      <header className="px-4 pt-4">
+      <header className="bg-bar px-4 pt-4 pb-4 text-bar-foreground">
         <h1 className="text-2xl font-semibold">{COPY.mailTitle}</h1>
       </header>
       <main

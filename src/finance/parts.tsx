@@ -11,8 +11,8 @@ import type { FinanceDocument } from "@/mail/source"
 
 export function PageHead({ title, backHref }: { title: string; backHref: string }) {
   return (
-    <header className="flex items-center gap-1 px-2 pt-3">
-      <Button variant="ghost" size="icon" className="size-11" aria-label={FINANCE_COPY.back} asChild>
+    <header className="flex items-center gap-1 bg-bar px-2 pt-3 pb-3 text-bar-foreground">
+      <Button variant="ghost" size="icon" className="size-11 hover:bg-bar-foreground/10 hover:text-bar-foreground" aria-label={FINANCE_COPY.back} asChild>
         <a href={appPath(backHref)}>
           <ChevronLeft />
         </a>

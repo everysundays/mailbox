@@ -37,8 +37,8 @@ test("the manifest installs mailbox as a standalone app under /mailbox/", () => 
     start_url: "/mailbox/",
     scope: "/mailbox/",
     display: "standalone",
-    theme_color: "#0B7F6A",
-    background_color: "#0B7F6A",
+    theme_color: "#0b2540",
+    background_color: "#0b2540",
   })
 })
 
@@ -77,4 +77,10 @@ test("every page links the apple touch icon and the manifest theme colour", asyn
     name: "theme-color",
     content: manifest.theme_color,
   })
+})
+
+test("the phone bars use the navy of the page header and tab bar", () => {
+  const styles = readFileSync("src/styles.css", "utf8")
+  expect(styles).toMatch(new RegExp(`--bar: ${manifest.theme_color};`))
+  expect(manifest.background_color).toBe(manifest.theme_color)
 })

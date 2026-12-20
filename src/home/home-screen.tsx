@@ -6,6 +6,7 @@ import { HomeHeader, SectionHeading } from "@/home/header"
 import { NewSenders } from "@/home/new-senders"
 import { PersonCard } from "@/home/person-card"
 import type { ReplyComposer } from "@/mail/compose"
+import { accountToneFor } from "@/mail/account-tone"
 import type { HomeData } from "@/mail/index"
 import type { MailSource, NewSender, PersonMail, SenderRule, SenderRuleChoice } from "@/mail/source"
 import { applyOutcomes } from "@/unsubscribe/model"
@@ -76,7 +77,14 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
       <HomeHeader title={title} day={day} accounts={data.accounts} />
       <main className="space-y-3 px-3 pt-3 pb-4">
         {people.map((p) => (
-          <PersonCard key={p.id} mail={p} composer={composer} onSend={(m, b) => void send(m, b)} onLater={dropPerson} />
+          <PersonCard
+            key={p.id}
+            mail={p}
+            tone={accountToneFor(data.accounts, p.account)}
+            composer={composer}
+            onSend={(m, b) => void send(m, b)}
+            onLater={dropPerson}
+          />
         ))}
         {isEmptyDay && <AutoHandledCard auto={data.autoHandled} />}
         {senders.length > 0 && (

@@ -78,3 +78,18 @@ test("clicking a tab moves to its page under /mailbox", async () => {
   )
   expect(router.history.location.pathname).toBe("/mailbox/clear")
 })
+
+test("the tab bar is navy, the open tab white and semibold, the others the light muted colour", async () => {
+  renderAt("/mailbox/settings")
+  const nav = await screen.findByRole("navigation", { name: "เมนูหลัก" })
+  expect(nav.className).toMatch(/\bbg-bar\b/)
+  const current = await screen.findByRole("link", { current: "page" })
+  expect(current.dataset.status).toBe("active")
+  expect(current.className).toMatch(/data-\[status=active\]:text-bar-foreground/)
+  expect(current.className).toMatch(/data-\[status=active\]:font-semibold/)
+  const others = screen.getAllByRole("link").filter((link) => link !== current)
+  others.forEach((link) => {
+    expect(link.dataset.status).toBeUndefined()
+    expect(link.className).toMatch(/\btext-bar-muted\b/)
+  })
+})

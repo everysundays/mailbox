@@ -108,6 +108,28 @@ test("gist is composed into a full reply that is shown and sent as seen", async 
   await waitFor(() => expect(screen.getAllByTestId("person-card")).toHaveLength(1))
 })
 
+test("each card shows its account as a pill in the colour of that account's order", async () => {
+  await renderHome("normal")
+  const pills = screen.getAllByTestId("account").map((pill) => [pill.textContent, pill.className] as const)
+  expect(pills[0][0]).toBe("studio@example.com")
+  expect(pills[0][1]).toMatch(/\bbg-account-2\b/)
+  expect(pills[1][0]).toBe("me@example.com")
+  expect(pills[1][1]).toMatch(/\bbg-account-1\b/)
+  pills.forEach(([, className]) => {
+    expect(className).toMatch(/\brounded-full\b/)
+    expect(className).toMatch(/\btext-account-foreground\b/)
+  })
+})
+
+test("the mail header is the navy band with white text and light secondary text", async () => {
+  await renderHome("normal")
+  const header = screen.getByRole("heading", { level: 1, name: "คน 2" }).closest("header")!
+  expect(header.className).toMatch(/\bbg-bar\b/)
+  expect(header.className).toMatch(/\btext-bar-foreground\b/)
+  expect(screen.getByTestId("accounts-line").className).toMatch(/\btext-bar-muted\b/)
+  expect(header.innerHTML).not.toMatch(/text-muted-foreground/)
+})
+
 test("accounts are shown by email address only", async () => {
   await renderHome("normal")
   const line = screen.getByTestId("accounts-line").textContent

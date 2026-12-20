@@ -5,13 +5,16 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerTitle } from "@/components/ui/drawer"
 import { Separator } from "@/components/ui/separator"
+import { cn } from "@/lib/utils"
+import { accountTone } from "@/mail/account-tone"
+import type { AccountTone } from "@/mail/account-tone"
 import type { Account, MailSource } from "@/mail/source"
 import { SETTINGS_COPY } from "@/settings/copy"
 
 const CONNECT_PATH = "/api/accounts/connect"
 export const SYNC_POLL_MS = 3000
 
-function AccountSign({ account }: { account: Account }) {
+function AccountSign({ account, tone }: { account: Account; tone: AccountTone }) {
   if (account.syncing) {
     return (
       <span role="img" className="flex w-4 shrink-0 justify-center" aria-label={SETTINGS_COPY.syncing}>
@@ -19,17 +22,32 @@ function AccountSign({ account }: { account: Account }) {
       </span>
     )
   }
+  if (account.state === "needs_login") {
+    return (
+      <span
+        role="img"
+        className="w-4 shrink-0 text-center font-semibold text-destructive"
+        aria-label={SETTINGS_COPY.states.needs_login}
+      >
+        {SETTINGS_COPY.loginSign}
+      </span>
+    )
+  }
   return (
-    <span role="img" className="w-4 shrink-0 text-center font-semibold" aria-label={SETTINGS_COPY.states[account.state]}>
-      {SETTINGS_COPY.signs[account.state]}
+    <span role="img" className="flex w-4 shrink-0 justify-center" aria-label={SETTINGS_COPY.states[account.state]}>
+      <span
+        className={cn("size-3 rounded-full", tone, account.state === "quiet" && "opacity-45")}
+        data-testid="account-dot"
+        aria-hidden
+      />
     </span>
   )
 }
 
-function AccountRow({ account, onRemove }: { account: Account; onRemove: () => void }) {
+function AccountRow({ account, tone, onRemove }: { account: Account; tone: AccountTone; onRemove: () => void }) {
   return (
     <div className="flex items-center gap-3 py-2 text-sm" data-testid="account-row">
-      <AccountSign account={account} />
+      <AccountSign account={account} tone={tone} />
       <p className="min-w-0 flex-1 truncate">{account.address}</p>
       {account.state === "needs_login" ? (
         <Button asChild variant="outline" className="h-11">
@@ -109,7 +127,7 @@ export function SettingsScreen({ initial, source }: { initial: Array<Account>; s
 
   return (
     <>
-      <header className="px-4 pt-4">
+      <header className="bg-bar px-4 pt-4 pb-4 text-bar-foreground">
         <h1 className="text-2xl font-semibold">{SETTINGS_COPY.title}</h1>
       </header>
       <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
@@ -128,7 +146,7 @@ export function SettingsScreen({ initial, source }: { initial: Array<Account>; s
               {accounts.map((account, i) => (
                 <div key={account.id}>
                   {i > 0 && <Separator />}
-                  <AccountRow account={account} onRemove={() => setAsking(account)} />
+                  <AccountRow account={account} tone={accountTone(i)} onRemove={() => setAsking(account)} />
                 </div>
               ))}
             </CardContent>
