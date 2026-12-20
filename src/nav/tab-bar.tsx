@@ -24,7 +24,7 @@ export function TabBar() {
   return (
     <nav
       aria-label={NAV_COPY.label}
-      className="fixed inset-x-0 bottom-0 z-30 border-t bg-background pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-30 border-t bg-bar pb-[env(safe-area-inset-bottom)]"
     >
       <ul className="grid h-(--tab-bar-height) grid-cols-3">
         {TABS.map(({ to, label, Icon, owns }) => {
@@ -36,7 +36,7 @@ export function TabBar() {
                 activeOptions={{ exact: true, includeSearch: false }}
                 aria-current={active ? "page" : undefined}
                 data-status={active ? "active" : undefined}
-                className="flex h-full min-h-11 flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground data-[status=active]:font-semibold data-[status=active]:text-foreground"
+                className="flex h-full min-h-11 flex-col items-center justify-center gap-0.5 text-xs text-bar-muted data-[status=active]:font-semibold data-[status=active]:text-bar-foreground"
               >
                 <Icon className="size-5" aria-hidden />
                 <span>{label}</span>

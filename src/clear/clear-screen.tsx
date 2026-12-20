@@ -30,7 +30,7 @@ export function ClearScreen({ view, data, source, onView }: ClearScreenProps) {
 
   return (
     <div className="min-h-dvh bg-muted/40">
-      <header className="px-4 pt-4">
+      <header className="bg-bar px-4 pt-4 pb-4 text-bar-foreground">
         <h1 id={TITLE_ID} className="text-2xl font-semibold">
           {CLEAR_COPY.title}
         </h1>

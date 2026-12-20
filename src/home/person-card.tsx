@@ -3,18 +3,21 @@ import { ExternalLink } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Textarea } from "@/components/ui/textarea"
+import { cn } from "@/lib/utils"
 import { COPY } from "@/home/copy"
+import type { AccountTone } from "@/mail/account-tone"
 import type { ReplyComposer } from "@/mail/compose"
 import type { PersonMail } from "@/mail/source"
 
 interface PersonCardProps {
   mail: PersonMail
+  tone?: AccountTone
   composer: ReplyComposer
   onSend: (mail: PersonMail, body: string) => void
   onLater: (mail: PersonMail) => void
 }
 
-export function PersonCard({ mail, composer, onSend, onLater }: PersonCardProps) {
+export function PersonCard({ mail, tone, composer, onSend, onLater }: PersonCardProps) {
   const [draft, setDraft] = useState(mail.draft)
   const [replying, setReplying] = useState(false)
 
@@ -31,7 +34,15 @@ export function PersonCard({ mail, composer, onSend, onLater }: PersonCardProps)
       <CardContent className="min-w-0 space-y-2 px-4">
         <div>
           <p className="text-xl font-semibold">{mail.from}</p>
-          <p className="text-base break-all text-muted-foreground">{mail.account}</p>
+          <p
+            className={cn(
+              "text-base break-all",
+              tone ? ["inline-block rounded-full px-3 py-0.5 text-account-foreground", tone] : "text-muted-foreground"
+            )}
+            data-testid="account"
+          >
+            {mail.account}
+          </p>
         </div>
         <p className="text-base leading-relaxed" data-testid="ask">
           {mail.ask}

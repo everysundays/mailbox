@@ -5,12 +5,12 @@ import type { Account } from "@/mail/source"
 export function HomeHeader({ title, day, accounts }: { title: string; day: string; accounts: Array<Account> }) {
   const { live, quiet, needsLogin } = countAccounts(accounts)
   return (
-    <header className="px-4 pt-4">
+    <header className="bg-bar px-4 pt-4 pb-4 text-bar-foreground">
       <div className="flex items-baseline justify-between gap-2">
         <h1 className="text-2xl font-semibold">{title}</h1>
-        <span className="shrink-0 text-sm text-muted-foreground">{day}</span>
+        <span className="shrink-0 text-sm text-bar-muted">{day}</span>
       </div>
-      <p className="mt-1 text-xs break-all text-muted-foreground" data-testid="accounts-line">
+      <p className="mt-1 text-xs break-all text-bar-muted" data-testid="accounts-line">
         {COPY.accountsLine(live, quiet)}
         {needsLogin.map((a) => (
           <span key={a.address}>
