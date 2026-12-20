@@ -121,7 +121,7 @@ test("each card shows its account as a pill in the colour of that account's orde
   })
 })
 
-test("the mail header is the navy band with white text and light secondary text", async () => {
+test("the mail header is the navy band with white text", async () => {
   await renderHome("normal")
   const header = screen.getByRole("heading", { level: 1, name: "คน 2" }).closest("header")!
   expect(header.className).toMatch(/\bbg-bar\b/)
