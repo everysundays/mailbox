@@ -34,6 +34,27 @@ test("trash collapses the row with undo, and undo brings it back", async () => {
   expect(source.trash).toHaveLength(0)
 })
 
+test("a trashed row stays in its place, faded, and two quick presses on the same spot trash only that sender", async () => {
+  const source = await renderArchive()
+  const before = screen.getAllByTestId("archive-sender").length
+  const first = screen.getAllByTestId("archive-sender")[0]
+  const spot = within(first).getByRole("button", { name: "ลบ 577 + ลบเสมอ" })
+  fireEvent.click(spot)
+  await waitFor(() => expect(within(first).getByText("ลบ แจ้งเตือนจากบริการ 37 ราย 577 ฉบับ + ลบเสมอ")).toBeTruthy())
+  const rows = screen.getAllByTestId("archive-sender")
+  expect(rows).toHaveLength(before)
+  expect(rows[0]).toBe(first)
+  expect(first.querySelector(".opacity-40")).toBeTruthy()
+  expect(within(first).queryByRole("button", { name: /^ลบ / })).toBeNull()
+  fireEvent.click(spot)
+  expect(source.trash).toHaveLength(577)
+  expect(source.rules).toHaveLength(1)
+  fireEvent.click(within(first).getByRole("button", { name: "ย้อน" }))
+  await waitFor(() => expect(within(screen.getAllByTestId("archive-sender")[0]).getByRole("button", { name: "ลบ 577 + ลบเสมอ" })).toBeTruthy())
+  expect(screen.getAllByTestId("archive-sender")).toHaveLength(before)
+  expect(source.trash).toHaveLength(0)
+})
+
 test("skip hides a sender without trashing, preview shows subjects", async () => {
   const source = await renderArchive()
   fireEvent.click(screen.getAllByRole("button", { name: "ดูก่อน" })[0])

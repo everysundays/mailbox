@@ -35,14 +35,14 @@ function doneText({ sender, batch, unsubscribed }: DoneRow) {
     : ARCHIVE_COPY.done(sender.name, n)
 }
 
-function DoneLine({ row, onUndo }: { row: DoneRow; onUndo: () => void }) {
+function DoneActions({ row, onUndo }: { row: DoneRow; onUndo: () => void }) {
   return (
-    <div className="flex items-center justify-between gap-2 py-3 text-sm text-muted-foreground">
-      <span>
+    <div className="mt-3 flex items-center gap-2" data-testid="archive-done">
+      <p className="min-w-0 flex-1 text-sm text-muted-foreground">
         <Check className="mr-1 inline size-4" />
         {doneText(row)}
-      </span>
-      <Button variant="ghost" className="h-11" onClick={onUndo}>
+      </p>
+      <Button variant="outline" className="h-11" onClick={onUndo}>
         {ARCHIVE_COPY.undo}
       </Button>
     </div>
@@ -51,53 +51,61 @@ function DoneLine({ row, onUndo }: { row: DoneRow; onUndo: () => void }) {
 
 interface SenderRowProps {
   sender: ArchiveSender
+  done?: DoneRow
   busy: boolean
   onTrash: () => void
   onSkip: () => void
+  onUndo: () => void
 }
 
-function SenderRow({ sender, busy, onTrash, onSkip }: SenderRowProps) {
+function SenderRow({ sender, done, busy, onTrash, onSkip, onUndo }: SenderRowProps) {
   const [previewing, setPreviewing] = useState(false)
   const way = wayNote(sender.unsubscribe)
   const n = formatCount(trashCount(sender))
   return (
     <div className="py-4" data-testid="archive-sender">
-      <div className="flex items-center justify-between gap-2">
-        <p className="min-w-0 font-medium">{sender.name}</p>
-        {way && <span className="shrink-0 text-xs text-muted-foreground">{way}</span>}
-      </div>
-      <p className="text-5xl font-semibold tabular-nums">
-        {formatCount(sender.count)}
-        <span className="ml-2 text-base font-normal text-muted-foreground">{ARCHIVE_COPY.unit}</span>
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {UNSUBSCRIBE_COPY.withAccounts(
-          ARCHIVE_COPY.meta(sender.kind, formatCount(sender.unread)) +
-            (sender.kept > 0 ? ARCHIVE_COPY.kept(formatCount(sender.kept)) : ""),
-          sender.unsubscribe.mailboxes.length
+      <div className={done ? "opacity-40" : undefined}>
+        <div className="flex items-center justify-between gap-2">
+          <p className="min-w-0 font-medium">{sender.name}</p>
+          {way && <span className="shrink-0 text-xs text-muted-foreground">{way}</span>}
+        </div>
+        <p className="text-5xl font-semibold tabular-nums">
+          {formatCount(sender.count)}
+          <span className="ml-2 text-base font-normal text-muted-foreground">{ARCHIVE_COPY.unit}</span>
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {UNSUBSCRIBE_COPY.withAccounts(
+            ARCHIVE_COPY.meta(sender.kind, formatCount(sender.unread)) +
+              (sender.kept > 0 ? ARCHIVE_COPY.kept(formatCount(sender.kept)) : ""),
+            sender.unsubscribe.mailboxes.length
+          )}
+        </p>
+        <p className="text-xs break-all text-muted-foreground">
+          {sender.accounts.join(ARCHIVE_COPY.accountSeparator)}
+        </p>
+        {previewing && (
+          <ul className="mt-2 list-disc pl-5 text-sm">
+            {sender.preview.map((subject) => (
+              <li key={subject}>{subject}</li>
+            ))}
+          </ul>
         )}
-      </p>
-      <p className="text-xs break-all text-muted-foreground">
-        {sender.accounts.join(ARCHIVE_COPY.accountSeparator)}
-      </p>
-      {previewing && (
-        <ul className="mt-2 list-disc pl-5 text-sm">
-          {sender.preview.map((subject) => (
-            <li key={subject}>{subject}</li>
-          ))}
-        </ul>
-      )}
-      <div className="mt-3 flex gap-2">
-        <Button className="h-11 flex-1" onClick={onTrash} disabled={busy || trashCount(sender) === 0}>
-          {canUnsubscribeAtOnce(sender.unsubscribe) ? ARCHIVE_COPY.trashUnsubscribe(n) : ARCHIVE_COPY.trash(n)}
-        </Button>
-        <Button variant="outline" className="h-11" onClick={() => setPreviewing(!previewing)}>
-          {ARCHIVE_COPY.preview}
-        </Button>
-        <Button variant="ghost" className="h-11" onClick={onSkip}>
-          {ARCHIVE_COPY.skip}
-        </Button>
       </div>
+      {done ? (
+        <DoneActions row={done} onUndo={onUndo} />
+      ) : (
+        <div className="mt-3 flex gap-2">
+          <Button className="h-11 flex-1" onClick={onTrash} disabled={busy || trashCount(sender) === 0}>
+            {canUnsubscribeAtOnce(sender.unsubscribe) ? ARCHIVE_COPY.trashUnsubscribe(n) : ARCHIVE_COPY.trash(n)}
+          </Button>
+          <Button variant="outline" className="h-11" onClick={() => setPreviewing(!previewing)}>
+            {ARCHIVE_COPY.preview}
+          </Button>
+          <Button variant="ghost" className="h-11" onClick={onSkip}>
+            {ARCHIVE_COPY.skip}
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
@@ -113,11 +121,13 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
   const [done, setDone] = useState<Array<DoneRow>>([])
   const [skipped, setSkipped] = useState<Array<string>>([])
   const [busy, setBusy] = useState(false)
+  const [order, setOrder] = useState(() => initial.senders.map((s) => s.id))
   const running = useRef(false)
 
   const refresh = async () => {
     const next = await source.archiveSenders()
     setSummary(next)
+    setOrder((ids) => [...ids, ...next.senders.map((s) => s.id).filter((id) => !ids.includes(id))])
     onSummary?.(next)
   }
 
@@ -151,8 +161,12 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
     await refresh()
   }
 
-  const handled = new Set([...skipped, ...done.map((d) => d.sender.id)])
-  const open = summary.senders.filter((s) => !handled.has(s.id))
+  const doneById = new Map(done.map((row) => [row.sender.id, row]))
+  const senderById = new Map(summary.senders.map((s) => [s.id, s]))
+  const rows = order
+    .filter((id) => !skipped.includes(id))
+    .map((id) => ({ sender: senderById.get(id) ?? doneById.get(id)?.sender, done: doneById.get(id) }))
+    .filter((row): row is { sender: ArchiveSender; done: DoneRow | undefined } => row.sender !== undefined)
 
   return (
     <main className="pb-4">
@@ -161,17 +175,16 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
       </p>
       <Card className="mx-3 py-1">
         <CardContent className="px-4">
-          {done.map((row) => (
-            <DoneLine key={row.sender.id} row={row} onUndo={() => void undo(row)} />
-          ))}
-          {open.map((sender, i) => (
+          {rows.map(({ sender, done: row }, i) => (
             <div key={sender.id}>
-              {(i > 0 || done.length > 0) && <Separator />}
+              {i > 0 && <Separator />}
               <SenderRow
                 sender={sender}
+                done={row}
                 busy={busy}
                 onTrash={() => void trash(sender)}
                 onSkip={() => setSkipped([...skipped, sender.id])}
+                onUndo={() => row && void undo(row)}
               />
             </div>
           ))}
