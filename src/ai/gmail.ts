@@ -2,7 +2,7 @@ import type { GmailApiFactory } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import { googleAccountDeps } from "@/gmail/google"
-import { withStore } from "@/gmail/store"
+import { movedAccounts, withStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 import { PLAIN_INSIGHTS, createGmailSource } from "@/mail/gmail-source"
 import type { MailSource } from "@/mail/source"
@@ -33,7 +33,7 @@ export function createAiGmailSource(
 }
 
 function findMessage(config: GmailConfig, mailId: string) {
-  for (const accountId of listAccountIds(config.accountsDir)) {
+  for (const accountId of movedAccounts(config.dataDir, listAccountIds(config.accountsDir))) {
     const message = withStore(config.dataDir, accountId, (store) => store.messageById(mailId))
     if (message) return { accountId, message }
   }

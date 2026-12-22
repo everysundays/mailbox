@@ -83,18 +83,21 @@ async function fetchQueued(
   api: GmailApi,
   store: AccountStore
 ): Promise<SyncResult> {
-  const { fetched, passedOver } = await fetchEach(
-    api,
-    store,
-    store.queuedIds(),
-    (message) => store.saveQueued(message),
-    (id) => store.markGone(id)
-  )
+  const ask = (ids: Array<string>) =>
+    fetchEach(
+      api,
+      store,
+      ids,
+      (message) => store.saveQueued(message),
+      (id) => store.markGone(id)
+    )
+  const first = await ask(store.queuedIds())
+  const again = await ask(first.passedOver > 0 ? [] : store.goneIds())
   return {
     kind: "full",
-    fetched,
+    fetched: first.fetched + again.fetched,
     deleted: store.finishFullFetch(),
-    ...ifAny(passedOver),
+    ...ifAny(first.passedOver + again.passedOver),
   }
 }
 

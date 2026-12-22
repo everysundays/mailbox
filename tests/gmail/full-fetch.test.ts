@@ -322,6 +322,37 @@ test("a mail that answers 404 once and comes back through history is kept", asyn
   expect(stored((store) => store.isFullFetchOpen())).toBe(false)
 })
 
+test("a mail that answers 404 once is asked for again before the refetch ends", async () => {
+  await syncAccount(deps, accountId)
+  expireHistory()
+  const working = gmail.getMessage.bind(gmail)
+  const refused = new Set(["b"])
+  gmail.getMessage = async (id) => {
+    if (refused.delete(id)) throw EXPIRED
+    return working(id)
+  }
+  await syncAccount(deps, accountId)
+  expect(storedIds()).toEqual(IDS)
+  expect(stored((store) => store.isFullFetchOpen())).toBe(false)
+})
+
+test("a mail that answered 404 while another failed is asked for again in the round that ends the refetch", async () => {
+  await syncAccount(deps, accountId)
+  expireHistory()
+  const working = gmail.getMessage.bind(gmail)
+  gmail.getMessage = async (id) => {
+    if (id === "c") throw EXPIRED
+    if (id === "e") throw BROKEN
+    return working(id)
+  }
+  await syncAccount(deps, accountId)
+  gmail.getMessage = working
+  gmail.historyFailure = undefined
+  await syncAccount(deps, accountId)
+  expect(storedIds()).toEqual(IDS)
+  expect(stored((store) => store.isFullFetchOpen())).toBe(false)
+})
+
 test("a slower process does not put back an old copy of a queued mail that history changed or deleted", () => {
   const copy = (id: string, labelIds: Array<string>) => toStoredMessage(fakeMessage(id, { labelIds }))
   stored((store) => {

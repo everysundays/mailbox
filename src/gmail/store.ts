@@ -10,6 +10,7 @@ import {
   openDatabase,
   openReadOnlyDatabase,
 } from "./database"
+import { isLeftBehind } from "./legacy"
 import type { UnsubscribeStatus } from "@/unsubscribe/model"
 
 const HISTORY_ID_KEY = "history_id"
@@ -280,6 +281,15 @@ export class AccountStore {
     )
   }
 
+  goneIds(): string[] {
+    const rows = this.db
+      .prepare(
+        "SELECT message_id FROM fetch_queue WHERE account = ? AND gone = 1 ORDER BY position"
+      )
+      .all(this.account) as unknown as Array<{ message_id: string }>
+    return rows.map((row) => row.message_id)
+  }
+
   finishFullFetch() {
     return this.write(() => {
       if (this.queuedIds().length > 0) return 0
@@ -523,6 +533,15 @@ export function hasStore(dataDir: string, accountId: string) {
   const db = openAccountDatabase(dataDir, accountId)
   try {
     return accountRow(db, accountId) !== undefined
+  } finally {
+    db.close()
+  }
+}
+
+export function movedAccounts(dataDir: string, accountIds: Array<string>) {
+  const db = openDatabase(dataDir)
+  try {
+    return accountIds.filter((accountId) => !isLeftBehind(db, accountId))
   } finally {
     db.close()
   }
