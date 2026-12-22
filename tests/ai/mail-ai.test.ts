@@ -1,9 +1,9 @@
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import { readAiConfig } from "@/ai/config"
 import { kindOfInsight } from "@/ai/insights"
 import { classify, composeReply, suggestRule, summarize } from "@/ai/mail-ai"
 import type { AiMail } from "@/ai/mail-ai"
-import { claudeRunner, resultText } from "@/ai/runner"
+import { ISOLATION_ARGS, claudeRunner, resultText } from "@/ai/runner"
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -156,6 +156,25 @@ test("the claude -p JSON envelope gives its result or its error", () => {
   expect(() => resultText("not json")).toThrow(/JSON result/)
 })
 
+test("a claude that exits with an error says why, from its JSON result or from stderr", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "mailbox-claude-"))
+  const binary = path.join(dir, "claude")
+  const answerOf = async (script: string) => {
+    writeFileSync(binary, `#!/bin/sh\ncat > /dev/null\n${script}\nexit 1\n`)
+    chmodSync(binary, 0o755)
+    return claudeRunner(readAiConfig({ MAILBOX_CLAUDE_PATH: binary }))("hello")
+  }
+  try {
+    await expect(answerOf(`echo '{"is_error":true,"result":"OAuth session expired"}'`)).rejects.toThrow(
+      /exited with code 1: OAuth session expired/
+    )
+    await expect(answerOf("echo 'no such option' >&2")).rejects.toThrow(/exited with code 1: no such option/)
+    await expect(answerOf(`echo '{"is_error":false,"result":"mail text"}'`)).rejects.not.toThrow(/mail text/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("AI config reads the binary path, timeout and per round limit", () => {
   expect(readAiConfig({})).toMatchObject({ claudePath: "claude", timeoutMs: 120_000, mailsPerRound: 20 })
   expect(
@@ -172,6 +191,36 @@ test("a claude binary that exits before reading a large prompt fails the call, n
   const prompt = "x".repeat(2 * 1024 * 1024)
   await expect(runner(prompt)).rejects.toThrow(binary)
   rmSync(dir, { recursive: true, force: true })
+})
+
+test("claude runs without the machine's CLAUDE.md, settings, hooks, plugins and MCP servers", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "mailbox-claude-"))
+  const binary = path.join(dir, "claude")
+  const echoArgs =
+    "process.stdin.resume();process.stdin.on('end',()=>console.log(JSON.stringify({result:JSON.stringify(process.argv.slice(2))})))"
+  writeFileSync(binary, `#!${process.execPath}\n${echoArgs}\n`)
+  chmodSync(binary, 0o755)
+  const runner = claudeRunner({ ...readAiConfig({}), claudePath: binary })
+  const args = JSON.parse(await runner("prompt")) as Array<string>
+  rmSync(dir, { recursive: true, force: true })
+  expect(args).toEqual(expect.arrayContaining(ISOLATION_ARGS))
+  expect(args[args.indexOf("--setting-sources") + 1]).toBe("")
+  expect(args).toEqual(expect.arrayContaining(["--safe-mode", "--strict-mcp-config", "--disable-slash-commands"]))
+})
+
+test("claude is started without the Google settings of the app", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "mailbox-claude-"))
+  const binary = path.join(dir, "claude")
+  const echoNames =
+    "process.stdin.resume();process.stdin.on('end',()=>console.log(JSON.stringify({result:Object.keys(process.env).join(' ')})))"
+  writeFileSync(binary, `#!${process.execPath}\n${echoNames}\n`)
+  chmodSync(binary, 0o755)
+  vi.stubEnv("GOOGLE_CLIENT_SECRET", "fake-secret")
+  const names = await claudeRunner({ ...readAiConfig({}), claudePath: binary })("prompt")
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+  expect(names).toContain("PATH")
+  expect(names).not.toContain("GOOGLE_")
 })
 
 test("an answer outside the choices is reported without its text", async () => {

@@ -6,17 +6,25 @@ import { readAiConfig } from "./config"
 
 export type AiRunner = (prompt: string) => Promise<string>
 
+export const ISOLATION_ARGS = [
+  "--setting-sources",
+  "",
+  "--safe-mode",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+]
 const CLAUDE_ARGS = [
   "-p",
   "--output-format",
   "json",
   "--tools",
   "",
-  "--strict-mcp-config",
   "--no-session-persistence",
+  ...ISOLATION_ARGS,
 ]
+const GOOGLE_SETTINGS = "GOOGLE_"
 const KILL_SIGNAL = "SIGKILL"
-const STDERR_PREVIEW_CHARS = 300
+const FAILURE_PREVIEW_CHARS = 300
 
 interface ClaudeEnvelope {
   is_error?: unknown
@@ -28,10 +36,30 @@ function claudeArgs(config: AiConfig) {
   return [...CLAUDE_ARGS, "--model", config.model]
 }
 
+function envWithoutGoogle() {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith(GOOGLE_SETTINGS))
+  )
+}
+
+function reportedError(stdout: string) {
+  try {
+    const { is_error, result } = JSON.parse(stdout) as ClaudeEnvelope
+    return is_error && typeof result === "string" ? result : ""
+  } catch {
+    return ""
+  }
+}
+
+function failureReason(stdout: string, stderr: string) {
+  return (reportedError(stdout) || stderr).slice(0, FAILURE_PREVIEW_CHARS)
+}
+
 function runClaude(config: AiConfig, prompt: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(config.claudePath, claudeArgs(config), {
       cwd: os.tmpdir(),
+      env: envWithoutGoogle(),
       stdio: ["pipe", "pipe", "pipe"],
     })
     const stdout: Array<Buffer> = []
@@ -53,7 +81,10 @@ function runClaude(config: AiConfig, prompt: string): Promise<string> {
     child.on("close", (code) => {
       clearTimeout(timer)
       if (code === 0) return resolve(Buffer.concat(stdout).toString("utf8"))
-      const detail = Buffer.concat(stderr).toString("utf8").slice(0, STDERR_PREVIEW_CHARS)
+      const detail = failureReason(
+        Buffer.concat(stdout).toString("utf8"),
+        Buffer.concat(stderr).toString("utf8")
+      )
       reject(new Error(`${config.claudePath} -p exited with code ${code}: ${detail}`))
     })
     child.stdin.end(prompt)
