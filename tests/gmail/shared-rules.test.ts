@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -7,7 +7,7 @@ import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import { databasePath } from "@/gmail/database"
 import { runRound, senderRulesStep } from "@/gmail/schedule"
-import { hasStore, withStore } from "@/gmail/store"
+import { withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { createGmailSource } from "@/mail/gmail-source"
 import { FakeGmail, fakeMessage } from "./fake-gmail"
@@ -67,10 +67,27 @@ async function roundWith(gmail: FakeGmail) {
   })
 }
 
-function goBackToVersionOne() {
+function inDatabase<T>(use: (db: DatabaseSync) => T) {
   const db = new DatabaseSync(databasePath(config.dataDir))
-  db.exec("DROP TABLE shared_rules; PRAGMA user_version = 1")
-  db.close()
+  try {
+    return use(db)
+  } finally {
+    db.close()
+  }
+}
+
+function writeAsVersionOne(db: DatabaseSync, account: number, senderId: string, rule: string) {
+  db.prepare(
+    `INSERT INTO sender_rules (account, sender_id, rule) VALUES (?, ?, ?)
+     ON CONFLICT(account, sender_id) DO UPDATE SET rule = excluded.rule`
+  ).run(account, senderId, rule)
+}
+
+function goBackToVersionOne() {
+  inDatabase((db) => {
+    db.exec("DROP TABLE shared_rules; PRAGMA user_version = 1")
+    ;[["drop", 1], ["keep", 2]].forEach(([rule, account]) => writeAsVersionOne(db, Number(account), NEWS, String(rule)))
+  })
 }
 
 test("a rule set before an account is added is used on that account's mail in its first round", async () => {
@@ -115,12 +132,10 @@ test("undoing a trash takes the rule away for every account", async () => {
   expect([home, work].map(rulesOf)).toEqual([{}, {}])
 })
 
-test("rules kept per account become one set, and where accounts differ the one that deletes least wins", () => {
+test("old files' rules become one set, and where accounts differ the one that deletes least wins", () => {
   const [home, work] = [HOME, WORK].map(accountIdFor)
   writeLegacyFile(config.dataDir, home, "drop")
   writeLegacyFile(config.dataDir, work, "keep")
-  expect(hasStore(config.dataDir, home)).toBe(true)
-  goBackToVersionOne()
   const all = {
     [SHARED_SENDER]: "keep",
     [`only-${home}@example.test`]: "look",
@@ -129,18 +144,38 @@ test("rules kept per account become one set, and where accounts differ the one t
   expect([home, work].map(rulesOf)).toEqual([all, all])
 })
 
-test("the version before this one can still read and write its own rules after a release is put back", () => {
-  const home = accountIdFor(HOME)
-  writeLegacyFile(config.dataDir, home, "drop")
-  expect(hasStore(config.dataDir, home)).toBe(true)
-  const db = new DatabaseSync(databasePath(config.dataDir))
-  const read = db.prepare("SELECT sender_id, rule FROM sender_rules WHERE account = 1").all()
-  db.prepare(
-    `INSERT INTO sender_rules (account, sender_id, rule) VALUES (1, ?, 'keep')
-     ON CONFLICT(account, sender_id) DO UPDATE SET rule = excluded.rule`
-  ).run(SHARED_SENDER)
-  db.close()
-  expect(read).toHaveLength(2)
+test("rules kept per account in the one database become one set the same way", () => {
+  const [home, work] = [HOME, WORK].map(connect)
+  ;[home, work].forEach(rulesOf)
+  goBackToVersionOne()
+  expect([home, work].map(rulesOf)).toEqual([{ [NEWS]: "keep" }, { [NEWS]: "keep" }])
+})
+
+test("the version before this one finds no outdated rule, and what it saves joins the set at the next release", async () => {
+  const home = connect(HOME)
+  await source().saveSenderRules([{ senderId: NEWS, rule: "drop" }])
+  rulesOf(home)
+  inDatabase((db) => {
+    expect(db.prepare("SELECT * FROM sender_rules").all()).toEqual([])
+    writeAsVersionOne(db, 1, NEWS, "keep")
+    writeAsVersionOne(db, 1, "else@example.test", "drop")
+  })
+  expect(rulesOf(home)).toEqual({ [NEWS]: "keep", "else@example.test": "drop" })
+  await source().saveSenderRules([{ senderId: NEWS, rule: "drop" }])
+  expect(rulesOf(home)).toEqual({ [NEWS]: "drop", "else@example.test": "drop" })
+})
+
+test("an old file that becomes readable later brings back no always-delete rule", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const home = connect(HOME)
+  const work = connect(WORK)
+  mkdirSync(config.dataDir, { recursive: true })
+  writeFileSync(legacyPath(config.dataDir, work), "not a database ".repeat(100))
+  await source().undoTrash(await source().trashSender(NEWS))
+  rmSync(legacyPath(config.dataDir, work))
+  writeLegacyFile(config.dataDir, work, "drop")
+  rulesOf(work)
+  expect(rulesOf(home)).toEqual({ [`only-${work}@example.test`]: "look" })
 })
 
 test("rules of an old file that becomes readable later join the set and change no rule already in it", async () => {

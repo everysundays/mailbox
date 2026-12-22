@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { importLegacyFiles, importLeftFile, isLeftBehind } from "./legacy"
-import { SHARED_RULES_SCHEMA, shareEveryAccountsRules } from "./rules"
+import { SHARED_RULES_SCHEMA, hasAccountRules, takeAccountRules } from "./rules"
 
 const DATA_DIR_MODE = 0o700
 const DATABASE_FILE = "mailbox.sqlite"
@@ -114,13 +114,12 @@ export function isPrepared(db: DatabaseSync) {
 
 function prepare(db: DatabaseSync, dataDir: string) {
   inTransaction(db, () => {
-    if (isPrepared(db)) return
     if (schemaVersion(db) < ONE_DATABASE_VERSION) {
       db.exec(SCHEMA)
       importLegacyFiles(db, dataDir)
     }
-    db.exec(SHARED_RULES_SCHEMA)
-    shareEveryAccountsRules(db)
+    if (!isPrepared(db)) db.exec(SHARED_RULES_SCHEMA)
+    takeAccountRules(db)
     db.exec(`PRAGMA user_version = ${SHARED_RULES_VERSION}`)
   })
 }
@@ -133,7 +132,7 @@ export function openDatabase(dataDir: string) {
   try {
     useWriteAheadLog(db)
     db.exec("PRAGMA secure_delete = ON")
-    if (!isPrepared(db)) prepare(db, dataDir)
+    if (!isPrepared(db) || hasAccountRules(db)) prepare(db, dataDir)
     return db
   } catch (error) {
     db.close()

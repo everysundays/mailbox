@@ -86,7 +86,8 @@ test("removing an account deletes only its token file and its rows and calls no 
     fetch_queue: 21,
     messages: 20,
     meta: 27,
-    sender_rules: 2,
+    sender_rules: 0,
+    shared_rules: 3,
     unsubscribes: 2,
     command_log: 3,
   })
@@ -153,7 +154,7 @@ test("a worker that still holds a removed account can write nothing, not even af
   connected(HOME)
   expect(() => worker.setHistoryId("7")).toThrow(/was removed/)
   worker.close()
-  expect(countRows(config.dataDir)).toMatchObject({ accounts: 1, messages: 0, meta: 0, sender_rules: 0 })
+  expect(countRows(config.dataDir)).toMatchObject({ accounts: 1, messages: 0, meta: 0, shared_rules: 0 })
 })
 
 test("an account removed in the middle of its fetch stops the fetch and does not come back", async () => {

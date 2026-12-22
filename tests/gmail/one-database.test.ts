@@ -57,7 +57,8 @@ function expectAllMoved(accounts: Array<string>, before: Record<string, string>)
     fetch_queue: 0,
     messages: 60,
     meta: 81,
-    sender_rules: 6,
+    sender_rules: 0,
+    shared_rules: 4,
     unsubscribes: 6,
     command_log: 9,
   })
@@ -210,5 +211,5 @@ test("an old file from before unsubscribes, command history and List-Unsubscribe
   db.close()
   const [first] = withStore(dataDir, HOME, (store) => store.messagesSince(0))
   expect(first).toMatchObject({ id: "mail-19", listUnsubscribePost: "" })
-  expect(countRows(dataDir)).toMatchObject({ messages: 20, sender_rules: 2, unsubscribes: 0, command_log: 0 })
+  expect(countRows(dataDir)).toMatchObject({ messages: 20, shared_rules: 2, unsubscribes: 0, command_log: 0 })
 })

@@ -34,7 +34,6 @@ const COMPARED = {
   messages:
     "id, thread_id, sender, subject, labels, snippet, list_unsubscribe, list_unsubscribe_post, date",
   meta: "key, value",
-  sender_rules: "sender_id, rule",
   unsubscribes: "sender_id, state, at, reason",
   command_log: "time, account_id, command, count, result, cause, ordered_by",
 }
@@ -158,7 +157,7 @@ export function countRows(dataDir: string) {
   const db = new DatabaseSync(databasePath(dataDir), { readOnly: true })
   try {
     return Object.fromEntries(
-      ["accounts", "fetch_queue", ...Object.keys(COMPARED)].map((table) => [
+      ["accounts", "fetch_queue", "sender_rules", "shared_rules", ...Object.keys(COMPARED)].map((table) => [
         table,
         db.prepare(`SELECT COUNT(*) AS rows FROM ${table}`).get()?.rows,
       ])

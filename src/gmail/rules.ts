@@ -27,17 +27,23 @@ export function writeRule(db: DatabaseSync, senderId: string, rule: string | und
   ).run(senderId, rule)
 }
 
-export function shareEveryAccountsRules(db: DatabaseSync) {
+export function hasAccountRules(db: DatabaseSync) {
+  return db.prepare("SELECT 1 FROM sender_rules LIMIT 1").get() !== undefined
+}
+
+export function takeAccountRules(db: DatabaseSync) {
   db.exec(
-    `INSERT OR IGNORE INTO shared_rules (sender_id, rule)
-     SELECT sender_id, rule FROM sender_rules ORDER BY ${LEAST_DELETING_FIRST}`
+    `INSERT INTO shared_rules (sender_id, rule)
+     SELECT sender_id, rule FROM sender_rules WHERE true ORDER BY ${LEAST_DELETING_FIRST}
+     ON CONFLICT(sender_id) DO UPDATE SET rule = excluded.rule WHERE shared_rules.rule = 'drop';
+     DELETE FROM sender_rules;`
   )
 }
 
-export function shareAccountRules(db: DatabaseSync, accountId: string) {
-  db.prepare(
+export function takeLateRules(db: DatabaseSync) {
+  db.exec(
     `INSERT OR IGNORE INTO shared_rules (sender_id, rule)
-     SELECT sender_id, rule FROM sender_rules
-     WHERE account = (SELECT id FROM accounts WHERE account_id = ?)`
-  ).run(accountId)
+     SELECT sender_id, rule FROM sender_rules WHERE rule <> 'drop';
+     DELETE FROM sender_rules;`
+  )
 }
