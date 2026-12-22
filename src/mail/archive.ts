@@ -10,7 +10,7 @@ export const PERSON_KIND = "คน"
 
 export const SUSPICIOUS_KIND = "น่าสงสัย"
 
-const GOVERNMENT_KIND = "หน่วยราชการ"
+export const GOVERNMENT_KIND = "หน่วยราชการ"
 
 export const AUTOMATED_KINDS: ReadonlyArray<string> = ["แจ้งเตือน", "โฆษณา", "จดหมายข่าว"]
 

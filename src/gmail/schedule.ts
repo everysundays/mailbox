@@ -18,6 +18,7 @@ import { SENT_LABEL, TRASH_LABEL, senderAddress } from "./message"
 import type { AccountStore, StoredMessage } from "./store"
 import { databasePath, withExistingStore, withStore } from "./store"
 import { listAccountIds, loadAccountFile } from "./tokens"
+import { rememberAllTrashed, saveTrashed, trashedOnce } from "./trashed"
 
 const LOCK_FILE = "sync.lock"
 const MS_PER_MINUTE = 60_000
@@ -91,6 +92,8 @@ function dropCandidates(store: AccountStore, kindOf: KindOf) {
   const rules = store.senderRules()
   const messages = store.messagesSince(0)
   const repliedThreads = repliedThreadsOf(messages)
+  rememberAllTrashed(store, messages)
+  const takenBack = trashedOnce(store)
   return messages
     .filter(
       (message) =>
@@ -100,13 +103,16 @@ function dropCandidates(store: AccountStore, kindOf: KindOf) {
     )
     .map((message) => ({
       message,
-      guarded: isGuarded(toGuardable(message, kindOf, repliedThreads)),
+      guarded:
+        takenBack.has(message.id) ||
+        isGuarded(toGuardable(message, kindOf, repliedThreads)),
     }))
 }
 
 function stillDropped(store: AccountStore, id: string) {
   const message = store.messageById(id)
   if (!message || message.labels.includes(TRASH_LABEL)) return undefined
+  if (trashedOnce(store).has(id)) return undefined
   const rule = store.senderRules().get(senderAddress(message.sender))
   return rule === DROP_RULE ? message : undefined
 }
@@ -170,10 +176,7 @@ export function senderRulesStep(
         .then(() => true, refused(message.id))
       if (!moved) continue
       withExistingStore(deps.config.dataDir, accountId, (store) =>
-        store.upsertMessage({
-          ...current,
-          labels: [...current.labels, TRASH_LABEL],
-        })
+        saveTrashed(store, current)
       )
       counts.trashed += 1
     }

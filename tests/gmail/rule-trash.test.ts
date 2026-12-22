@@ -4,7 +4,7 @@ import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { readAiConfig } from "@/ai/config"
-import { saveInsight } from "@/ai/insights"
+import { readInsights, saveInsight } from "@/ai/insights"
 import { aiRulesStep } from "@/ai/round"
 import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
@@ -14,7 +14,7 @@ import type { ScheduleDeps } from "@/gmail/schedule"
 import { runRound } from "@/gmail/schedule"
 import { databasePath, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
-import { AUTOMATED_KINDS, PROTECTED_KINDS } from "@/mail/archive"
+import { AUTOMATED_KINDS, GOVERNMENT_KIND, PROTECTED_KINDS } from "@/mail/archive"
 import { createGmailSource } from "@/mail/gmail-source"
 import { fakeAi } from "../ai/fake-ai"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
@@ -206,6 +206,14 @@ test("mail the machine failed to read is not trashed, an older reading of it inc
   expect(gmail.calls).not.toContain("trashMessage")
 })
 
+test("government mail is read, kept and leaves the adverts of the same sender to be trashed", async () => {
+  receive("notice", SHOP, GOVERNMENT_KIND)
+  receive("sale")
+  await round()
+  expect(withStore(config.dataDir, accountId, readInsights).get("notice")?.kind).toBe(GOVERNMENT_KIND)
+  expect(trashed()).toEqual(["sale"])
+})
+
 test("mail of every protected kind and mail that tries to instruct the AI stay", async () => {
   PROTECTED_KINDS.forEach((kind, index) => receive(`protected-${index}`, SHOP, kind))
   receive("bait")
@@ -279,4 +287,97 @@ test("a database from before the log said who ordered still opens, reads and tak
     { time: 2, accountId: "old", command: "trash", count: 0, result: "failed", cause: "quota" },
     added,
   ])
+})
+
+function changed(...ids: Array<string>) {
+  gmail.history = [{ historyId: "101", changedIds: ids, deletedIds: [] }]
+}
+
+test("mail the worker trashed and the owner took back in Gmail stays, new mail of the sender does not", async () => {
+  receive("rescued")
+  await round()
+  expect(trashed()).toEqual(["rescued"])
+  await gmail.untrashMessage("rescued")
+  receive("next")
+  changed("rescued", "next")
+  await round()
+  await round()
+  expect(trashed()).toEqual(["next"])
+  expect(storedLabels("rescued")).not.toContain("TRASH")
+})
+
+function page() {
+  return createGmailSource(config, () => NOW, () => gmail, () => ADVERT_KIND)
+}
+
+async function storedOutsideInbox(...ids: Array<string>) {
+  ids.forEach((id) => {
+    receive(id)
+    gmail.messages.set(id, { ...gmail.messages.get(id)!, labelIds: [] })
+  })
+  await syncAccount({ config, apiFor: () => gmail, now: () => NOW }, accountId)
+}
+
+test("mail the page trashed and undo brought back stays while the rule stands", async () => {
+  await storedOutsideInbox("undone")
+  const batch = await page().trashSender(SHOP)
+  expect(batch).toMatchObject({ ids: ["undone"], previousRule: "drop" })
+  await page().undoTrash(batch)
+  receive("next")
+  changed("next")
+  await round()
+  expect(trashed()).toEqual(["next"])
+})
+
+test("mail trashed and undone on the page while the round was moving others stays", async () => {
+  await storedOutsideInbox("one", "two")
+  const threadLabels = gmail.threadLabels.bind(gmail)
+  let ordered = false
+  gmail.threadLabels = async (threadId) => {
+    if (!ordered) {
+      ordered = true
+      await page().undoTrash(await page().trashSender(SHOP))
+    }
+    return threadLabels(threadId)
+  }
+  await round()
+  expect(trashed()).toEqual([])
+})
+
+test("an undo that failed half way leaves what came back alone", async () => {
+  await storedOutsideInbox("one", "two")
+  const batch = await page().trashSender(SHOP)
+  const untrash = gmail.untrashMessage.bind(gmail)
+  let calls = 0
+  gmail.untrashMessage = async (id) => {
+    calls += 1
+    if (calls > 1) throw new Error("quota")
+    await untrash(id)
+  }
+  await expect(page().undoTrash(batch)).rejects.toThrow(/after 1 moved/)
+  await round()
+  expect(trashed()).toHaveLength(1)
+})
+
+test("mail in the trash before the app remembered its moves stays once taken back", async () => {
+  receive("earlier")
+  gmail.messages.set("earlier", { ...gmail.messages.get("earlier")!, labelIds: ["TRASH"] })
+  await round()
+  await gmail.untrashMessage("earlier")
+  changed("earlier")
+  await round()
+  expect(gmail.calls).not.toContain("trashMessage")
+})
+
+test("a move Gmail refused is tried again in the next round", async () => {
+  receive("refused")
+  const trash = gmail.trashMessage.bind(gmail)
+  gmail.trashMessage = async () => {
+    throw new Error("backend error")
+  }
+  await round()
+  gmail.trashMessage = trash
+  await round()
+  expect(trashed()).toEqual(["refused"])
+  expect(commandLog().map(({ count, result }) => [count, result])).toEqual([[0, "failed"], [1, "ok"]])
 })

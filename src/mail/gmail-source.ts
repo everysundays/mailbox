@@ -11,9 +11,10 @@ import { ALWAYS_DROP, UNKNOWN_KIND, isGuarded, restorableIds, summarizeArchive, 
 import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
-import type { StoredMessage } from "@/gmail/store"
+import type { AccountStore, StoredMessage } from "@/gmail/store"
 import { withStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
+import { saveTrashed } from "@/gmail/trashed"
 import { shortenAsk } from "@/mail/text"
 import { FINANCE_KINDS, findFinanceDocuments, isFinanceKind } from "@/mail/finance"
 import { gmailThreadUrl } from "@/mail/gmail-link"
@@ -305,7 +306,7 @@ export function createGmailSource(
   interface Relabel {
     command: Command
     move: Move
-    labelsAfter: (labels: Array<string>) => Array<string>
+    save: (store: AccountStore, message: StoredMessage) => void
   }
 
   interface Moved {
@@ -331,7 +332,7 @@ export function createGmailSource(
         return { moved, failure }
       }
       withStore(config.dataDir, accountId, (store) =>
-        store.upsertMessage({ ...message, labels: step.labelsAfter(message.labels) })
+        step.save(store, message)
       )
       moved.push(message.id)
     }
@@ -384,7 +385,7 @@ export function createGmailSource(
     const { moved, failure } = await relabel(ids, {
       command: "trash",
       move: (api, id) => api.trashMessage(id),
-      labelsAfter: (labels) => [...labels, TRASH_LABEL],
+      save: saveTrashed,
     })
     if (alwaysDrop) await saveSenderRules([{ senderId, rule: "drop" }])
     const batch: TrashBatch = { senderId, ids: moved, previousRule }
@@ -411,7 +412,8 @@ export function createGmailSource(
     const { failure } = await relabel(restorableIds(batch, isTrashedOf(batch.senderId)), {
       command: "undo",
       move: (api, id) => api.untrashMessage(id),
-      labelsAfter: (labels) => labels.filter((label) => label !== TRASH_LABEL),
+      save: (store, message) =>
+        store.upsertMessage({ ...message, labels: message.labels.filter((label) => label !== TRASH_LABEL) }),
     })
     if (failure) throw failure
   }
