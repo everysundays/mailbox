@@ -1,20 +1,17 @@
 import { useState } from "react"
-import { Button } from "@/components/ui/button"
 import { COPY } from "@/home/copy"
 import { AutoHandledCard } from "@/home/empty-day"
 import { HomeHeader, SectionHeading } from "@/home/header"
 import { NewSenders } from "@/home/new-senders"
 import { PersonCard } from "@/home/person-card"
 import { SnoozeSheet } from "@/home/snooze-sheet"
+import { useNewSenders } from "@/home/use-new-senders"
 import type { ReplyComposer } from "@/mail/compose"
 import { accountToneFor } from "@/mail/account-tone"
 import { thaiDay } from "@/mail/day"
 import type { HomeData } from "@/mail/index"
-import type { MailSource, NewSender, PersonMail, SenderRule, SenderRuleChoice } from "@/mail/source"
-import { applyOutcomes } from "@/unsubscribe/model"
-import type { UnsubscribeRequest } from "@/unsubscribe/model"
+import type { MailSource, PersonMail } from "@/mail/source"
 import { UnsubscribeNote } from "@/unsubscribe/unsubscribe-note"
-import type { UnsubscribeNoteData } from "@/unsubscribe/unsubscribe-note"
 
 interface HomeScreenProps {
   data: HomeData
@@ -23,29 +20,20 @@ interface HomeScreenProps {
   composer: ReplyComposer
 }
 
-function initialChoices(senders: Array<NewSender>) {
-  return Object.fromEntries(senders.map((s) => [s.id, s.suggested])) as Record<string, SenderRule | undefined>
-}
-
-function chosenRules(choices: Record<string, SenderRule | undefined>): Array<SenderRuleChoice> {
-  return Object.entries(choices).flatMap(([senderId, rule]) => (rule ? [{ senderId, rule }] : []))
-}
-
 interface Snoozing {
   mail: PersonMail
   open: boolean
 }
 
 export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
+  const [current, setCurrent] = useState({ loaded: data.people, people: data.people })
   const [answered, setAnswered] = useState<Array<string>>([])
   const [returnDays, setReturnDays] = useState<Record<string, string | undefined>>({})
   const [snoozing, setSnoozing] = useState<Snoozing>()
-  const [senders, setSenders] = useState(data.newSenders)
-  const [choices, setChoices] = useState(() => initialChoices(data.newSenders))
-  const [note, setNote] = useState<UnsubscribeNoteData>()
 
   const isAway = (mail: PersonMail) => (returnDays[mail.id] ?? "") > thaiDay(Date.now())
-  const people = data.people.filter((p) => !answered.includes(p.id) && !isAway(p))
+  const listed = current.loaded === data.people ? current.people : data.people
+  const people = listed.filter((p) => !answered.includes(p.id) && !isAway(p))
   const setReturnDay = (mail: PersonMail, returnDay?: string) =>
     setReturnDays((days) => ({ ...days, [mail.id]: returnDay }))
   const closeCalendar = () => setSnoozing((current) => current && { ...current, open: false })
@@ -70,27 +58,17 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
     }
   }
 
-  const applyRules = async () => {
-    const rules = chosenRules(choices)
+  const showPeople = async (mailIds: Array<string>) => {
     try {
-      await source.saveSenderRules(rules)
-      setSenders(await source.newSenders())
+      const fresh = await source.peopleMails()
+      const added = fresh.filter(({ id }) => mailIds.includes(id) && !listed.some((p) => p.id === id))
+      setCurrent({ loaded: data.people, people: [...listed, ...added] })
     } catch (cause) {
-      console.error(new Error(`saving ${rules.length} sender rules failed`, { cause }))
+      console.error(new Error(`showing ${mailIds.length} mails of a new person failed`, { cause }))
     }
   }
 
-  const choose = (senderId: string, rule: SenderRule | undefined) =>
-    setChoices((current) => ({ ...current, [senderId]: rule }))
-
-  const unsubscribe = async (sender: NewSender, request: UnsubscribeRequest) => {
-    const result = await source.unsubscribe(request)
-    setSenders((list) =>
-      list.map((s) => (s.id === sender.id ? { ...s, unsubscribe: applyOutcomes(s.unsubscribe, result.outcomes) } : s))
-    )
-    if (result.dropAfter) choose(sender.id, "drop")
-    setNote({ senderName: sender.name, result })
-  }
+  const { senders, open, running, note, toggle, choose, closeNote } = useNewSenders(data.newSenders, source, showPeople)
 
   const title = people.length > 0 ? COPY.peopleTitle(people.length) : COPY.noPeopleTitle
   const remembered = data.autoHandled.deleted + data.autoHandled.kept
@@ -114,17 +92,16 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
         {senders.length > 0 && (
           <>
             <SectionHeading title={COPY.newSendersTitle(senders.length)} note={COPY.rememberedNote(remembered)} />
-            <NewSenders senders={senders} choices={choices} onChoose={choose} onUnsubscribe={unsubscribe} />
+            <NewSenders
+              senders={senders}
+              open={open}
+              running={running}
+              onToggle={(id) => void toggle(id)}
+              onChoose={(sender, choice) => void choose(sender, choice)}
+            />
           </>
         )}
       </main>
-      {senders.length > 0 && (
-        <footer className="sticky bottom-(--tab-bar-space) border-t bg-background px-4 pt-3 pb-4">
-          <Button className="h-12 w-full text-base" onClick={() => void applyRules()}>
-            {COPY.apply}
-          </Button>
-        </footer>
-      )}
       {snoozing && (
         <SnoozeSheet
           open={snoozing.open}
@@ -133,7 +110,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
           onClose={closeCalendar}
         />
       )}
-      {note && <UnsubscribeNote note={note} onClose={() => setNote(undefined)} />}
+      {note && <UnsubscribeNote note={note} onClose={closeNote} />}
     </div>
   )
 }

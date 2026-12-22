@@ -29,15 +29,6 @@ test("normal day shows two people and new senders", async () => {
   expect(screen.getAllByRole("button", { name: "ตอบ" })).toHaveLength(2)
   expect(screen.getAllByRole("button", { name: "ไว้ทีหลัง" })).toHaveLength(2)
   expect(screen.getAllByRole("link", { name: "ดูใน Gmail" })).toHaveLength(2)
-  expect(screen.getByRole("button", { name: "ใช้ตามนี้ และจำไว้" })).toBeTruthy()
-})
-
-test("AI-suggested rules are preselected and unsure senders stay blank", async () => {
-  await renderHome("normal")
-  const linkedin = screen.getByRole("radiogroup", { name: "LinkedIn" })
-  expect(within(linkedin).getByRole("radio", { name: "ลบเสมอ" }).getAttribute("aria-checked")).toBe("true")
-  const unsure = screen.getByRole("radiogroup", { name: "จดหมายข่าวดีไซน์" })
-  expect(within(unsure).queryAllByRole("radio", { checked: true })).toHaveLength(0)
 })
 
 test("empty day shows no people and the auto-handled split", async () => {
@@ -46,20 +37,6 @@ test("empty day shows no people and the auto-handled split", async () => {
   expect(screen.queryAllByTestId("person-card")).toHaveLength(0)
   expect(screen.getByText("จัดให้เองแล้ว 38 ฉบับ จากผู้ส่งที่จำไว้")).toBeTruthy()
   expect(screen.getByText("ลบ 31 · เก็บ 7 · ไม่มีผู้ส่งใหม่")).toBeTruthy()
-})
-
-test("apply and remember saves rules and removes those senders from new senders", async () => {
-  const { source } = await renderHome("normal")
-  const unsure = screen.getByRole("radiogroup", { name: "จดหมายข่าวดีไซน์" })
-  fireEvent.click(screen.getByRole("button", { name: "ใช้ตามนี้ และจำไว้" }))
-  await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "LinkedIn" })).toBeNull())
-  expect(screen.queryByRole("radiogroup", { name: "บัตรเครดิต" })).toBeNull()
-  expect(unsure.isConnected).toBe(true)
-  expect(source.rules).toEqual([
-    { senderId: "n1", rule: "drop" },
-    { senderId: "n2", rule: "drop" },
-  ])
-  expect((await source.newSenders()).map((s) => s.id)).toEqual(["n3"])
 })
 
 test("a sender with a saved rule never comes back as new", async () => {

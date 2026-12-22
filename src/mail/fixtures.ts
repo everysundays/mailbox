@@ -6,6 +6,7 @@ import type {
   MailSource,
   NewSender,
   PersonMail,
+  SenderMail,
   SenderRule,
   SenderRuleChoice,
 } from "@/mail/source"
@@ -16,13 +17,25 @@ import { gmailThreadUrl } from "@/mail/gmail-link"
 import { checkReturnDay, isOnPage } from "@/mail/snooze"
 import { ONE_CLICK_BODY, parseListUnsubscribe } from "@/unsubscribe/headers"
 import { senderMailbox } from "@/unsubscribe/model"
-import type { SenderMailbox, SenderUnsubscribe, UnsubscribeOutcome, UnsubscribeStatus } from "@/unsubscribe/model"
+import type { SenderUnsubscribe, UnsubscribeOutcome, UnsubscribeStatus } from "@/unsubscribe/model"
 import type { OneClickPost } from "@/unsubscribe/one-click-error"
 import { runUnsubscribe } from "@/unsubscribe/run"
 
 export type FixtureDay = "normal" | "empty"
 
-type NewSenderSeed = Omit<NewSender, "unsubscribe">
+interface SenderMailSeed {
+  account: string
+  subject: string
+  summary: string
+  date: number
+}
+
+interface NewSenderSeed {
+  id: string
+  name: string
+  kind: string
+  mails: Array<SenderMailSeed>
+}
 
 interface FixtureData {
   accounts: Array<Account>
@@ -97,9 +110,36 @@ const FINANCE_DOCUMENTS: Array<FinanceDocument> = FINANCE_SEEDS.map((seed) => ({
 }))
 
 const NEW_SENDERS: Array<NewSenderSeed> = [
-  { id: "n1", name: "LinkedIn", kind: "แจ้งเตือนงาน", count: 11, lastSubject: "งานใหม่ที่ตรงกับคุณ 24 ตำแหน่ง", suggested: "drop" },
-  { id: "n2", name: "บัตรเครดิต", kind: "โฆษณา", count: 4, lastSubject: "รับเครดิตเงินคืน 10% สุดสัปดาห์นี้", suggested: "drop" },
-  { id: "n3", name: "จดหมายข่าวดีไซน์", kind: "จดหมายข่าว", count: 2, lastSubject: "เครื่องมือออกแบบใหม่ประจำสัปดาห์" },
+  {
+    id: "n1",
+    name: "LinkedIn",
+    kind: "แจ้งเตือนงาน",
+    mails: [
+      { account: "me@example.com", subject: "งานใหม่ที่ตรงกับคุณ 24 ตำแหน่ง", summary: "มีตำแหน่งงานออกแบบใหม่ 24 ตำแหน่งในกรุงเทพ", date: Date.UTC(2026, 11, 20) },
+      { account: "studio@example.com", subject: "มีคนดูโปรไฟล์ของคุณ", summary: "มี 5 คนเปิดดูโปรไฟล์ในสัปดาห์นี้", date: Date.UTC(2026, 11, 12) },
+      { account: "news@example.com", subject: "สรุปเครือข่ายประจำเดือน", summary: "คนที่รู้จัก 3 คนเปลี่ยนงานใหม่", date: Date.UTC(2026, 11, 2) },
+    ],
+  },
+  {
+    id: "n2",
+    name: "บัตรเครดิต",
+    kind: "โฆษณา",
+    mails: Array.from({ length: 12 }, (_, week) => ({
+      account: "me@example.com",
+      subject: `รับเครดิตเงินคืน ${10 + week}% สุดสัปดาห์นี้`,
+      summary: "ใช้จ่ายครบ 3,000 บาท รับเครดิตเงินคืนเข้าบัตร",
+      date: Date.UTC(2026, 11, 18 - 7 * week),
+    })),
+  },
+  {
+    id: "n3",
+    name: "สมชาย ใจดี",
+    kind: "จดหมายข่าว",
+    mails: [
+      { account: "me@example.com", subject: "เครื่องมือออกแบบใหม่ประจำสัปดาห์", summary: "แนะนำเครื่องมือออกแบบ 5 ตัวที่ออกใหม่", date: Date.UTC(2026, 11, 16) },
+      { account: "me@example.com", subject: "อ่านอะไรดีในเดือนธันวาคม", summary: "รวมบทความออกแบบที่น่าอ่าน", date: Date.UTC(2026, 11, 9) },
+    ],
+  },
 ]
 
 interface MailboxSeed {
@@ -219,14 +259,39 @@ export interface FixtureMailSource extends MailSource {
   unsubscribes: Map<string, UnsubscribeStatus>
 }
 
+const newMailId = (sender: NewSenderSeed, index: number) => `${sender.id}-${index}`
+
+const byNewest = (a: { date: number }, b: { date: number }) => b.date - a.date
+
+function toSenderMails(sender: NewSenderSeed): Array<SenderMail> {
+  return sender.mails
+    .map(({ account, subject, summary, date }, i) => {
+      const id = newMailId(sender, i)
+      return { id, subject, summary, date, gmailUrl: gmailThreadUrl(account, id) }
+    })
+    .sort(byNewest)
+}
+
+function toPeople(sender: NewSenderSeed): Array<PersonMail> {
+  return sender.mails.map(({ account, summary }, i) => {
+    const id = newMailId(sender, i)
+    return { id, from: sender.name, account, ask: summary, draft: "", gmailUrl: gmailThreadUrl(account, id) }
+  })
+}
+
+function toNewSender(sender: NewSenderSeed): NewSender {
+  const [newest] = toSenderMails(sender)
+  return { id: sender.id, name: sender.name, count: sender.mails.length, lastSubject: newest.subject }
+}
+
 function newSenderMails(sender: NewSenderSeed): Array<ArchiveMail> {
-  return (MAILBOX_SEEDS[sender.id] ?? []).map((seed) => ({
-    id: `${sender.id}-${seed.account}`,
+  return sender.mails.map((mail, i) => ({
+    id: newMailId(sender, i),
     senderId: sender.id,
     senderName: sender.name,
     kind: sender.kind,
-    account: seed.account,
-    subject: sender.lastSubject,
+    account: mail.account,
+    subject: mail.subject,
     unread: true,
     repliedTo: false,
   }))
@@ -251,7 +316,7 @@ export function createFixtureSource(
   const snoozed = new Map<string, string>()
   const trash: Array<string> = []
   const unsubscribes = new Map<string, UnsubscribeStatus>()
-  const mailboxesOf = (senderId: string): Array<SenderMailbox> =>
+  const mailboxesOf = (senderId: string) =>
     (MAILBOX_SEEDS[senderId] ?? []).map((seed) =>
       senderMailbox(
         seed.account,
@@ -267,6 +332,7 @@ export function createFixtureSource(
     outcomes.forEach((o) => unsubscribes.set(statusKey(senderId, o.account), o.status))
   const archive = () => ARCHIVE_MAILS.filter((m) => !trash.includes(m.id))
   const hasRule = (senderId: string) => rules.some((r) => r.senderId === senderId)
+  const isPerson = (senderId: string) => rules.some((r) => r.senderId === senderId && r.rule === "person")
   const setRule = (senderId: string, rule: SenderRule | undefined) => {
     const others = rules.filter((r) => r.senderId !== senderId)
     rules.splice(0, rules.length, ...others, ...(rule ? [{ senderId, rule }] : []))
@@ -286,18 +352,29 @@ export function createFixtureSource(
     },
     peopleMails: async () => {
       const now = Date.now()
-      return data.people
+      return [...data.people, ...data.newSenders.filter((s) => isPerson(s.id)).flatMap(toPeople)]
         .filter((p) => !sent.some((s) => s.mailId === p.id))
         .filter((p) => isOnPage(now, snoozed.get(p.id), 0, now))
     },
     financeSummary: async () => data.finance,
     financeDocuments: async (query) => findFinanceDocuments(FINANCE_DOCUMENTS, query),
-    newSenders: async () =>
-      data.newSenders.filter((s) => !hasRule(s.id)).map((s) => ({ ...s, unsubscribe: unsubscribeOf(s.id) })),
+    newSenders: async () => data.newSenders.filter((s) => !hasRule(s.id)).map(toNewSender),
+    senderMails: async (senderId) => data.newSenders.filter((s) => s.id === senderId).flatMap(toSenderMails),
     autoHandled: async () => data.autoHandled,
     archiveBacklog: async () => data.archiveBacklog,
     saveSenderRules: async (choices) => {
       rules.push(...choices.filter((c) => !hasRule(c.senderId)))
+    },
+    dropSender: async (senderId) => {
+      setRule(senderId, "drop")
+      const sender = unsubscribeOf(senderId)
+      const addresses = sender.mailboxes.map((m) => m.account)
+      const outcomes = await runUnsubscribe(sender, { senderId, accounts: addresses }, post, Date.now())
+      record(senderId, outcomes)
+      const mails = senderMails(senderId)
+      const ids = trashableIds(mails, senderId)
+      trash.push(...ids)
+      return { outcomes, kept: mails.length - ids.length }
     },
     sendReply: async (mailId, body) => {
       sent.push({ mailId, body })
@@ -327,8 +404,7 @@ export function createFixtureSource(
       const sender = unsubscribeOf(request.senderId)
       const outcomes = await runUnsubscribe(sender, request, post, Date.now())
       record(request.senderId, outcomes)
-      if (request.dropAfter && !sender.guarded) setRule(request.senderId, "drop")
-      return { senderId: request.senderId, dropAfter: request.dropAfter, outcomes }
+      return { senderId: request.senderId, outcomes }
     },
   }
 }

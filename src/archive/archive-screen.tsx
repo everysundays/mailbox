@@ -136,7 +136,7 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
 
   const trashAndUnsubscribe = async (sender: ArchiveSender): Promise<DoneRow> => {
     const accounts = sender.unsubscribe.mailboxes.filter(canUnsubscribe).map((m) => m.account)
-    const result = await source.unsubscribe({ senderId: sender.id, accounts, dropAfter: false })
+    const result = await source.unsubscribe({ senderId: sender.id, accounts })
     const unsubscribed = unsubscribedCount(result.outcomes)
     const batch = await source.trashSender(sender.id, { alwaysDrop: unsubscribed === 0 })
     return { sender, batch, unsubscribed }

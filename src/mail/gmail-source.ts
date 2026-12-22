@@ -6,10 +6,12 @@ import type { GmailConfig } from "@/gmail/config"
 import type { Command } from "@/gmail/commands"
 import { recordCommand } from "@/gmail/commands"
 import { googleAccountDeps } from "@/gmail/google"
-import { INBOX_LABEL, SENT_LABEL, TRASH_LABEL, UNREAD_LABEL, senderAddress } from "@/gmail/message"
+import { INBOX_LABEL, SENT_LABEL, TRASH_LABEL, UNREAD_LABEL, onlySender, senderAddress } from "@/gmail/message"
 import { sendReply } from "@/gmail/reply"
+import { dropCandidates, senderRulesStep } from "@/gmail/schedule"
 import {
   ALWAYS_DROP,
+  SUSPICIOUS_KIND,
   UNKNOWN_KIND,
   isGovernmentAddress,
   isGuarded,
@@ -37,18 +39,27 @@ import { gmailThreadUrl } from "@/mail/gmail-link"
 import { checkReturnDay, isOnPage } from "@/mail/snooze"
 import type {
   Account,
+  DroppedSender,
   FinanceDocument,
   FinanceQuery,
   FinanceSummary,
   MailSource,
   NewSender,
   PersonMail,
+  SenderMail,
   SenderRule,
   SenderRuleChoice,
 } from "@/mail/source"
 import { parseListUnsubscribe } from "@/unsubscribe/headers"
-import { senderMailbox } from "@/unsubscribe/model"
-import type { SenderUnsubscribe, UnsubscribeRequest, UnsubscribeResult } from "@/unsubscribe/model"
+import { isUnsubscribed, senderMailbox } from "@/unsubscribe/model"
+import type {
+  FailReason,
+  SenderMailbox,
+  SenderUnsubscribe,
+  UnsubscribeOutcome,
+  UnsubscribeRequest,
+  UnsubscribeResult,
+} from "@/unsubscribe/model"
 import { defaultOneClickPost } from "@/unsubscribe/one-click"
 import type { OneClickPost } from "@/unsubscribe/one-click-error"
 import { runUnsubscribe } from "@/unsubscribe/run"
@@ -62,14 +73,12 @@ const QUOTES = /^"|"$/g
 export interface MailInsights {
   askOf: (message: StoredMessage) => string
   actionOf: (message: StoredMessage) => string
-  suggestedFor: (senderId: string) => SenderRule | undefined
   isCurrent: (messageId: string) => boolean
 }
 
 export const PLAIN_INSIGHTS: MailInsights = {
   askOf: (message) => message.subject,
   actionOf: () => "",
-  suggestedFor: () => undefined,
   isCurrent: () => true,
 }
 
@@ -87,6 +96,10 @@ export function senderName(from: string) {
 
 function isInbox(message: StoredMessage) {
   return message.labels.includes(INBOX_LABEL) && !message.labels.includes(TRASH_LABEL)
+}
+
+function isLive({ labels }: StoredMessage) {
+  return !labels.includes(TRASH_LABEL) && !labels.includes(SENT_LABEL)
 }
 
 function isBetterUnsubscribeSource(current: StoredMessage, candidate: StoredMessage) {
@@ -128,6 +141,11 @@ export function createGmailSource(
     })
 
   const rules = () => senderRules(config.dataDir)
+
+  const liveMail = () => allMail().filter(({ message }) => isLive(message))
+
+  const mailFrom = (senderId: string) =>
+    allMail().filter(({ message }) => senderAddress(message.sender) === senderId)
 
   const recentMail = () =>
     allMail().filter((mail) => mail.message.date >= recentSince())
@@ -180,29 +198,39 @@ export function createGmailSource(
 
   const newSenders = (): Array<NewSender> => {
     const known = rules()
-    const unsubscribeOf = unsubscribeLookup()
+    const since = recentSince()
     const groups = new Map<string, Array<StoredMessage>>()
-    recentMail()
-      .map((mail) => mail.message)
-      .filter((message) => message.listUnsubscribe)
-      .forEach((message) => {
-        const id = senderAddress(message.sender)
-        if (known.has(id)) return
-        groups.set(id, [...(groups.get(id) ?? []), message])
-      })
-    return [...groups].map(([id, messages]) => {
-      const newest = messages.reduce((a, b) => (b.date > a.date ? b : a))
-      return {
-        id,
-        name: senderName(newest.sender),
-        count: messages.length,
-        kind: kindOf(newest),
-        lastSubject: newest.subject,
-        suggested: insights.suggestedFor(id),
-        unsubscribe: unsubscribeOf(id),
-      }
+    liveMail().forEach(({ message }) => {
+      const id = senderAddress(message.sender)
+      if (known.has(id)) return
+      const group = groups.get(id) ?? []
+      group.push(message)
+      groups.set(id, group)
     })
+    return [...groups]
+      .filter(([, messages]) => messages.some(({ listUnsubscribe, date }) => listUnsubscribe && date >= since))
+      .map(([id, messages]) => {
+        const newest = messages.reduce((a, b) => (b.date > a.date ? b : a))
+        return { id, name: senderName(newest.sender), count: messages.length, lastSubject: newest.subject }
+      })
   }
+
+  const toSenderMail = ({ address, message }: AccountMail): SenderMail => {
+    const summary = insights.askOf(message)
+    return {
+      id: message.id,
+      subject: message.subject,
+      summary: summary === message.subject ? "" : summary,
+      date: message.date,
+      gmailUrl: gmailThreadUrl(address, message.threadId),
+    }
+  }
+
+  const senderMails = (senderId: string) =>
+    mailFrom(senderId)
+      .filter(({ message }) => isLive(message))
+      .map(toSenderMail)
+      .sort((a, b) => b.date - a.date)
 
   const financeSummary = (): FinanceSummary => {
     const finance = recentMail().filter(({ message }) => isFinanceKind(kindOf(message)))
@@ -297,13 +325,7 @@ export function createGmailSource(
     return bySender
   }
 
-  const unsubscribeLookup = () => {
-    const mails = allMail()
-    const guardedSenders = new Set(
-      toArchiveMails(mails)
-        .filter(isGuarded)
-        .map((mail) => mail.senderId)
-    )
+  const mailboxLookup = (mails: Array<AccountMail>) => {
     const sources = unsubscribeSources(mails)
     const statuses = new Map(
       accountIds().map((accountId) => [
@@ -311,29 +333,105 @@ export function createGmailSource(
         withStore(config.dataDir, accountId, (store) => store.unsubscribeStatuses()),
       ])
     )
-    return (senderId: string): SenderUnsubscribe => ({
-      guarded: guardedSenders.has(senderId),
-      mailboxes: [...(sources.get(senderId)?.values() ?? [])].map(({ accountId, address, message }) =>
+    return (senderId: string) =>
+      [...(sources.get(senderId)?.values() ?? [])].map(({ accountId, address, message }) =>
         senderMailbox(
           address,
           parseListUnsubscribe(message.listUnsubscribe, message.listUnsubscribePost),
           statuses.get(accountId)?.get(senderId)
         )
-      ),
+      )
+  }
+
+  const unsubscribeLookup = () => {
+    const mails = allMail()
+    const guardedSenders = new Set(
+      toArchiveMails(mails)
+        .filter(isGuarded)
+        .map((mail) => mail.senderId)
+    )
+    const mailboxesOf = mailboxLookup(mails)
+    return (senderId: string): SenderUnsubscribe => ({
+      guarded: guardedSenders.has(senderId),
+      mailboxes: mailboxesOf(senderId),
     })
   }
 
-  const unsubscribe = async (request: UnsubscribeRequest): Promise<UnsubscribeResult> => {
-    const sender = unsubscribeLookup()(request.senderId)
-    const outcomes = await runUnsubscribe(sender, request, post, now())
+  const recordUnsubscribe = (senderId: string, outcomes: Array<UnsubscribeOutcome>) => {
     const accountByAddress = new Map(accountIds().map((accountId) => [addressOf(accountId), accountId]))
     outcomes.forEach((outcome) => {
       const accountId = accountByAddress.get(outcome.account)
       if (!accountId) return
-      withStore(config.dataDir, accountId, (store) => store.setUnsubscribeStatus(request.senderId, outcome.status))
+      withStore(config.dataDir, accountId, (store) => store.setUnsubscribeStatus(senderId, outcome.status))
     })
-    if (request.dropAfter && !sender.guarded) await saveSenderRules([{ senderId: request.senderId, rule: "drop" }])
-    return { senderId: request.senderId, dropAfter: request.dropAfter, outcomes }
+  }
+
+  const unsubscribe = async (request: UnsubscribeRequest): Promise<UnsubscribeResult> => {
+    const outcomes = await runUnsubscribe(unsubscribeLookup()(request.senderId), request, post, now())
+    recordUnsubscribe(request.senderId, outcomes)
+    return { senderId: request.senderId, outcomes }
+  }
+
+  const readKindOf = (message: StoredMessage) => (insights.isCurrent(message.id) ? kindOf(message) : UNKNOWN_KIND)
+
+  const mailToTrash = (senderId: string) =>
+    new Set(
+      accountIds().flatMap((accountId) =>
+        withStore(config.dataDir, accountId, (store) =>
+          dropCandidates(store, readKindOf, senderId)
+            .filter(({ guarded }) => !guarded)
+            .map(({ message }) => message.id)
+        )
+      )
+    )
+
+  const isFromOnly = (senderId: string) => (mail: AccountMail) => onlySender(mail.message.sender) === senderId
+
+  const mayUnsubscribeBy = (senderId: string, mails: Array<AccountMail>) => {
+    if (mails.some(({ message }) => kindOf(message) === SUSPICIOUS_KIND)) return []
+    const guarded = toArchiveMails(mails).map((mail, i) => isGuarded({ ...mail, kind: readKindOf(mails[i].message) }))
+    return mails.filter((_, i) => !guarded[i]).filter(isFromOnly(senderId))
+  }
+
+  const refusalReason = (senderId: string, mails: Array<AccountMail>): FailReason => {
+    if (!mails.some(isFromOnly(senderId))) return "unclear-sender"
+    return mails.every(({ message }) => readKindOf(message) === UNKNOWN_KIND) ? "unknown-kind" : "guarded"
+  }
+
+  const unsubscribeDropped = async (senderId: string, mails: Array<AccountMail>) => {
+    const refused = ({ account, way }: SenderMailbox): UnsubscribeOutcome => {
+      const reason = refusalReason(senderId, mails.filter(({ address }) => address === account))
+      return { account, way, status: { state: "failed", at: now(), reason } }
+    }
+    const free = mayUnsubscribeBy(senderId, mails)
+    const usable = new Map(mailboxLookup(free)(senderId).map((mailbox) => [mailbox.account, mailbox]))
+    const mailboxes = mailboxLookup(mails)(senderId).map((mailbox) => usable.get(mailbox.account) ?? mailbox)
+    const isOpen = (mailbox: SenderMailbox) => usable.has(mailbox.account) || isUnsubscribed(mailbox)
+    const open = mailboxes.filter(isOpen)
+    const accounts = open.map(({ account }) => account)
+    const ran = await runUnsubscribe({ guarded: false, mailboxes: open }, { senderId, accounts }, post, now())
+    const outcomes = [...ran, ...mailboxes.filter((mailbox) => !isOpen(mailbox)).map(refused)]
+    recordUnsubscribe(senderId, outcomes)
+    return outcomes
+  }
+
+  const isUpToDate = (accountId: string) =>
+    withStore(config.dataDir, accountId, (store) => !store.authError() && !store.isFullFetchOpen())
+
+  const trashDropped = async (senderId: string) => {
+    const step = senderRulesStep(readKindOf, console.error, { orderedBy: "page", senderId })
+    for (const accountId of accountIds().filter(isUpToDate)) await step({ config, apiFor, now }, accountId)
+  }
+
+  const dropSender = async (senderId: string): Promise<DroppedSender> => {
+    await saveSenderRules([{ senderId, rule: "drop" }])
+    const mails = mailFrom(senderId)
+    const toTrash = mailToTrash(senderId)
+    const kept = mails.filter(({ message }) => isLive(message) && !toTrash.has(message.id)).length
+    void trashDropped(senderId).catch((cause: unknown) =>
+      console.error(new Error("dropped mail waits for the next round", { cause }))
+    )
+    return { outcomes: await unsubscribeDropped(senderId, mails), kept }
   }
 
   type Move = (api: ReturnType<GmailApiFactory>, id: string) => Promise<void>
@@ -456,13 +554,18 @@ export function createGmailSource(
     unsubscribe,
     accounts: async () => connectedIds().map(toAccount),
     removeAccount: async (accountId) => removeAccountFiles(config, accountId),
-    peopleMails: async () =>
-      mailOnPage()
-        .filter((mail) => isInbox(mail.message) && isPersonal(mail.message))
-        .map(toPerson),
+    peopleMails: async () => {
+      const known = rules()
+      const isPerson = ({ message }: AccountMail) =>
+        isPersonal(message) || known.get(senderAddress(message.sender)) === "person"
+      return mailOnPage()
+        .filter((mail) => isInbox(mail.message) && isPerson(mail))
+        .map(toPerson)
+    },
     financeSummary: async () => financeSummary(),
     financeDocuments: async (query) => financeDocuments(query),
     newSenders: async () => newSenders(),
+    senderMails: async (senderId) => senderMails(senderId),
     autoHandled: async () => ({
       deleted: countByRule("drop"),
       kept: countByRule("keep"),
@@ -472,6 +575,7 @@ export function createGmailSource(
         (mail) => isInbox(mail.message) && mail.message.date < recentSince()
       ).length,
     saveSenderRules,
+    dropSender,
     sendReply: (mailId, body) => sendReply({ config, apiFor, now }, mailId, body),
     snooze,
   }

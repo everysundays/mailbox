@@ -1,30 +1,42 @@
+import { formatCount } from "@/home/format"
+import type { ChoiceNote } from "@/home/use-new-senders"
 import { UNSUBSCRIBE_COPY } from "@/unsubscribe/copy"
-import type { UnsubscribeOutcome, UnsubscribeResult } from "@/unsubscribe/model"
+import { unsubscribedCount } from "@/unsubscribe/model"
+import type { UnsubscribeOutcome } from "@/unsubscribe/model"
 
-export interface UnsubscribeNoteData {
-  senderName: string
-  result: UnsubscribeResult
+function whyNot({ way, status }: UnsubscribeOutcome) {
+  if (status.reason) return UNSUBSCRIBE_COPY.reasons[status.reason]
+  return way === "mail" ? UNSUBSCRIBE_COPY.byMail : UNSUBSCRIBE_COPY.byLink
 }
 
-function outcomeLine(outcome: UnsubscribeOutcome, dropAfter: boolean) {
-  const drop = dropAfter ? UNSUBSCRIBE_COPY.dropOn : ""
-  if (outcome.status.state === "failed" && outcome.status.reason) {
-    return UNSUBSCRIBE_COPY.failed(outcome.account, outcome.status.reason) + drop
+function noteTitle(name: string, done: number, all: number) {
+  if (done === all) return UNSUBSCRIBE_COPY.allDone(name)
+  return done === 0 ? UNSUBSCRIBE_COPY.failed(name) : UNSUBSCRIBE_COPY.partly(name, done, all)
+}
+
+function noteLines({ senderName, dropped }: ChoiceNote) {
+  if (!dropped) return { title: UNSUBSCRIBE_COPY.notSaved(senderName), lines: [] }
+  const { outcomes, kept } = dropped
+  const open = outcomes.filter((outcome) => outcome.status.state !== "unsubscribed")
+  return {
+    title: noteTitle(senderName, unsubscribedCount(outcomes), outcomes.length),
+    lines: [
+      ...open.map((outcome) => UNSUBSCRIBE_COPY.reasonLine(outcome.account, whyNot(outcome))),
+      ...(kept > 0 ? [UNSUBSCRIBE_COPY.mailsKept(formatCount(kept))] : []),
+      ...(open.some(({ status }) => status.reason !== "guarded") ? [UNSUBSCRIBE_COPY.stillDropped] : []),
+    ],
   }
-  return UNSUBSCRIBE_COPY.waiting(outcome.account, outcome.way) + drop
 }
 
-export function UnsubscribeNote({ note, onClose }: { note: UnsubscribeNoteData; onClose: () => void }) {
-  const { outcomes, dropAfter } = note.result
-  const done = outcomes.filter((o) => o.status.state === "unsubscribed").length
-  const open = outcomes.filter((o) => o.status.state !== "unsubscribed")
+export function UnsubscribeNote({ note, onClose }: { note: ChoiceNote; onClose: () => void }) {
+  const { title, lines } = noteLines(note)
   return (
-    <div role="status" className="fixed inset-x-3 bottom-[calc(var(--tab-bar-space)+1rem)] z-40 rounded-xl border bg-background shadow-lg">
+    <div role="status" className="sticky bottom-[calc(var(--tab-bar-space)+1rem)] mx-3 mb-4 z-40 rounded-xl border bg-background shadow-lg">
       <button type="button" onClick={onClose} className="block min-h-11 w-full p-4 text-left">
-        <span className="block font-medium">{UNSUBSCRIBE_COPY.resultTitle(note.senderName, done)}</span>
-        {open.map((o) => (
-          <span key={o.account} className="block text-sm wrap-anywhere text-muted-foreground">
-            {outcomeLine(o, dropAfter)}
+        <span className="line-clamp-2 font-medium wrap-anywhere">{title}</span>
+        {lines.map((line) => (
+          <span key={line} className="block text-sm wrap-anywhere text-muted-foreground">
+            {line}
           </span>
         ))}
       </button>
