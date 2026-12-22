@@ -1,0 +1,334 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { syncAccount } from "@/gmail/accounts"
+import type { GmailConfig } from "@/gmail/config"
+import { readGmailConfig } from "@/gmail/config"
+import { runRound, senderRulesStep } from "@/gmail/schedule"
+import type { StoredMessage } from "@/gmail/store"
+import { senderRules, withStore } from "@/gmail/store"
+import type { StoredTokens } from "@/gmail/tokens"
+import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
+import { SUSPICIOUS_KIND, UNKNOWN_KIND } from "@/mail/archive"
+import { thaiDay } from "@/mail/day"
+import { validateRuleChoices, validateSenderId } from "@/mail/gmail-remote"
+import { createGmailSource } from "@/mail/gmail-source"
+import { OneClickError } from "@/unsubscribe/one-click-error"
+import type { OneClickPost } from "@/unsubscribe/one-click-error"
+import { FakeGmail, fakeMessage } from "./fake-gmail"
+
+const NEWS = "somchai@letters.example.test"
+const NEWS_NAME = "สมชาย ใจดี"
+const HOME = "home@example.test"
+const WORK = "work@example.test"
+const ADVERT = "โฆษณา"
+const RECEIPT = "ใบเสร็จ"
+const HOUR_MS = 60 * 60 * 1000
+const ONE_CLICK = "List-Unsubscribe=One-Click"
+
+let root: string
+let config: GmailConfig
+let gmails: Map<string, FakeGmail>
+let kinds: Map<string, string>
+let unread: Set<string>
+
+const kindOf = (message: StoredMessage) => kinds.get(message.id) ?? ADVERT
+const apiFor = ({ access_token }: StoredTokens) => gmails.get(String(access_token)) ?? new FakeGmail()
+const unsubscribeUrl = (address: string) => `https://letters.example.test/${address}`
+
+interface MailOptions {
+  hoursAgo?: number
+  header?: string
+  labelIds?: Array<string>
+  sender?: string
+  threadId?: string
+}
+
+function put(address: string, id: string, options: MailOptions = {}) {
+  const { hoursAgo = 1, header = `<${unsubscribeUrl(address)}>`, labelIds = ["INBOX"], sender = NEWS } = options
+  gmails.get(address)?.messages.set(
+    id,
+    fakeMessage(id, {
+      threadId: options.threadId ?? `thread-${id}`,
+      labelIds,
+      internalDate: String(Date.now() - hoursAgo * HOUR_MS),
+      headers: [
+        { name: "From", value: `${NEWS_NAME} <${sender}>` },
+        { name: "Subject", value: `Subject ${id}` },
+        ...(header ? [{ name: "List-Unsubscribe", value: header }] : []),
+        ...(header.startsWith("<https") ? [{ name: "List-Unsubscribe-Post", value: ONE_CLICK }] : []),
+      ],
+    })
+  )
+}
+
+const trashedIn = (address: string) =>
+  [...(gmails.get(address)?.messages.values() ?? [])]
+    .filter(({ labelIds }) => labelIds.includes("TRASH"))
+    .map(({ id }) => id)
+
+async function sync() {
+  for (const address of gmails.keys()) await syncAccount({ config, apiFor }, accountIdFor(address))
+}
+
+function openSource(post: OneClickPost = async () => {}) {
+  const insights = {
+    askOf: (message: StoredMessage) => (unread.has(message.id) ? message.subject : `summary ${message.id}`),
+    actionOf: () => "",
+    isCurrent: (id: string) => !unread.has(id),
+  }
+  const fake = vi.fn(post)
+  return { post: fake, source: createGmailSource(config, Date.now, apiFor, kindOf, insights, fake) }
+}
+
+async function round() {
+  await runRound({ config, apiFor, log: () => {}, applyRules: senderRulesStep(kindOf, () => {}) })
+}
+
+function arrive(address: string, id: string, options: MailOptions = {}) {
+  put(address, id, options)
+  const gmail = gmails.get(address)
+  if (gmail) gmail.history = [{ historyId: String(Date.now()), changedIds: [id], deletedIds: [] }]
+}
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(os.tmpdir(), "mailbox-sender-choice-"))
+  config = readGmailConfig({
+    MAILBOX_ACCOUNTS_DIR: path.join(root, "accounts"),
+    MAILBOX_DATA_DIR: path.join(root, "data"),
+  })
+  kinds = new Map()
+  unread = new Set()
+  gmails = new Map()
+  ;[HOME, WORK].forEach((emailAddress) => {
+    const gmail = new FakeGmail()
+    gmail.emailAddress = emailAddress
+    gmails.set(emailAddress, gmail)
+    saveAccountFile(config.accountsDir, {
+      accountId: accountIdFor(emailAddress),
+      emailAddress,
+      tokens: { access_token: emailAddress },
+    })
+  })
+  vi.spyOn(console, "error").mockImplementation(() => {})
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  rmSync(root, { recursive: true, force: true })
+})
+
+test("opening a sender lists its mail of every account, newest first, without mail in the trash", async () => {
+  put(HOME, "old", { hoursAgo: 24 * 40, labelIds: [] })
+  put(WORK, "newest", { hoursAgo: 1 })
+  put(HOME, "middle", { hoursAgo: 5 })
+  put(HOME, "gone", { hoursAgo: 2, labelIds: ["TRASH"] })
+  put(HOME, "other", { sender: "else@letters.example.test" })
+  unread.add("middle")
+  await sync()
+  const { source } = openSource()
+  const sender = (await source.newSenders()).find(({ id }) => id === NEWS)
+  expect(sender).toEqual({ id: NEWS, name: NEWS_NAME, count: 3, lastSubject: "Subject newest" })
+  const mails = await source.senderMails(NEWS)
+  expect(mails.map(({ id, subject, summary }) => [id, subject, summary])).toEqual([
+    ["newest", "Subject newest", "summary newest"],
+    ["middle", "Subject middle", ""],
+    ["old", "Subject old", "summary old"],
+  ])
+  expect(mails[0].gmailUrl).toContain("thread-newest")
+  expect(mails[0].date).toBeGreaterThan(mails[1].date)
+})
+
+test("a newsletter that uses a person's name is a new sender, not a person card", async () => {
+  put(HOME, "letter")
+  await sync()
+  const { source } = openSource()
+  expect((await source.newSenders()).map(({ name }) => name)).toEqual([NEWS_NAME])
+  expect(await source.peopleMails()).toEqual([])
+})
+
+test("a sender chosen as a person shows as cards, also mail that comes later, and is never trashed or unsubscribed", async () => {
+  put(HOME, "first")
+  put(HOME, "archived", { labelIds: [] })
+  await sync()
+  const { source, post } = openSource()
+  await source.saveSenderRules([{ senderId: NEWS, rule: "person" }])
+  expect(await source.newSenders()).toEqual([])
+  expect(await source.peopleMails()).toMatchObject([{ id: "first", from: NEWS_NAME, account: HOME, ask: "summary first" }])
+  arrive(WORK, "later")
+  await round()
+  expect((await source.peopleMails()).map(({ id }) => id).sort()).toEqual(["first", "later"])
+  expect(await source.newSenders()).toEqual([])
+  expect([...trashedIn(HOME), ...trashedIn(WORK)]).toEqual([])
+  expect(post).not.toHaveBeenCalled()
+})
+
+test("the card of a sender chosen as a person can be put off to another day", async () => {
+  put(HOME, "first")
+  await sync()
+  const { source } = openSource()
+  await source.saveSenderRules([{ senderId: NEWS, rule: "person" }])
+  await source.snooze("first", thaiDay(Date.now() + 48 * HOUR_MS))
+  expect(await source.peopleMails()).toEqual([])
+})
+
+test("a kept sender is not trashed, not unsubscribed and not asked again", async () => {
+  put(HOME, "first")
+  await sync()
+  const { source, post } = openSource()
+  await source.saveSenderRules([{ senderId: NEWS, rule: "keep" }])
+  arrive(WORK, "later")
+  await round()
+  expect(await source.newSenders()).toEqual([])
+  expect(await source.peopleMails()).toEqual([])
+  expect([...trashedIn(HOME), ...trashedIn(WORK)]).toEqual([])
+  expect(post).not.toHaveBeenCalled()
+})
+
+test("dropping unsubscribes every account and trashes the mail there is and the mail that comes, but not guarded mail", async () => {
+  put(HOME, "advert")
+  put(HOME, "advert-old", { hoursAgo: 24 * 60, labelIds: [] })
+  put(HOME, "receipt")
+  put(HOME, "not-read")
+  put(HOME, "answered")
+  put(HOME, "my-answer", { sender: HOME, labelIds: ["SENT"], threadId: "thread-answered", header: "" })
+  put(WORK, "advert-work")
+  put(WORK, "other", { sender: "else@letters.example.test" })
+  kinds.set("receipt", RECEIPT)
+  unread.add("not-read")
+  await sync()
+  const { source, post } = openSource()
+
+  const { outcomes, kept } = await source.dropSender(NEWS)
+  expect(kept).toBe(3)
+  expect(outcomes.map(({ account, status }) => [account, status.state]).sort()).toEqual([
+    [HOME, "unsubscribed"],
+    [WORK, "unsubscribed"],
+  ])
+  expect(post.mock.calls.flat().sort()).toEqual([unsubscribeUrl(HOME), unsubscribeUrl(WORK)])
+  await vi.waitFor(() =>
+    expect([trashedIn(HOME), trashedIn(WORK)]).toEqual([["advert", "advert-old"], ["advert-work"]])
+  )
+  expect((await source.newSenders()).map(({ id }) => id)).toEqual(["else@letters.example.test"])
+  const log = withStore(config.dataDir, accountIdFor(HOME), (store) => store.commandLog())
+  expect(log).toMatchObject([
+    { command: "rule-trash", result: "ok", orderedBy: "page" },
+    { command: "rule-trash", result: "ok", orderedBy: "page" },
+  ])
+
+  kinds.set("receipt-next", RECEIPT)
+  kinds.set("not-read", UNKNOWN_KIND)
+  arrive(HOME, "advert-next")
+  await round()
+  arrive(HOME, "receipt-next")
+  await round()
+  expect(trashedIn(HOME)).toEqual(["advert", "advert-old", "advert-next"])
+  expect(trashedIn(WORK)).toEqual(["advert-work"])
+})
+
+test("a failed unsubscribe is reported per account and the mail is still dropped", async () => {
+  put(HOME, "advert")
+  put(WORK, "advert-work")
+  await sync()
+  const { source } = openSource(async (url) => {
+    if (url === unsubscribeUrl(WORK)) throw new OneClickError("http-status", "answered 500")
+  })
+  const { outcomes } = await source.dropSender(NEWS)
+  expect(outcomes.find(({ account }) => account === HOME)?.status.state).toBe("unsubscribed")
+  expect(outcomes.find(({ account }) => account === WORK)?.status).toMatchObject({ state: "failed", reason: "http-status" })
+  const statuses = withStore(config.dataDir, accountIdFor(WORK), (store) => store.unsubscribeStatuses())
+  expect(statuses.get(NEWS)).toMatchObject({ state: "failed" })
+  expect(senderRules(config.dataDir).get(NEWS)).toBe("drop")
+  await vi.waitFor(() => expect([trashedIn(HOME), trashedIn(WORK)]).toEqual([["advert"], ["advert-work"]]))
+})
+
+test("a sender that offers only mail or a link is not contacted and does not count as unsubscribed", async () => {
+  put(HOME, "by-mail", { header: "<mailto:stop@letters.example.test>" })
+  put(WORK, "no-way", { header: "" })
+  await sync()
+  const { source, post } = openSource()
+  const { outcomes } = await source.dropSender(NEWS)
+  expect(post).not.toHaveBeenCalled()
+  expect(outcomes.map(({ account, way, status }) => [account, way, status.state]).sort()).toEqual([
+    [HOME, "mail", "waiting"],
+    [WORK, "none", "failed"],
+  ])
+  await vi.waitFor(() => expect(trashedIn(WORK)).toEqual(["no-way"]))
+})
+
+test.each([
+  ["only guarded mail", () => kinds.set("advert", RECEIPT), "guarded"],
+  ["only mail the AI has not read", () => ["advert", "bait"].forEach((id) => unread.add(id)), "unknown-kind"],
+  ["one suspicious mail among adverts", () => kinds.set("bait", SUSPICIOUS_KIND), "guarded"],
+])("a sender with %s is never contacted", async (_name, prepare, reason) => {
+  put(HOME, "advert")
+  put(HOME, "bait")
+  kinds.set("bait", RECEIPT)
+  prepare()
+  await sync()
+  const { source, post } = openSource()
+  const { outcomes } = await source.dropSender(NEWS)
+  expect(post).not.toHaveBeenCalled()
+  expect(outcomes).toMatchObject([{ status: { state: "failed", reason } }])
+})
+
+test("mail with two senders gives no link to unsubscribe, stays and is counted", async () => {
+  put(HOME, "advert", { sender: `${NEWS}>, Other <other@letters.example.test` })
+  await sync()
+  const { source, post } = openSource()
+  const { outcomes, kept } = await source.dropSender(NEWS)
+  expect(kept).toBe(1)
+  expect(post).not.toHaveBeenCalled()
+  expect(outcomes).toMatchObject([{ status: { state: "failed", reason: "unclear-sender" } }])
+})
+
+test("an account whose mail of the sender is already in the trash is unsubscribed too", async () => {
+  put(HOME, "advert")
+  put(WORK, "deleted-by-hand", { labelIds: ["TRASH"] })
+  await sync()
+  const { source, post } = openSource()
+  const { outcomes, kept } = await source.dropSender(NEWS)
+  expect(kept).toBe(0)
+  expect(outcomes.map(({ status }) => status.state)).toEqual(["unsubscribed", "unsubscribed"])
+  expect(post.mock.calls.flat().sort()).toEqual([unsubscribeUrl(HOME), unsubscribeUrl(WORK)])
+})
+
+test("a sender with no address can be opened and decided, and other dropped senders are left to the worker", async () => {
+  put(HOME, "blank")
+  put(HOME, "other", { sender: "else@letters.example.test" })
+  const blank = gmails.get(HOME)?.messages.get("blank")
+  if (blank) gmails.get(HOME)?.messages.set("blank", { ...blank, headers: blank.headers.filter(({ name }) => name !== "From") })
+  await sync()
+  const { source, post } = openSource()
+  await source.saveSenderRules([{ senderId: "else@letters.example.test", rule: "drop" }])
+  const [sender] = await source.newSenders()
+  expect((await source.senderMails(sender.id)).map(({ id }) => id)).toEqual(["blank"])
+  expect((await source.dropSender(sender.id)).kept).toBe(1)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(trashedIn(HOME)).toEqual([])
+  expect(post).not.toHaveBeenCalled()
+  expect(await source.newSenders()).toEqual([])
+})
+
+test("mail Gmail refuses to trash at once is trashed by the next round", async () => {
+  put(HOME, "advert")
+  await sync()
+  const { source } = openSource()
+  const gmail = gmails.get(HOME)!
+  gmail.failWith = new Error("Gmail answered 503")
+  await source.dropSender(NEWS)
+  await vi.waitFor(() => expect(gmail.calls).toContain("threadLabels"))
+  expect(trashedIn(HOME)).toEqual([])
+  gmail.failWith = undefined
+  await round()
+  expect(trashedIn(HOME)).toEqual(["advert"])
+})
+
+test("choices and sender ids from the client are validated", () => {
+  expect(validateRuleChoices([{ senderId: NEWS, rule: "person" }])).toEqual([{ senderId: NEWS, rule: "person" }])
+  expect(() => validateRuleChoices([{ senderId: NEWS, rule: "friend" }])).toThrow()
+  expect(validateSenderId(NEWS)).toBe(NEWS)
+  expect(validateSenderId("")).toBe("")
+  expect(() => validateSenderId({ senderId: NEWS })).toThrow()
+})

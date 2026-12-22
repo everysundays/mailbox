@@ -1,10 +1,12 @@
 import http from "node:http"
 import type { AddressInfo } from "node:net"
-import { json } from "node:stream/consumers"
+import { json, text as readText } from "node:stream/consumers"
 import type { FakeGmail } from "../gmail/fake-gmail"
 
 const MAILBOX_PATH = "/gmail/v1/users/me"
 const HTTP_ERROR = 500
+const UNSUBSCRIBE_PATH = "/unsubscribe/"
+const REFUSED_PATH = `${UNSUBSCRIBE_PATH}refused`
 
 function encoded(text: string) {
   return Buffer.from(text).toString("base64url")
@@ -53,7 +55,15 @@ async function answer(gmail: FakeGmail, request: http.IncomingMessage) {
 }
 
 export async function serveGmail(gmail: FakeGmail) {
+  const unsubscribed: Array<{ path: string; body: string }> = []
+  const unsubscribe = async (path: string, request: http.IncomingMessage, response: http.ServerResponse) => {
+    unsubscribed.push({ path, body: await readText(request) })
+    response.statusCode = path === REFUSED_PATH ? HTTP_ERROR : 200
+    response.end()
+  }
   const server = http.createServer((request, response) => {
+    const path = request.url ?? ""
+    if (path.startsWith(UNSUBSCRIBE_PATH)) return void unsubscribe(path, request, response)
     answer(gmail, request).then(
       (reply) => {
         response.setHeader("content-type", "application/json")
@@ -67,6 +77,7 @@ export async function serveGmail(gmail: FakeGmail) {
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   return {
+    unsubscribed,
     port: (server.address() as AddressInfo).port,
     stop: () => server.close(),
   }

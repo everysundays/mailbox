@@ -31,6 +31,7 @@ const fakeOAuth: OAuthClient = {
 
 const oneClickMessage = (id: string) =>
   fakeMessage(id, {
+    labelIds: [],
     headers: [
       { name: "From", value: `Shop <${NEWS_SENDER}>` },
       { name: "Subject", value: `Sale ${id}` },
@@ -58,59 +59,58 @@ async function connected(kindOf?: () => string) {
   return { accountId, post, source: createGmailSource(config, () => NOW, deps.apiFor, kindOf, undefined, post) }
 }
 
-test("sync stores List-Unsubscribe-Post and the new sender offers one-click", async () => {
+test("sync stores List-Unsubscribe-Post and the clear page offers one-click", async () => {
   const { accountId, source } = await connected(() => ADVERT_KIND)
   const [stored] = withStore(config.dataDir, accountId, (store) => store.messagesSince(0))
   expect(stored.listUnsubscribePost).toBe("List-Unsubscribe=One-Click")
-  const [sender] = await source.newSenders()
+  const [sender] = (await source.archiveSenders()).senders
   expect(sender.unsubscribe).toEqual({
     guarded: false,
     mailboxes: [{ account: FAKE_ADDRESS, way: "one-click", url: ONE_CLICK_URL }],
   })
 })
 
-test("one-click unsubscribe posts once, records the status in the account store and sets drop", async () => {
+test("one-click unsubscribe posts once, records the status in the account store and sets no rule", async () => {
   const { accountId, source, post } = await connected(() => ADVERT_KIND)
-  const result = await source.unsubscribe({ senderId: NEWS_SENDER, accounts: [FAKE_ADDRESS], dropAfter: true })
+  const result = await source.unsubscribe({ senderId: NEWS_SENDER, accounts: [FAKE_ADDRESS] })
   expect(post).toHaveBeenCalledExactlyOnceWith(ONE_CLICK_URL)
   expect(result.outcomes).toEqual([
     { account: FAKE_ADDRESS, way: "one-click", status: { state: "unsubscribed", at: NOW } },
   ])
   const statuses = withStore(config.dataDir, accountId, (store) => store.unsubscribeStatuses())
   expect(statuses.get(NEWS_SENDER)).toEqual({ state: "unsubscribed", at: NOW })
-  expect(withStore(config.dataDir, accountId, (store) => store.senderRules()).get(NEWS_SENDER)).toBe("drop")
+  expect(withStore(config.dataDir, accountId, (store) => store.senderRules()).size).toBe(0)
 })
 
 test("mail of unknown kind is never unsubscribed and gets no drop rule", async () => {
   const unknown = await connected()
-  expect((await unknown.source.newSenders())[0].unsubscribe.guarded).toBe(true)
-  await unknown.source.unsubscribe({ senderId: NEWS_SENDER, accounts: [FAKE_ADDRESS], dropAfter: true })
+  expect((await unknown.source.archiveSenders()).senders[0].unsubscribe.guarded).toBe(true)
+  await unknown.source.unsubscribe({ senderId: NEWS_SENDER, accounts: [FAKE_ADDRESS] })
   expect(unknown.post).not.toHaveBeenCalled()
   expect(withStore(config.dataDir, unknown.accountId, (store) => store.senderRules()).size).toBe(0)
 })
 
 test.each([PERSON_KIND, SUSPICIOUS_KIND, "ใบเสร็จ"])("mail the AI files as %s is never unsubscribed", async (kind) => {
   const { source, post } = await connected(() => kind)
-  expect((await source.newSenders())[0].unsubscribe.guarded).toBe(true)
-  await source.unsubscribe({ senderId: NEWS_SENDER, accounts: [FAKE_ADDRESS], dropAfter: false })
+  expect((await source.archiveSenders()).senders[0].unsubscribe.guarded).toBe(true)
+  await source.unsubscribe({ senderId: NEWS_SENDER, accounts: [FAKE_ADDRESS] })
   expect(post).not.toHaveBeenCalled()
 })
 
 test("a sender Lh replied to is never unsubscribed", async () => {
   gmail.messages.set("sent", fakeMessage("sent", { threadId: "thread-a", labelIds: ["SENT"] }))
   const replied = await connected(() => ADVERT_KIND)
-  const result = await replied.source.unsubscribe({ senderId: NEWS_SENDER, accounts: [FAKE_ADDRESS], dropAfter: false })
+  const result = await replied.source.unsubscribe({ senderId: NEWS_SENDER, accounts: [FAKE_ADDRESS] })
   expect(replied.post).not.toHaveBeenCalled()
   expect(result.outcomes[0].status).toMatchObject({ state: "failed", reason: "guarded" })
 })
 
 test("unsubscribe requests from the client are validated", () => {
-  expect(() => validateUnsubscribeRequest({ senderId: "x", accounts: "all", dropAfter: true })).toThrow()
-  expect(() => validateUnsubscribeRequest({ senderId: "", accounts: [], dropAfter: true })).toThrow()
-  expect(() => validateUnsubscribeRequest({ senderId: "x", accounts: [], url: "https://evil" })).toThrow()
-  expect(validateUnsubscribeRequest({ senderId: "x", accounts: ["a@example.com"], dropAfter: false, url: "https://evil" })).toEqual({
+  expect(() => validateUnsubscribeRequest({ senderId: "x", accounts: "all" })).toThrow()
+  expect(() => validateUnsubscribeRequest({ senderId: "", accounts: [] })).toThrow()
+  expect(() => validateUnsubscribeRequest({ senderId: "x", url: "https://evil" })).toThrow()
+  expect(validateUnsubscribeRequest({ senderId: "x", accounts: ["a@example.com"], url: "https://evil" })).toEqual({
     senderId: "x",
     accounts: ["a@example.com"],
-    dropAfter: false,
   })
 })

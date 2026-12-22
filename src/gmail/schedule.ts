@@ -15,7 +15,7 @@ import type { CommandOutcome } from "./commands"
 import { writeCommand } from "./commands"
 import { causeChain, isRateLimited } from "./errors"
 import { SENT_LABEL, TRASH_LABEL, onlySender, senderAddress } from "./message"
-import type { AccountStore, StoredMessage } from "./store"
+import type { AccountStore, CommandOrigin, StoredMessage } from "./store"
 import { hasStore, withExistingStore } from "./store"
 import type { SyncResult } from "./sync"
 import { listAccountIds, loadAccountFile } from "./tokens"
@@ -72,7 +72,13 @@ interface LockOwner {
   startedAt: number
 }
 
+export interface RulesOrder {
+  orderedBy: CommandOrigin
+  senderId?: string
+}
+
 const DROP_RULE = "drop"
+const WORKER_ORDER: RulesOrder = { orderedBy: "worker" }
 
 function repliedThreadsOf(messages: StoredMessage[]) {
   return new Set(
@@ -104,7 +110,11 @@ function isDropped(rules: Map<string, string>, message: StoredMessage) {
   return sender !== undefined && rules.get(sender) === DROP_RULE
 }
 
-function dropCandidates(store: AccountStore, kindOf: KindOf) {
+export function dropCandidates(
+  store: AccountStore,
+  kindOf: KindOf,
+  senderId?: string
+) {
   const rules = store.senderRules()
   const messages = store.messagesSince(0)
   const repliedThreads = repliedThreadsOf(messages)
@@ -117,6 +127,7 @@ function dropCandidates(store: AccountStore, kindOf: KindOf) {
         !gone.has(message.id) &&
         !message.labels.includes(TRASH_LABEL) &&
         !message.labels.includes(SENT_LABEL) &&
+        (senderId === undefined || onlySender(message.sender) === senderId) &&
         isDropped(rules, message)
     )
     .map((message) => ({
@@ -138,25 +149,25 @@ function logRuleTrash(
   store: AccountStore,
   deps: AccountDeps,
   accountId: string,
-  outcome: Pick<CommandOutcome, "count" | "failure">
+  outcome: Pick<CommandOutcome, "count" | "orderedBy" | "failure">
 ) {
   writeCommand(store, accountId, (deps.now ?? Date.now)(), {
     command: "rule-trash",
-    orderedBy: "worker",
     ...outcome,
   })
 }
 
 export function senderRulesStep(
   kindOf: KindOf = () => UNKNOWN_KIND,
-  log: (line: string) => void = console.log
+  log: (line: string) => void = console.log,
+  { orderedBy, senderId }: RulesOrder = WORKER_ORDER
 ): RulesStep {
   return async (deps, accountId) => {
     const { tokens } = loadAccountFile(deps.config.accountsDir, accountId)
     const api = deps.apiFor(tokens)
     const counts: RuleCounts = { trashed: 0, kept: 0, failed: 0 }
     const candidates = withExistingStore(deps.config.dataDir, accountId, (store) =>
-      dropCandidates(store, kindOf)
+      dropCandidates(store, kindOf, senderId)
     )
     let lastFailure: unknown
     const refused = (id: string) => (cause: unknown) => {
@@ -166,7 +177,7 @@ export function senderRulesStep(
       )
       log(causeChain(error))
       withExistingStore(deps.config.dataDir, accountId, (store) =>
-        logRuleTrash(store, deps, accountId, { count: 0, failure: error })
+        logRuleTrash(store, deps, accountId, { count: 0, orderedBy, failure: error })
       )
       counts.failed += 1
       lastFailure = cause
@@ -195,7 +206,7 @@ export function senderRulesStep(
         .then(() => true, refused(message.id))
       if (!moved) continue
       withExistingStore(deps.config.dataDir, accountId, (store) => {
-        logRuleTrash(store, deps, accountId, { count: 1 })
+        logRuleTrash(store, deps, accountId, { count: 1, orderedBy })
         saveTrashed(store, current)
       })
       counts.trashed += 1

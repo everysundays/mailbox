@@ -1,7 +1,7 @@
 import { ASK_MAX_CHARS, SUMMARY_MAX_CHARS } from "@/config"
 import { AUTOMATED_KINDS, GOVERNMENT_KIND, PERSON_KIND } from "@/mail/archive"
 import { FINANCE_KIND_NAMES } from "@/mail/finance"
-import { SENDER_RULES } from "@/mail/source"
+import { SUGGESTED_RULES } from "@/mail/source"
 import type { SenderRule } from "@/mail/source"
 import { oneLine, shortenAsk } from "@/mail/text"
 import { booleanField, choiceField, parseAnswer, stringField } from "./answer"
@@ -37,7 +37,7 @@ export const AI_KINDS: ReadonlyArray<string> = [
 
 const UNSURE = ""
 const SUMMARY_ATTEMPTS = 2
-const RULE_CHOICES: ReadonlyArray<SenderRule | typeof UNSURE> = [...SENDER_RULES, UNSURE]
+const RULE_CHOICES: ReadonlyArray<SenderRule | typeof UNSURE> = [...SUGGESTED_RULES, UNSURE]
 const THAI_LETTERS = /[\u0E00-\u0E7F]/g
 const LATIN_LETTERS = /[A-Za-z]/g
 const FIGURE = /\d+(?:[.,:/-]\d+)*/g

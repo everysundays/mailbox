@@ -6,7 +6,7 @@ import { movedAccounts, withStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 import { PLAIN_INSIGHTS, createGmailSource } from "@/mail/gmail-source"
 import type { MailSource } from "@/mail/source"
-import { isCurrentInsight, kindOfInsight, readAllAccounts, readInsights, readSuggestions, toAiMail } from "./insights"
+import { isCurrentInsight, kindOfInsight, readAllAccounts, readInsights, toAiMail } from "./insights"
 import { composeReply } from "./mail-ai"
 import type { AiRunner } from "./runner"
 import { claudeRunner } from "./runner"
@@ -17,7 +17,6 @@ export function createAiGmailSource(
 ): MailSource {
   const accountIds = listAccountIds(config.accountsDir)
   const insights = readAllAccounts(config.dataDir, accountIds, readInsights)
-  const suggestions = readAllAccounts(config.dataDir, accountIds, readSuggestions)
   return createGmailSource(
     config,
     now,
@@ -26,7 +25,6 @@ export function createAiGmailSource(
     {
       askOf: (message) => insights.get(message.id)?.summary || PLAIN_INSIGHTS.askOf(message),
       actionOf: (message) => insights.get(message.id)?.action ?? "",
-      suggestedFor: (senderId) => suggestions.get(senderId),
       isCurrent: (messageId) => isCurrentInsight(insights.get(messageId)),
     }
   )

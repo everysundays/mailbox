@@ -24,6 +24,8 @@ npm run typecheck
 npm test
 ```
 
+`npm test` opens the built app in Google Chrome, so Chrome has to be installed.
+
 The app lives under the base path `/mailbox` (set once in `src/base-path.ts`). Pages, assets, server functions and the API routes are all served under it.
 
 Both servers listen on 127.0.0.1 port 3000 only. If the port is taken they stop with an error instead of moving to another port.
