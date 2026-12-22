@@ -17,6 +17,8 @@
     "service:uninstall": "tsx scripts/service.ts uninstall",
     "web:install": "tsx scripts/service.ts install web",
     "web:uninstall": "tsx scripts/service.ts uninstall web",
+    "serve:install": "tsx scripts/serve.ts install",
+    "serve:uninstall": "tsx scripts/serve.ts uninstall",
     "icons": "tsx scripts/icons.ts"
   },
   "dependencies": {
