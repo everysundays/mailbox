@@ -384,8 +384,8 @@ export function createFixtureSource(
       snoozed.set(mailId, returnDay)
     },
     archiveSenders: async () => summarizeArchive(archive(), unsubscribeOf),
-    trashSender: async (senderId, { alwaysDrop }: TrashOptions = ALWAYS_DROP): Promise<TrashBatch> => {
-      const ids = trashableIds(archive(), senderId)
+    trashSender: async (senderId, { alwaysDrop, shownIds }: TrashOptions = ALWAYS_DROP): Promise<TrashBatch> => {
+      const ids = trashableIds(archive(), senderId, shownIds)
       trash.push(...ids)
       const previous = rules.find((r) => r.senderId === senderId)
       if (alwaysDrop) setRule(senderId, "drop")

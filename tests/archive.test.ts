@@ -16,6 +16,14 @@ const mail = (id: string, senderId: string, extra: Partial<ArchiveMail> = {}): A
   ...extra,
 })
 
+test("a tap moves only the mail the page showed, not mail that became free after that", async () => {
+  const source = createFixtureSource()
+  const [sender] = (await source.archiveSenders()).senders.filter(({ trashable }) => trashable.length > 1)
+  const shownIds = sender.trashable.slice(0, 1)
+  const batch = await source.trashSender(sender.id, { alwaysDrop: false, shownIds })
+  expect(batch.ids).toEqual(shownIds)
+})
+
 test("senders are ordered by count, most first", () => {
   const summary = summarizeArchive([mail("1", "a"), mail("2", "b"), mail("3", "b")])
   expect(summary.senders.map((s) => s.id)).toEqual(["b", "a"])

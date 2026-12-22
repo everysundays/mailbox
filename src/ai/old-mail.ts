@@ -1,10 +1,9 @@
 import type { AccountDeps } from "@/gmail/accounts"
 import { causeChain } from "@/gmail/errors"
-import { senderAddress } from "@/gmail/message"
 import type { AccountStore } from "@/gmail/store"
 import { hasStore, withExistingStore } from "@/gmail/store"
 import { UNKNOWN_KIND } from "@/mail/archive"
-import type { CallCounts, Log } from "./calls"
+import type { Log } from "./calls"
 import { countCalls, saveProgress, stopWhenLate } from "./calls"
 import type { AiConfig } from "./config"
 import {
@@ -21,6 +20,10 @@ import { inTurns, isLive, recentSince } from "./selection"
 
 const BATCH_SIZES = [100, 100, 25, 5, 1]
 const DIGITS = /\d+/g
+const TRIAL_HEAD: MailHead = {
+  from: "Weekly News <news@example.com>",
+  subject: "This week",
+}
 
 interface OldMail {
   accountId: string
@@ -30,11 +33,6 @@ interface OldMail {
 }
 
 type LookAlikes = Array<OldMail>
-
-export interface SortResult {
-  calls: CallCounts
-  unanswered: Array<LookAlikes>
-}
 
 function unsortedMail(
   store: AccountStore,
@@ -64,7 +62,7 @@ function unsortedMail(
 }
 
 function headKey({ from, subject }: MailHead) {
-  return JSON.stringify([senderAddress(from), subject.replace(DIGITS, "0")])
+  return JSON.stringify([from, subject.replace(DIGITS, "0")])
 }
 
 function groupLookAlikes(mails: Array<OldMail>): Array<LookAlikes> {
@@ -124,7 +122,7 @@ function saveKind(deps: AccountDeps, mails: Array<OldMail>, kind: string, log: L
   )
 }
 
-export function saveFailedSort(deps: AccountDeps, groups: Array<LookAlikes>, log: Log) {
+function saveFailedSort(deps: AccountDeps, groups: Array<LookAlikes>, log: Log) {
   groups.forEach((group) => {
     const tries = triesOf(group) + 1
     if (tries >= BATCH_SIZES.length) return saveKind(deps, group, UNKNOWN_KIND, log)
@@ -158,6 +156,14 @@ function readUnsorted(deps: AccountDeps, accountIds: Array<string>, log: Log) {
   })
 }
 
+async function answersTrial(runner: AiRunner, isLate: () => boolean) {
+  if (isLate()) return false
+  return sortByHead(runner, [TRIAL_HEAD]).then(
+    () => true,
+    () => false
+  )
+}
+
 export async function sortOldMail(
   runner: AiRunner,
   deps: AccountDeps,
@@ -165,11 +171,11 @@ export async function sortOldMail(
   config: AiConfig,
   isLate: () => boolean,
   log: Log
-): Promise<SortResult> {
+): Promise<void> {
   const { calls, counted } = countCalls(runner)
   const unanswered: Array<LookAlikes> = []
   const unsorted = readUnsorted(deps, accountIds, log)
-  if (unsorted.length === 0) return { calls, unanswered }
+  if (unsorted.length === 0) return
   const batches = batchesOf(groupLookAlikes(unsorted)).slice(0, config.sortCallsPerRound)
   let sorted = 0
   for (const planned of batches) {
@@ -196,5 +202,7 @@ export async function sortOldMail(
   log(
     `AI sorted ${sorted} old mails with ${calls.answered + calls.failed} calls, ${unsorted.length - sorted} left`
   )
-  return { calls, unanswered }
+  if (unanswered.length === 0) return
+  if (calls.answered > 0 || (await answersTrial(counted, isLate)))
+    saveFailedSort(deps, unanswered, log)
 }

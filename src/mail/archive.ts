@@ -40,6 +40,7 @@ export interface ArchiveSender {
   count: number
   unread: number
   kept: number
+  trashable: Array<string>
   accounts: Array<string>
   preview: Array<string>
   unsubscribe: SenderUnsubscribe
@@ -60,6 +61,7 @@ export interface TrashBatch {
 
 export interface TrashOptions {
   alwaysDrop: boolean
+  shownIds?: Array<string>
 }
 
 export const ALWAYS_DROP: TrashOptions = { alwaysDrop: true }
@@ -86,15 +88,17 @@ const guardOnly: UnsubscribeLookup = (_senderId, mails) => ({ guarded: isGuarded
 
 function toSender(mails: Array<ArchiveMail>, unsubscribeOf: UnsubscribeLookup): ArchiveSender {
   const [first] = mails
+  const trashable = mails.filter((m) => !isGuarded(m))
   return {
     id: first.senderId,
     name: first.senderName,
     kind: first.kind,
     count: mails.length,
     unread: mails.filter((m) => m.unread).length,
-    kept: mails.filter(isGuarded).length,
+    kept: mails.length - trashable.length,
+    trashable: trashable.map((m) => m.id),
     accounts: [...new Set(mails.map((m) => m.account))],
-    preview: mails.filter((m) => !isGuarded(m)).slice(0, PREVIEW_SIZE).map((m) => m.subject),
+    preview: trashable.slice(0, PREVIEW_SIZE).map((m) => m.subject),
     unsubscribe: unsubscribeOf(first.senderId, mails),
   }
 }
@@ -102,7 +106,9 @@ function toSender(mails: Array<ArchiveMail>, unsubscribeOf: UnsubscribeLookup): 
 export function summarizeArchive(mails: Array<ArchiveMail>, unsubscribeOf: UnsubscribeLookup = guardOnly): ArchiveSummary {
   const bySender = new Map<string, Array<ArchiveMail>>()
   mails.forEach((mail) => {
-    bySender.set(mail.senderId, [...(bySender.get(mail.senderId) ?? []), mail])
+    const sender = bySender.get(mail.senderId)
+    if (sender) sender.push(mail)
+    else bySender.set(mail.senderId, [mail])
   })
   return {
     total: mails.length,
@@ -111,12 +117,19 @@ export function summarizeArchive(mails: Array<ArchiveMail>, unsubscribeOf: Unsub
   }
 }
 
-export function trashableIds(mails: Array<ArchiveMail>, senderId: string): Array<string> {
-  return mails.filter((m) => m.senderId === senderId && !isGuarded(m)).map((m) => m.id)
+export function trashableIds(
+  mails: Array<ArchiveMail>,
+  senderId: string,
+  shownIds?: Array<string>
+): Array<string> {
+  const shown = shownIds && new Set(shownIds)
+  return mails
+    .filter((m) => m.senderId === senderId && !isGuarded(m) && (!shown || shown.has(m.id)))
+    .map((m) => m.id)
 }
 
 export function trashCount(sender: ArchiveSender) {
-  return sender.count - sender.kept
+  return sender.trashable.length
 }
 
 export function restorableIds(

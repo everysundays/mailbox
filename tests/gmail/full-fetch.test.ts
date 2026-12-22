@@ -294,7 +294,8 @@ test("many broken mails at the front of the queue do not hold back the rest for 
   failFor(...broken)
   await expect(syncAccount(deps, accountId)).rejects.toThrow(/Sync failed/)
   expect(fetchedSince(0)).toBe(5)
-  await expect(syncAccount(deps, accountId)).rejects.toThrow(/Sync failed/)
+  const next = await syncAccount(deps, accountId)
+  expect(next?.passedOver).toBe(broken.length)
   expect(storedIds()).toEqual(IDS)
 })
 

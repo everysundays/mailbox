@@ -62,10 +62,10 @@ The link is `https://<host>:5443/mailbox`, open inside the tailnet only. `tailsc
 
 ## A round
 
-1. Every account gets the changes since its last round, new mail first. Together they take at most a quarter of the 15 minutes; changes left over stay in `fetch_queue`.
+1. Every account gets the changes since its last round, new mail first. Together they take about a quarter of the 15 minutes; changes left over stay in `fetch_queue`.
 2. Older mail is fetched until minute 12, every account at the same time, at most 150 mails a minute for each, half of what Gmail allows. All of it is stored, over as many rounds as it takes. Once a day the list of Gmail is compared again with what is stored.
 3. Meanwhile `claude` reads the mail of the last 7 days (`MAILBOX_RECENT_DAYS`), 3 at a time, newest first, in turn with mail that failed before.
-4. Next to that it sorts older mail by sender and subject only, 100 lines a call and at most 4 calls a round. Mails of one sender whose subjects differ only in numbers are one line. A line without a usable answer is asked again in smaller calls, and after the fifth time its kind stays unknown.
+4. Next to that it sorts older mail by sender and subject only, 100 lines a call and at most 4 calls a round. Mails with the same sender line whose subjects differ only in numbers are one line. A line without a usable answer is asked again in smaller calls, and after the fifth time its kind stays unknown.
 5. Always-delete rules run last, for an account whose changes are all fetched. They, and the senders the first page offers to clear, never use a kind guessed from sender and subject; the clear page does, and keeps mail without a kind.
 
 No `claude` call starts in the last 3 minutes before the next round; what is left waits for a later one. `data/sync.log` tells for every round how many mails Gmail lists, how many are left to fetch, and how many are left to read and to sort.

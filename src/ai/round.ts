@@ -27,7 +27,7 @@ import {
 } from "./insights"
 import { classify, suggestRule, summarize } from "./mail-ai"
 import type { AiSender } from "./mail-ai"
-import { saveFailedSort, sortOldMail } from "./old-mail"
+import { sortOldMail } from "./old-mail"
 import type { AiRunner } from "./runner"
 import { inTurns, isLive, recentSince } from "./selection"
 
@@ -234,7 +234,7 @@ async function readNewMail(
     found.flatMap((account) => account.senders)
   )
   const waiting = [...mails, ...senders]
-  if (waiting.length === 0) return false
+  if (waiting.length === 0) return
   log(`AI starts: ${waiting.length} mails and senders`)
   const unread = found.reduce((sum, account) => sum + account.unread, 0)
   const read = new Set<ReadingTask>()
@@ -280,7 +280,6 @@ async function readNewMail(
     const state = calls.answered === 0 ? "failing" : "ok"
     saveProgress(deps, accountId, (store) => saveAiState(store, state), log)
   }
-  return [...accounts.values()].some(({ calls }) => calls.answered > 0)
 }
 
 export function aiReadingStep(
@@ -291,12 +290,10 @@ export function aiReadingStep(
 ): ReadingStep {
   return async (deps, accountIds, roundStartedAt) => {
     const isLate = lateCheck(deps, config, roundStartedAt)
-    const [readerAnswered, { calls, unanswered }] = await Promise.all([
+    await Promise.all([
       readNewMail(runner, deps, accountIds, config, isLate, log),
       sortOldMail(sortRunner, deps, accountIds, config, isLate, log),
     ])
-    if (readerAnswered || calls.answered > 0)
-      saveFailedSort(deps, unanswered, log)
   }
 }
 

@@ -174,6 +174,36 @@ test("while claude is down no old mail is given up, and all of it is sorted when
   expect(Object.values(guesses())).toEqual(Array(150).fill(ADVERT))
 })
 
+test("while only the model that sorts is down, old mail is not given up", async () => {
+  oldMail(...differentSubjects(150))
+  oldMail(["recent", `Shop <${SHOP}>`, "Hello", { internalDate: String(NOW - DAY) }])
+  for (let turn = 0; turn < 6; turn++) {
+    await round((prompt) => {
+      if (isSort(prompt)) throw new Error("the model is overloaded")
+      return prompt.includes("Say in Thai") ? { summary: "สรุป" } : { kind: "ใบเสร็จ", action: "", suspicious: false, rule: "" }
+    })
+  }
+  expect(guesses()).toEqual({})
+  expect(read(readSortTries).size).toBe(0)
+})
+
+test("a mail claude never answers for is given up as unknown, also when it is the last one", async () => {
+  oldMail(["bad", `Shop <${SHOP}>`, "poison"])
+  for (let turn = 0; turn < 5; turn++) {
+    await round((prompt) => {
+      if (prompt.includes("poison")) throw new Error("refused")
+      return sortAs(() => ADVERT)(prompt)
+    })
+  }
+  expect(guesses()).toEqual({ bad: "" })
+})
+
+test("a mail with the same address but another sender name does not decide the kind of the others", async () => {
+  oldMail(["bank", "Bank <info@bank.example.test>", "Statement 1"], ["forged", "Win now <info@bank.example.test>", "Statement 2"])
+  await round(sortAs((head) => (head.startsWith("Win") ? ADVERT : "ธนาคาร")))
+  expect(guesses()).toEqual({ bank: "ธนาคาร", forged: ADVERT })
+})
+
 test("a kind guessed from sender and subject never lets an always-delete rule trash a mail", async () => {
   saveSenderRules(config.dataDir, [[SHOP, "drop"]])
   oldMail(...differentSubjects(3))

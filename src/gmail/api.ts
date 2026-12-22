@@ -63,6 +63,7 @@ export const MESSAGE_HEADERS = [
   "Reply-To",
 ]
 const PAGE_SIZE = 500
+const READ_OPTIONS = { timeout: 30_000 }
 
 function toHeaders(headers: gmail_v1.Schema$MessagePartHeader[] | undefined) {
   return (headers ?? []).map((header) => ({
@@ -110,18 +111,17 @@ export function createGmailApi(auth: OAuth2Client): GmailApi {
   const userId = "me"
   return {
     async getProfile() {
-      const { data } = await gmail.users.getProfile({ userId })
+      const { data } = await gmail.users.getProfile({ userId }, READ_OPTIONS)
       return {
         emailAddress: data.emailAddress ?? "",
         historyId: data.historyId ?? "",
       }
     },
     async listMessageIds(pageToken) {
-      const { data } = await gmail.users.messages.list({
-        userId,
-        pageToken,
-        maxResults: PAGE_SIZE,
-      })
+      const { data } = await gmail.users.messages.list(
+        { userId, pageToken, maxResults: PAGE_SIZE },
+        READ_OPTIONS
+      )
       return {
         ids: (data.messages ?? []).flatMap((message) =>
           message.id ? [message.id] : []
@@ -143,29 +143,36 @@ export function createGmailApi(auth: OAuth2Client): GmailApi {
       return data.id ?? ""
     },
     async getMessage(id) {
-      const { data } = await gmail.users.messages.get({
-        userId,
-        id,
-        format: "metadata",
-        metadataHeaders: MESSAGE_HEADERS,
-      })
+      const { data } = await gmail.users.messages.get(
+        {
+          userId,
+          id,
+          format: "metadata",
+          metadataHeaders: MESSAGE_HEADERS,
+        },
+        READ_OPTIONS
+      )
       return toMessage(data)
     },
     async getMessageBody(id) {
-      const { data } = await gmail.users.messages.get({ userId, id, format: "full" })
+      const { data } = await gmail.users.messages.get(
+        { userId, id, format: "full" },
+        READ_OPTIONS
+      )
       return messageBody(data.payload)
     },
     async threadLabels(threadId) {
-      const { data } = await gmail.users.threads.get({ userId, id: threadId, format: "minimal" })
+      const { data } = await gmail.users.threads.get(
+        { userId, id: threadId, format: "minimal" },
+        READ_OPTIONS
+      )
       return (data.messages ?? []).flatMap((message) => message.labelIds ?? [])
     },
     async listHistory(startHistoryId, pageToken) {
-      const { data } = await gmail.users.history.list({
-        userId,
-        startHistoryId,
-        pageToken,
-        maxResults: PAGE_SIZE,
-      })
+      const { data } = await gmail.users.history.list(
+        { userId, startHistoryId, pageToken, maxResults: PAGE_SIZE },
+        READ_OPTIONS
+      )
       return toHistoryPage(data)
     },
   }

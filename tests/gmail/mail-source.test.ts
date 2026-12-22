@@ -167,6 +167,17 @@ test("gmail archive trashes a sender, keeps replied threads, and undo restores",
   expect((await source.newSenders()).map((s) => s.id)).toEqual([NEWS_SENDER])
 })
 
+test("gmail trash moves only the mails the page showed", async () => {
+  gmail.messages.clear()
+  ;["a1", "a2"].forEach((id) =>
+    gmail.messages.set(id, fakeMessage(id, { labelIds: ARCHIVED }))
+  )
+  const { source } = await connectedSource(() => ADVERT_KIND)
+  const batch = await source.trashSender(NEWS_SENDER, { alwaysDrop: false, shownIds: ["a1"] })
+  expect(batch.ids).toEqual(["a1"])
+  expect(gmail.messages.get("a2")?.labelIds).not.toContain("TRASH")
+})
+
 test("gmail trash without always drop moves the mail but sets no rule", async () => {
   gmail.messages.clear()
   ;["a1", "a2"].forEach((id) =>
@@ -186,6 +197,9 @@ test("gmail trash without always drop moves the mail but sets no rule", async ()
 
 test("trash requests from the client are validated", () => {
   expect(validateTrashRequest({ senderId: "x", alwaysDrop: false })).toEqual({ senderId: "x", alwaysDrop: false })
+  const shown = { senderId: "x", alwaysDrop: true, shownIds: ["a"] }
+  expect(validateTrashRequest(shown)).toEqual(shown)
+  expect(() => validateTrashRequest({ ...shown, shownIds: [1] })).toThrow()
   expect(() => validateTrashRequest({ senderId: "", alwaysDrop: true })).toThrow()
   expect(() => validateTrashRequest({ senderId: "x", alwaysDrop: "no" })).toThrow()
   expect(() => validateTrashRequest("x")).toThrow()

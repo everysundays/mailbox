@@ -15,7 +15,7 @@ import type { CommandOutcome } from "./commands"
 import { writeCommand } from "./commands"
 import { causeChain, isRateLimited } from "./errors"
 import { SENT_LABEL, TRASH_LABEL, onlySender, senderAddress } from "./message"
-import type { FetchLimits } from "./pace"
+import type { FetchLimits, Pace } from "./pace"
 import { createPace, limitsUntil } from "./pace"
 import type { AccountStore, CommandOrigin, StoredMessage } from "./store"
 import { hasStore, withExistingStore } from "./store"
@@ -296,7 +296,7 @@ interface FetchedAccount {
   accountId: string
   state: AccountOutcome["state"]
   complete: boolean
-  waitTurn: FetchLimits["waitTurn"]
+  pace: Pace
 }
 
 async function fetchAccount(
@@ -306,15 +306,15 @@ async function fetchAccount(
   log: (line: string) => void
 ): Promise<FetchedAccount> {
   const now = deps.now ?? Date.now
-  const waitTurn = createPace(deps)
+  const pace = createPace(deps)
   const ended = (state: AccountOutcome["state"], complete = false) => ({
     accountId,
     state,
     complete,
-    waitTurn,
+    pace,
   })
   try {
-    const limits = limitsUntil(waitTurn, now() + shareMs, now)
+    const limits = limitsUntil(pace, now() + shareMs, now)
     const result = await (deps.syncOne ?? syncAccount)(deps, accountId, limits)
     if (result === undefined) {
       log(`account ${accountId}: needs login, skipped`)
@@ -338,11 +338,11 @@ async function fetchRest(
   until: number,
   log: (line: string) => void
 ): Promise<FetchedAccount> {
-  const { accountId, state, waitTurn } = account
+  const { accountId, state, pace } = account
   if (state !== "synced" || !hasStore(deps.config.dataDir, accountId))
     return account
   try {
-    const limits = limitsUntil(waitTurn, until, deps.now)
+    const limits = limitsUntil(pace, until, deps.now)
     const { queueLeft, missing } = await fetchOlderMail(deps, accountId, limits)
     if (missing)
       log(

@@ -20,6 +20,8 @@ const SYNC_ERROR_KEY = "sync_error"
 const LAST_SYNC_KEY = "last_sync_at"
 const HEARTBEAT_KEY = "heartbeat_at"
 const ALL_FETCHED_KEY = "all_fetched_at"
+const FAILED = "1"
+const FAILED_FETCH_PREFIX = "fetch_failed:"
 const AFTER_EVERY_KEY = "\u{10ffff}"
 
 export interface StoredMessage {
@@ -305,6 +307,7 @@ export class AccountStore {
   }
 
   private leaveQueue(id: string) {
+    this.putMeta(`${FAILED_FETCH_PREFIX}${id}`, undefined)
     const { changes } = this.db
       .prepare("DELETE FROM fetch_queue WHERE account = ? AND message_id = ?")
       .run(this.account, id)
@@ -317,7 +320,12 @@ export class AccountStore {
       this.db
         .prepare("INSERT INTO fetch_queue (account, message_id) VALUES (?, ?)")
         .run(this.account, id)
+      this.putMeta(`${FAILED_FETCH_PREFIX}${id}`, FAILED)
     })
+  }
+
+  failedFetches(): Set<string> {
+    return new Set(this.metaByPrefix(FAILED_FETCH_PREFIX).keys())
   }
 
   markGone(id: string) {
@@ -347,6 +355,7 @@ export class AccountStore {
           "DELETE FROM fetch_queue WHERE account = ? AND message_id = ? AND gone = 1"
         )
         .run(this.account, id)
+      this.putMeta(`${FAILED_FETCH_PREFIX}${id}`, undefined)
       if (Number(changes) > 0) this.removeMessage(id)
     })
   }

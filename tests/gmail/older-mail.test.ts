@@ -167,6 +167,24 @@ test("old mail that cannot be fetched holds back neither the rest nor the accoun
   expect(rulesRan).toBe(1)
 })
 
+test("mails all over the mailbox that always fail hold back neither the rest nor new mail, and health stays right", async () => {
+  useMailbox(3000)
+  const broken = new Set([100, 700, 1300, 1900, 2500, 2900].map((index) => `mail-${index}`))
+  const getMessage = gmail.getMessage
+  gmail.getMessage = (id) => {
+    if (broken.has(id)) return Promise.reject(Object.assign(new Error("Backend Error"), { status: 500 }))
+    return getMessage(id)
+  }
+  for (let turn = 0; turn < 6; turn++) {
+    arrive(`new-${turn}`)
+    const { result } = await round()
+    expect(result.state === "done" && result.accounts[0].state).toBe("synced")
+    expect(storedIds()).toContain(`new-${turn}`)
+    expect(healthReport(config, "commit", clock.now()).healthy).toBe(true)
+  }
+  expect(storedIds()).toHaveLength(3000 - broken.size + 6)
+})
+
 test("a refusal of Gmail stops old mail for this round only, and the account stays healthy", async () => {
   useMailbox(1000)
   const getMessage = gmail.getMessage
@@ -216,6 +234,78 @@ test("a finished mailbox is listed again only after a day, and what is missing t
   await round()
   expect(listings()).toBeGreaterThan(mark)
   expect(storedIds()).toContain("missed")
+})
+
+test("new mail is fetched before mails that are asked for a second time after a 404", async () => {
+  useMailbox(400)
+  await round()
+  stored((store) => [...gmail.messages.keys()].forEach((id) => store.markGone(id)))
+  arrive("new")
+  const mark = fetchedAt.length
+  await round()
+  expect(fetchedAt[mark].id).toBe("new")
+  expect(storedIds()).toHaveLength(401)
+})
+
+test("an old mail that answers 404 is asked for once more in a later round, then no more", async () => {
+  useMailbox(700)
+  gmail.messages.delete("mail-650")
+  const listMessageIds = gmail.listMessageIds.bind(gmail)
+  gmail.listMessageIds = async (pageToken) => {
+    const page = await listMessageIds(pageToken)
+    return page.nextPageToken ? page : { ...page, ids: [...page.ids, "mail-650"] }
+  }
+  await round()
+  expect(stored((store) => store.goneIds())).toEqual(["mail-650"])
+  await round()
+  expect(stored((store) => store.goneIds())).toEqual([])
+  expect(fetchedAt.filter(({ id }) => id === "mail-650")).toHaveLength(2)
+})
+
+test("a mail stored while older mail is fetched is not written over by an older answer", () => {
+  const mail = toStoredMessage(fakeMessage("a", { labelIds: ["TRASH"] }))
+  stored((store) => {
+    store.upsertMessage(mail)
+    store.saveMissing(toStoredMessage(fakeMessage("a")))
+    expect(store.messageById("a")).toEqual(mail)
+  })
+})
+
+test("after an expired history all mail is compared with the list again at once", async () => {
+  useMailbox(600)
+  await round()
+  gmail.historyFailure = Object.assign(new Error("gone"), { status: 404 })
+  gmail.messages = new Map([...gmail.messages, ["late", fakeMessage("late")]])
+  gmail.historyId = "300"
+  await round()
+  expect(storedIds()).toContain("late")
+})
+
+test("seven accounts with a long queue keep the fetching before claude within a quarter of the round", async () => {
+  useMailbox(3000)
+  const others = Array.from({ length: 6 }, (_, index) => `other-${index}@example.test`)
+  others.forEach((address) =>
+    saveAccountFile(
+      config.accountsDir,
+      { accountId: accountIdFor(address), emailAddress: address, tokens: { access_token: address } },
+      START
+    )
+  )
+  let readAt = 0
+  await clock.run(
+    runRound({
+      config,
+      apiFor: () => gmail,
+      now: clock.now,
+      pause: clock.pause,
+      log: () => undefined,
+      applyRules: countRules,
+      readStored: async () => {
+        readAt = clock.now()
+      },
+    })
+  )
+  expect((readAt - START) / MINUTE).toBeLessThan(4)
 })
 
 test("old mail nobody has sorted is not trashed by an always-delete rule", async () => {

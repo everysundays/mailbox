@@ -11,7 +11,7 @@ export const MAILS_PER_MINUTE =
 export type Pause = (ms: number) => Promise<unknown>
 
 export interface FetchLimits {
-  waitTurn: () => Promise<void>
+  waitTurn: () => Promise<boolean>
   isOver: () => boolean
 }
 
@@ -20,24 +20,31 @@ export interface Clock {
   pause?: Pause
 }
 
-export function createPace({ now = Date.now, pause = sleep }: Clock) {
+export type Pace = (until: number) => Promise<boolean>
+
+export function createPace({ now = Date.now, pause = sleep }: Clock): Pace {
   const starts: number[] = []
-  return async () => {
-    const oldest = starts.length < MAILS_PER_MINUTE ? undefined : starts.shift()
-    const wait = oldest === undefined ? 0 : oldest + MINUTE_MS - now()
+  return async (until) => {
+    const wait =
+      starts.length < MAILS_PER_MINUTE
+        ? 0
+        : Math.max(0, starts[0] + MINUTE_MS - now())
+    if (now() + wait >= until) return false
     if (wait > 0) await pause(wait)
+    if (starts.length === MAILS_PER_MINUTE) starts.shift()
     starts.push(now())
+    return true
   }
 }
 
 export function limitsUntil(
-  waitTurn: FetchLimits["waitTurn"],
+  pace: Pace,
   until: number,
   now: () => number = Date.now
 ): FetchLimits {
-  return { waitTurn, isOver: () => now() >= until }
+  return { waitTurn: () => pace(until), isOver: () => now() >= until }
 }
 
 export function paceOnly(clock: Clock): FetchLimits {
-  return { waitTurn: createPace(clock), isOver: () => false }
+  return limitsUntil(createPace(clock), Infinity, clock.now)
 }

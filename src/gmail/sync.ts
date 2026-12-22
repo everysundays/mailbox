@@ -4,7 +4,7 @@ import type { FetchLimits } from "./pace"
 import type { AccountStore, StoredMessage } from "./store"
 import { toStoredMessage } from "./store"
 
-const MAX_FAILURES_IN_A_ROW = 5
+const MAX_NEW_FAILURES_IN_A_ROW = 5
 const NEWEST_QUEUED = 500
 
 export type SyncKind = "full" | "incremental"
@@ -62,23 +62,22 @@ async function fetchEach(
   { save, missing }: FetchHandlers
 ) {
   const counts = { fetched: 0, missing: 0, passedOver: 0, waiting: ids.length }
-  let failuresInARow = 0
+  const failedBefore = store.failedFetches()
+  let newFailuresInARow = 0
   for (const id of ids) {
-    if (limits.isOver()) break
-    await limits.waitTurn()
-    if (limits.isOver()) break
+    if (!(await limits.waitTurn())) break
     const answer = await fetchMessage(api, id).catch((error: Error) => error)
     if (answer instanceof Error) {
       if (refusesEveryMessage(answer.cause)) throw answer
       store.queueLast(id)
       counts.waiting -= 1
       counts.passedOver += 1
-      failuresInARow += 1
-      if (failuresInARow === MAX_FAILURES_IN_A_ROW) throw answer
+      if (!failedBefore.has(id)) newFailuresInARow += 1
+      if (newFailuresInARow === MAX_NEW_FAILURES_IN_A_ROW) throw answer
       continue
     }
     counts.waiting -= 1
-    failuresInARow = 0
+    newFailuresInARow = 0
     if (answer) {
       save(toStoredMessage(answer))
       counts.fetched += 1
@@ -98,6 +97,10 @@ export async function fetchQueued(
 ) {
   const stillGone = new Set(store.goneIds())
   const save = (message: StoredMessage) => store.saveQueued(message)
+  const first = await fetchEach(api, store, store.queuedIds(), limits, {
+    save,
+    missing: (id) => store.markGone(id),
+  })
   const again = await fetchEach(
     api,
     store,
@@ -105,10 +108,6 @@ export async function fetchQueued(
     limits,
     { save, missing: (id) => store.deleteGone(id) }
   )
-  const first = await fetchEach(api, store, store.queuedIds(), limits, {
-    save,
-    missing: (id) => store.markGone(id),
-  })
   return {
     fetched: again.fetched + first.fetched,
     deleted: again.missing,
