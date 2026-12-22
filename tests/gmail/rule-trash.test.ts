@@ -174,6 +174,8 @@ test.each([
   ["a comment that never closes", `friend@example.test (<${SHOP}>`],
   ["a bare address after it", `News <${SHOP}> friend@example.test`],
   ["a bare address before it", `friend@example.test <${SHOP}>`],
+  ["a second address between comments with escapes", `News <${SHOP}>, (\\)") friend@example.test ("\\()`],
+  ["a second address with a space before its at sign", `"friend" @example.test, ${SHOP}`],
   ["a quote that never closes", `"Friend <${SHOP}>`],
   ["a quoted mailbox before it", `"friend"@example.test <${SHOP}>`],
 ])("a sender that only looks like the always delete one is not touched: %s", async (_case, from) => {
@@ -187,6 +189,7 @@ test.each([
   ["a quoted name", `"News, the <shop> (daily)" <${SHOP}>`],
   ["a name with a comma and no quotes", `Shop, News <${SHOP}>`],
   ["its own address as the name", `${SHOP} <${SHOP}>`],
+  ["its own address in apostrophes as the name", `'${SHOP}' <${SHOP}>`],
   ["a comment", `${SHOP} (News, daily)`],
   ["a comment after the name", `News (daily) <${SHOP}>`],
   ["an at sign in the name", `News @shop <${SHOP}>`],
@@ -220,7 +223,7 @@ test.each([`\\"`, `"`, "(", "<", "<a>", "()", "a@", "a@b ", `("`, "a"])("a long 
   senderAddress(`"${part.repeat(300_000)}`)
   senderAddress(part.repeat(300_000))
   onlySender(`"${part.repeat(300_000)}`)
-  onlySender(part.repeat(1000).slice(0, 1999))
+  onlySender(part.repeat(10_000).slice(0, 9999))
   expect(performance.now() - started).toBeLessThan(1000)
 })
 
