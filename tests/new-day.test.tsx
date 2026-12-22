@@ -6,10 +6,12 @@ import { getRouter } from "@/router"
 
 vi.mock("@/mail/source-name", () => ({ configuredSourceName: async () => "fixtures" }))
 
+let router: ReturnType<typeof getRouter>
+
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-20T12:00:00+07:00") })
   await getMailSource().snooze("p1", "2026-12-21")
-  const router = getRouter()
+  router = getRouter()
   router.update({ ...router.options, history: createMemoryHistory({ initialEntries: ["/"] }) })
   render(<RouterProvider router={router} />)
   await screen.findAllByTestId("person-card")
@@ -66,4 +68,12 @@ test("a reply being typed is kept when its mail would leave the page on the new 
   fireEvent.change(field, { target: { value: "" } })
   await openAgainAt("2026-12-21T07:01:00+07:00")
   await waitFor(() => expect(screen.queryAllByTestId("person-card")).toEqual([]))
+})
+
+test("a page loaded by the เมล tab takes the place of the one loaded on the new day", async () => {
+  await openAgainAt("2026-12-21T07:00:00+07:00")
+  await waitFor(() => expect(cardNames()).toEqual(["คุณนิด", "คุณต้น"]))
+  await getMailSource().snooze("p1", "2026-12-24")
+  await act(() => router.invalidate())
+  await waitFor(() => expect(cardNames()).toEqual(["คุณต้น"]))
 })
