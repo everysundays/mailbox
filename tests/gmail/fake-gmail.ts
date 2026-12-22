@@ -99,6 +99,13 @@ export class FakeGmail implements GmailApi {
     return this.bodies.get(id) ?? ""
   }
 
+  async threadLabels(threadId: string) {
+    this.guard("threadLabels")
+    return [...this.messages.values()]
+      .filter((message) => message.threadId === threadId)
+      .flatMap((message) => message.labelIds)
+  }
+
   async listHistory(_startHistoryId: string, pageToken?: string) {
     this.guard("listHistory")
     if (this.historyFailure) throw this.historyFailure

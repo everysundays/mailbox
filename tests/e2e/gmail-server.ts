@@ -27,12 +27,17 @@ async function historyReply(gmail: FakeGmail, start: string, pageToken?: string)
   }
 }
 
+async function threadReply(gmail: FakeGmail, threadId: string) {
+  return { id: threadId, messages: [{ labelIds: await gmail.threadLabels(threadId) }] }
+}
+
 async function answer(gmail: FakeGmail, url: URL) {
   const [resource, id, action] = url.pathname.slice(MAILBOX_PATH.length + 1).split("/")
   const pageToken = url.searchParams.get("pageToken") ?? undefined
   if (resource === "profile") return gmail.getProfile()
   if (resource === "history")
     return historyReply(gmail, url.searchParams.get("startHistoryId") ?? "", pageToken)
+  if (resource === "threads") return threadReply(gmail, id)
   if (action === "trash") return gmail.trashMessage(id).then(() => ({ id }))
   if (id) return messageReply(gmail, id, url.searchParams.get("format"))
   const { ids, nextPageToken } = await gmail.listMessageIds(pageToken)
