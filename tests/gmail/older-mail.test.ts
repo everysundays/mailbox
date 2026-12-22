@@ -185,6 +185,28 @@ test("mails all over the mailbox that always fail hold back neither the rest nor
   expect(storedIds()).toHaveLength(3000 - broken.size + 6)
 })
 
+test("while Gmail answers for no mail the alert comes, also with few new mails a round, and nothing is lost", async () => {
+  useMailbox(100)
+  await round()
+  const getMessage = gmail.getMessage
+  gmail.getMessage = () => Promise.reject(Object.assign(new Error("Backend Error"), { status: 503 }))
+  const healthy: Array<boolean> = []
+  for (let turn = 0; turn < 6; turn++) {
+    const ids = [0, 1, 2].map((index) => `new-${turn}-${index}`)
+    ids.forEach(arrive)
+    gmail.history = [{ historyId: gmail.historyId, changedIds: ids, deletedIds: [] }]
+    await round()
+    healthy.push(healthReport(config, "commit", clock.now()).healthy)
+  }
+  expect(healthy[0]).toBe(true)
+  expect(healthy.slice(3)).toEqual([false, false, false])
+  gmail.getMessage = getMessage
+  gmail.history = []
+  await round()
+  expect(storedIds()).toHaveLength(118)
+  expect(healthReport(config, "commit", clock.now()).healthy).toBe(true)
+})
+
 test("a refusal of Gmail stops old mail for this round only, and the account stays healthy", async () => {
   useMailbox(1000)
   const getMessage = gmail.getMessage

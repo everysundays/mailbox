@@ -5,6 +5,7 @@ import type { AccountStore, StoredMessage } from "./store"
 import { toStoredMessage } from "./store"
 
 const MAX_NEW_FAILURES_IN_A_ROW = 5
+const FAILURES_WITHOUT_ANSWER = 5
 const NEWEST_QUEUED = 500
 
 export type SyncKind = "full" | "incremental"
@@ -89,6 +90,11 @@ async function fetchEach(
   return counts
 }
 
+async function checkGmailAnswers(api: GmailApi, store: AccountStore) {
+  const id = store.newestFetchedId()
+  if (id) await fetchMessage(api, id)
+}
+
 export async function fetchQueued(
   api: GmailApi,
   store: AccountStore,
@@ -108,6 +114,10 @@ export async function fetchQueued(
     limits,
     { save, missing: (id) => store.deleteGone(id) }
   )
+  const answered =
+    first.fetched + first.missing + again.fetched + again.missing
+  if (answered === 0 && first.passedOver >= FAILURES_WITHOUT_ANSWER)
+    await checkGmailAnswers(api, store)
   return {
     fetched: again.fetched + first.fetched,
     deleted: again.missing,

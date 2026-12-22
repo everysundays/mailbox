@@ -324,6 +324,17 @@ export class AccountStore {
     })
   }
 
+  newestFetchedId(): string | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT id FROM messages m WHERE account = ? AND NOT EXISTS
+           (SELECT 1 FROM meta WHERE account = m.account AND key = ? || m.id)
+         ORDER BY date DESC LIMIT 1`
+      )
+      .get(this.account, FAILED_FETCH_PREFIX) as { id: string } | undefined
+    return row?.id
+  }
+
   failedFetches(): Set<string> {
     return new Set(this.metaByPrefix(FAILED_FETCH_PREFIX).keys())
   }
