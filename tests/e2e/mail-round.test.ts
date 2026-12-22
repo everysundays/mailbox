@@ -155,3 +155,32 @@ test("mail of a sender set to always delete in the app is gone after one round w
   expect(page).toContain("โปรคนอื่น")
   expect(page).toContain("Subject promo-unread")
 }, 60_000)
+
+test("answered mail is gone from the opened app, also when Gmail answered it, until the person writes again", async () => {
+  receive("ask-page", FRIEND, "คน", "ถามในแอป")
+  receive("ask-gmail", FRIEND, "คน", "ถามในจีเมล")
+  gmail.history = [{ historyId: "104", changedIds: ["ask-page", "ask-gmail"], deletedIds: [] }]
+  await round()
+  expect(await mailPage()).toContain("ถามในแอป")
+  expect(await mailPage()).toContain("ถามในจีเมล")
+
+  await callApp(web?.port ?? 0, "sendReplyFn", { mailId: "ask-page", body: "ได้" })
+  expect(gmail.sent.map(({ threadId }) => threadId)).toEqual(["thread-ask-page"])
+  await closeApp()
+  await openApp()
+  expect(await mailPage()).not.toContain("ถามในแอป")
+
+  const later = (id: string, threadId: string, labelIds: Array<string>) => {
+    receive(id, FRIEND, "คน", `สรุป-${id}`, labelIds)
+    const message = gmail.messages.get(id)
+    if (message) gmail.messages.set(id, { ...message, threadId, internalDate: String(Date.now()) })
+  }
+  later("from-gmail", "thread-ask-gmail", ["SENT"])
+  later("asks-again", "thread-ask-page", ["INBOX"])
+  gmail.history = [{ historyId: "105", changedIds: ["sent-0", "from-gmail", "asks-again"], deletedIds: [] }]
+  await round()
+  const page = await mailPage()
+  expect(page).not.toContain("ถามในแอป")
+  expect(page).not.toContain("ถามในจีเมล")
+  expect(page).toContain("สรุป-asks-again")
+}, 60_000)

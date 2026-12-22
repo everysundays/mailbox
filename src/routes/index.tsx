@@ -17,6 +17,7 @@ export function validateHomeSearch(
 
 export const Route = createFileRoute("/")({
   validateSearch: validateHomeSearch,
+  gcTime: 0,
   loaderDeps: ({ search }) => ({ day: search.day ?? "normal" }),
   loader: async ({ deps }) => {
     const sourceName = await configuredSourceName()
