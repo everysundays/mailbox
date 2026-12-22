@@ -4,7 +4,7 @@ import { promisify } from "node:util"
 import { afterAll, beforeAll, expect, test, vi } from "vitest"
 import { readInsights } from "@/ai/insights"
 import { BASE_PATH } from "@/base-path"
-import { withStore } from "@/gmail/store"
+import { saveSenderRules, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
 import { getRaw, startServer } from "../web/served-files"
@@ -86,7 +86,7 @@ beforeAll(async () => {
     emailAddress: FAKE_ADDRESS,
     tokens: { access_token: "fake-access" },
   })
-  withStore(dataDir, accountId, (store) => store.setSenderRule(SHOP, "drop"))
+  saveSenderRules(dataDir, [[SHOP, "drop"]])
 })
 
 afterAll(() => {

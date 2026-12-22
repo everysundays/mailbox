@@ -13,7 +13,7 @@ import { removeAccountFiles, syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import { runRound } from "@/gmail/schedule"
-import { hasStore, withStore } from "@/gmail/store"
+import { hasStore, saveSenderRules, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { AUTOMATED_KINDS } from "@/mail/archive"
 import { exampleComposer } from "@/mail/compose"
@@ -81,7 +81,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }))
 test("the scheduler step reads new mail with AI and the drop rule follows its kinds", async () => {
   const { accountId, gmail, deps } = setUp()
   await syncAccount(deps, accountId)
-  withStore(config.dataDir, accountId, (store) => store.setSenderRule(SHOP_SENDER, "drop"))
+  saveSenderRules(config.dataDir, [[SHOP_SENDER, "drop"]])
   const ai = fakeAi(answerFor)
   const counts = await aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))(deps, accountId)
   const trashed = (id: string) => gmail.messages.get(id)?.labelIds.includes("TRASH")
@@ -133,7 +133,7 @@ test.each([
   ["passes over a mail", 500, "synced"],
 ])("a round that %s summarises the stored mail and trashes nothing", async (_, status, state) => {
   const { accountId, gmail, deps } = setUp()
-  withStore(config.dataDir, accountId, (store) => store.setSenderRule(SHOP_SENDER, "drop"))
+  saveSenderRules(config.dataDir, [[SHOP_SENDER, "drop"]])
   const getMessage = gmail.getMessage.bind(gmail)
   gmail.getMessage = async (id) => {
     if (id === "friend") throw Object.assign(new Error("refused"), { status })

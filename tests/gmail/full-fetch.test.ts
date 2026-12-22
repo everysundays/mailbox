@@ -8,7 +8,7 @@ import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import type { AccountStore } from "@/gmail/store"
-import { toStoredMessage, withStore } from "@/gmail/store"
+import { toStoredMessage, saveSenderRules, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
 import { runScript } from "./run-script"
@@ -94,11 +94,11 @@ async function interruptedFullFetch(fetches = 2) {
 function saveOwnData() {
   stored((store) => {
     IDS.forEach((id) => saveInsight(store, id, INSIGHT))
-    store.setSenderRule(NEWS_SENDER, "keep")
     store.writeMeta("trashed:a", "1")
     store.setUnsubscribeStatus(NEWS_SENDER, { state: "unsubscribed", at: 1 })
     store.logCommand({ time: 1, accountId, command: "trash", count: 2, result: "ok" })
   })
+  saveSenderRules(config.dataDir, [[NEWS_SENDER, "keep"]])
 }
 
 function ownData() {

@@ -12,7 +12,7 @@ import { readGmailConfig } from "@/gmail/config"
 import { onlySender, senderAddress } from "@/gmail/message"
 import type { ScheduleDeps } from "@/gmail/schedule"
 import { runRound } from "@/gmail/schedule"
-import { withStore } from "@/gmail/store"
+import { saveSenderRules, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { AUTOMATED_KINDS, GOVERNMENT_KIND, PROTECTED_KINDS, UNKNOWN_KIND } from "@/mail/archive"
 import { PLAIN_INSIGHTS, createGmailSource } from "@/mail/gmail-source"
@@ -81,12 +81,12 @@ function round(overrides: Partial<ScheduleDeps> = {}, env: Record<string, string
   })
 }
 
-function setRule(rule: string, senderId = SHOP, account = accountId) {
-  withStore(config.dataDir, account, (store) => store.setSenderRule(senderId, rule))
+function setRule(rule: string, senderId = SHOP) {
+  saveSenderRules(config.dataDir, [[senderId, rule]])
 }
 
 function removeRule() {
-  withStore(config.dataDir, accountId, (store) => store.deleteSenderRule(SHOP))
+  saveSenderRules(config.dataDir, [[SHOP, undefined]])
 }
 
 function trashed(from = gmail) {
@@ -228,17 +228,15 @@ test.each([`\\"`, `"`, "(", "<", "<a>", "()", "a@", "a@b ", `("`, "a"])("a long 
   expect(performance.now() - started).toBeLessThan(1000)
 })
 
-test("a rule stored only for another account does not touch this account's mail", async () => {
-  removeRule()
-  const otherId = connect(OTHER_ADDRESS)
-  setRule("drop", SHOP, otherId)
+test("one rule covers the mail of every account", async () => {
+  connect(OTHER_ADDRESS)
   receive("mine")
   const other = new FakeGmail([fakeMessage("theirs")])
   kinds.set("theirs", ADVERT_KIND)
   await round({ apiFor: (tokens) => (tokens.access_token === OTHER_ADDRESS ? other : gmail) }, {}, (prompt) =>
     prompt.includes("Say in Thai") ? { summary: "สรุป" } : { kind: ADVERT_KIND, action: "", suspicious: false }
   )
-  expect(trashed()).toEqual([])
+  expect(trashed()).toEqual(["mine"])
   expect(trashed(other)).toEqual(["theirs"])
 })
 

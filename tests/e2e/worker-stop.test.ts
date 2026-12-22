@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { once } from "node:events"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
-import { withStore } from "@/gmail/store"
+import { saveSenderRules, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
 import { launchdEnv, makeAppFolder } from "./app-folder"
@@ -50,7 +50,7 @@ beforeEach(async () => {
     emailAddress: FAKE_ADDRESS,
     tokens: { access_token: "fake-access" },
   })
-  withStore(path.join(folder.root, "data"), accountId, (store) => store.setSenderRule(SHOP, "drop"))
+  saveSenderRules(path.join(folder.root, "data"), [[SHOP, "drop"]])
 })
 
 afterEach(() => {

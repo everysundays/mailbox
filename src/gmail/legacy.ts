@@ -3,6 +3,7 @@ import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import type { SQLInputValue } from "node:sqlite"
 import { causeChain } from "./errors"
+import { shareAccountRules } from "./rules"
 
 const LEGACY_FILE = /^([0-9a-f]{16})\.sqlite$/
 const LEGACY_SUFFIXES = ["", "-wal", "-shm"]
@@ -116,8 +117,10 @@ export function importLeftFile(
   accountId: string
 ) {
   if (!isLeftBehind(db, accountId)) return
-  if (existsSync(path.join(dataDir, legacyName(accountId))))
+  if (existsSync(path.join(dataDir, legacyName(accountId)))) {
     moveFile(db, dataDir, accountId)
+    shareAccountRules(db, accountId)
+  }
   db.prepare("DELETE FROM unmoved_files WHERE account_id = ?").run(accountId)
 }
 

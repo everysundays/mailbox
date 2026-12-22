@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { importLegacyFiles, importLeftFile, isLeftBehind } from "./legacy"
+import { SHARED_RULES_SCHEMA, shareEveryAccountsRules } from "./rules"
 
 const DATA_DIR_MODE = 0o700
 const DATABASE_FILE = "mailbox.sqlite"
@@ -9,7 +10,8 @@ const BUSY_TIMEOUT_MS = 10_000
 const READ_TIMEOUT_MS = 1000
 const WAL_MODE = "wal"
 const SQLITE_BUSY = 5
-const SCHEMA_VERSION = 1
+const ONE_DATABASE_VERSION = 1
+const SHARED_RULES_VERSION = 2
 
 const SCHEMA = `
 CREATE TABLE accounts (
@@ -99,19 +101,27 @@ function useWriteAheadLog(db: DatabaseSync) {
   }
 }
 
-export function isPrepared(db: DatabaseSync) {
+function schemaVersion(db: DatabaseSync) {
   const { user_version } = db.prepare("PRAGMA user_version").get() as {
     user_version: number
   }
-  return user_version >= SCHEMA_VERSION
+  return user_version
+}
+
+export function isPrepared(db: DatabaseSync) {
+  return schemaVersion(db) >= SHARED_RULES_VERSION
 }
 
 function prepare(db: DatabaseSync, dataDir: string) {
   inTransaction(db, () => {
     if (isPrepared(db)) return
-    db.exec(SCHEMA)
-    importLegacyFiles(db, dataDir)
-    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
+    if (schemaVersion(db) < ONE_DATABASE_VERSION) {
+      db.exec(SCHEMA)
+      importLegacyFiles(db, dataDir)
+    }
+    db.exec(SHARED_RULES_SCHEMA)
+    shareEveryAccountsRules(db)
+    db.exec(`PRAGMA user_version = ${SHARED_RULES_VERSION}`)
   })
 }
 

@@ -11,7 +11,7 @@ import type { OAuthClient } from "@/gmail/oauth"
 import { encodeHeaderText, replyMessage } from "@/gmail/reply-message"
 import { runRound, senderRulesStep } from "@/gmail/schedule"
 import type { StoredMessage } from "@/gmail/store"
-import { withStore } from "@/gmail/store"
+import { saveSenderRules, withStore } from "@/gmail/store"
 import { MAX_REPLY_CHARS, validateReply } from "@/mail/gmail-remote"
 import { createGmailSource } from "@/mail/gmail-source"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
@@ -214,8 +214,8 @@ test("a failing trash is recorded with its cause", async () => {
 
 test("a drop rule is applied to new mail on every fetch and the round is recorded", async () => {
   archived(["old"])
-  const { accountId, log } = await connected()
-  withStore(config.dataDir, accountId, (store) => store.setSenderRule(NEWS_SENDER, "drop"))
+  const { log } = await connected()
+  saveSenderRules(config.dataDir, [[NEWS_SENDER, "drop"]])
   const round = { ...deps, log: () => {}, applyRules: senderRulesStep(() => ADVERT_KIND, () => {}) }
   await runRound(round)
   expect(gmail.messages.get("old")?.labelIds).toContain("TRASH")
@@ -233,7 +233,7 @@ test("a drop rule is applied to new mail on every fetch and the round is recorde
 test("a drop rule never trashes guarded mail, and a failing rule trash is recorded", async () => {
   archived(["advert", "bill"])
   const { accountId, log } = await connected()
-  withStore(config.dataDir, accountId, (store) => store.setSenderRule(NEWS_SENDER, "drop"))
+  saveSenderRules(config.dataDir, [[NEWS_SENDER, "drop"]])
   gmail.trashMessage = async () => {
     throw new Error("backend error")
   }
