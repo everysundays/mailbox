@@ -1,14 +1,13 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { DatabaseSync } from "node:sqlite"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import type { AccountDeps } from "@/gmail/accounts"
 import { connectAccount, syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import type { OAuthClient } from "@/gmail/oauth"
-import { AccountStore, databasePath, withStore } from "@/gmail/store"
+import { withStore } from "@/gmail/store"
 import { validateUnsubscribeRequest } from "@/mail/gmail-remote"
 import { PERSON_KIND, SUSPICIOUS_KIND } from "@/mail/archive"
 import { createGmailSource } from "@/mail/gmail-source"
@@ -103,30 +102,6 @@ test("a sender Lh replied to is never unsubscribed", async () => {
   const result = await replied.source.unsubscribe({ senderId: NEWS_SENDER, accounts: [FAKE_ADDRESS], dropAfter: false })
   expect(replied.post).not.toHaveBeenCalled()
   expect(result.outcomes[0].status).toMatchObject({ state: "failed", reason: "guarded" })
-})
-
-test("an existing store gains the List-Unsubscribe-Post column", () => {
-  const dataDir = path.join(root, "old")
-  new AccountStore(dataDir, "acct").close()
-  const db = new DatabaseSync(databasePath(dataDir, "acct"))
-  db.exec("ALTER TABLE messages DROP COLUMN list_unsubscribe_post")
-  db.close()
-  withStore(dataDir, "acct", (store) =>
-    store.upsertMessage({
-      id: "m",
-      threadId: "t",
-      sender: NEWS_SENDER,
-      subject: "",
-      labels: [],
-      snippet: "",
-      listUnsubscribe: "",
-      listUnsubscribePost: "List-Unsubscribe=One-Click",
-      date: NOW,
-    })
-  )
-  expect(withStore(dataDir, "acct", (store) => store.messagesSince(0))[0].listUnsubscribePost).toBe(
-    "List-Unsubscribe=One-Click"
-  )
 })
 
 test("unsubscribe requests from the client are validated", () => {

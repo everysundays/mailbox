@@ -20,7 +20,7 @@ import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
-import { withStore } from "@/gmail/store"
+import { movedAccounts, withStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 import { saveTrashed } from "@/gmail/trashed"
 import { shortenAsk } from "@/mail/text"
@@ -102,7 +102,8 @@ export function createGmailSource(
   insights: MailInsights = PLAIN_INSIGHTS,
   post: OneClickPost = defaultOneClickPost(config.unsubscribeTimeoutMs)
 ): MailSource {
-  const accountIds = () => listAccountIds(config.accountsDir)
+  const connectedIds = () => listAccountIds(config.accountsDir)
+  const accountIds = () => movedAccounts(config.dataDir, connectedIds())
   const addressOf = (accountId: string) =>
     loadAccountFile(config.accountsDir, accountId).emailAddress
   const recentSince = () => now() - config.recentDays * DAY_MS
@@ -439,7 +440,7 @@ export function createGmailSource(
     trashSender,
     undoTrash,
     unsubscribe,
-    accounts: async () => accountIds().map(toAccount),
+    accounts: async () => connectedIds().map(toAccount),
     removeAccount: async (accountId) => removeAccountFiles(config, accountId),
     peopleMails: async () =>
       recentMail()

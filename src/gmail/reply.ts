@@ -2,11 +2,11 @@ import type { AccountDeps } from "./accounts"
 import { recordCommand } from "./commands"
 import { senderAddress } from "./message"
 import { headerOf, replyMessage, toRaw } from "./reply-message"
-import { withStore } from "./store"
+import { movedAccounts, withStore } from "./store"
 import { listAccountIds, loadAccountFile } from "./tokens"
 
 function accountHolding(deps: AccountDeps, mailId: string, time: number) {
-  const accountIds = listAccountIds(deps.config.accountsDir)
+  const accountIds = movedAccounts(deps.config.dataDir, listAccountIds(deps.config.accountsDir))
   const accountId = accountIds.find((id) =>
     withStore(deps.config.dataDir, id, (store) => store.messageById(mailId) !== undefined)
   )

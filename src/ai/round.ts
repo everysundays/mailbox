@@ -1,7 +1,7 @@
 import type { AccountDeps } from "@/gmail/accounts"
 import { causeChain } from "@/gmail/errors"
 import { SENT_LABEL, TRASH_LABEL, senderAddress } from "@/gmail/message"
-import type { KindOf, RulesStep } from "@/gmail/schedule"
+import type { KindOf, ReadingStep, RulesStep } from "@/gmail/schedule"
 import { recordHeartbeat, senderRulesStep } from "@/gmail/schedule"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
 import { withExistingStore } from "@/gmail/store"
@@ -180,11 +180,11 @@ function countCalls(runner: AiRunner) {
   return { calls, counted }
 }
 
-export function aiRulesStep(
+export function aiReadingStep(
   runner: AiRunner,
   config: AiConfig,
   log: Log
-): RulesStep {
+): ReadingStep {
   return async (deps, accountId) => {
     const { calls, counted } = countCalls(runner)
     await readNewMail(counted, deps, accountId, config.mailsPerRound, log)
@@ -199,6 +199,17 @@ export function aiRulesStep(
       withExistingStore(deps.config.dataDir, accountId, (store) =>
         saveAiState(store, calls.answered === 0 ? "failing" : "ok")
       )
+  }
+}
+
+export function aiRulesStep(
+  runner: AiRunner,
+  config: AiConfig,
+  log: Log
+): RulesStep {
+  const readStored = aiReadingStep(runner, config, log)
+  return async (deps, accountId) => {
+    await readStored(deps, accountId)
     const kindOf = storedKindOf(deps.config.dataDir, [accountId])
     return senderRulesStep(kindOf, log)(deps, accountId)
   }

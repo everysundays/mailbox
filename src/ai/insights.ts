@@ -1,6 +1,5 @@
-import { existsSync } from "node:fs"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
-import { databasePath, withStore } from "@/gmail/store"
+import { hasStore, movedAccounts, withStore } from "@/gmail/store"
 import { SUSPICIOUS_KIND, UNKNOWN_KIND } from "@/mail/archive"
 import { SENDER_RULES } from "@/mail/source"
 import type { SenderRule } from "@/mail/source"
@@ -86,8 +85,8 @@ export function readAllAccounts<T>(
   read: (store: AccountStore) => Map<string, T>
 ): Map<string, T> {
   return new Map(
-    accountIds
-      .filter((accountId) => existsSync(databasePath(dataDir, accountId)))
+    movedAccounts(dataDir, accountIds)
+      .filter((accountId) => hasStore(dataDir, accountId))
       .flatMap((accountId) => [...withStore(dataDir, accountId, read)])
   )
 }

@@ -1,9 +1,8 @@
-import { existsSync } from "node:fs"
 import type { AiState } from "@/ai/insights"
 import { readAiState } from "@/ai/insights"
 import type { GmailConfig } from "@/gmail/config"
 import { causeChain } from "@/gmail/errors"
-import { databasePath, withReadOnlyStore } from "@/gmail/store"
+import { hasReadableStore, withReadOnlyStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 
 const MS_PER_SECOND = 1000
@@ -26,7 +25,7 @@ interface AccountRound {
 
 function accountRound(config: GmailConfig, accountId: string): AccountRound {
   const { addedAt } = loadAccountFile(config.accountsDir, accountId)
-  if (!existsSync(databasePath(config.dataDir, accountId))) return { addedAt }
+  if (!hasReadableStore(config.dataDir, accountId)) return { addedAt }
   return withReadOnlyStore(config.dataDir, accountId, (store) => ({
     addedAt,
     fetchedAt: store.lastSyncAt(),
