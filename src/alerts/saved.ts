@@ -45,6 +45,11 @@ export async function forgetSubscription(dataDir: string, fingerprint: string) {
     rmSync(subscriptionFile(dataDir), { force: true })
 }
 
+export function forgetAlerts(dataDir: string) {
+  rmSync(subscriptionFile(dataDir), { force: true })
+  rmSync(publicKeyFile(dataDir), { force: true })
+}
+
 export async function alertSettings(dataDir: string): Promise<AlertSettings> {
   return {
     publicKey: loadPublicKey(dataDir) ?? null,

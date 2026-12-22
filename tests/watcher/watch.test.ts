@@ -179,6 +179,19 @@ test("a subscription that is gone is dropped on both machines and the alert wait
   expect(sentTo).toEqual([phone.subscription.endpoint, again.subscription.endpoint])
 })
 
+test("a phone that turns alerts on after an outage ended is not told about the end", async () => {
+  await run()
+  app.turn("old-mail")
+  await run()
+  app.turn("healthy")
+  outcomes = ["gone"]
+  await runs(2)
+  saveSubscription(app.dataDir, examplePhone("https://web.push.apple.com/again").subscription)
+  await runs(2)
+  expect(titles()).toEqual([STOPPED, BACK])
+  expect(sentTo).toEqual([phone.subscription.endpoint, phone.subscription.endpoint])
+})
+
 test("the log holds no key and no subscription, and the files are private", async () => {
   await run()
   app.turn("silent")

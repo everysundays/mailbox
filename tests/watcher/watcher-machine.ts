@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { REPO } from "../web/served-files"
@@ -8,6 +8,7 @@ export const LABEL = "co.everysundays.mailbox.watcher"
 const EXECUTABLE = 0o755
 
 const FAKE_SSH = `#!/bin/sh
+while [ "$1" = "-o" ]; do shift 2; done
 echo "$1" >> "$FAKE_ROOT/ssh-machines"
 exec env -i FAKE_ROOT="$FAKE_ROOT" HOME="$FAKE_ROOT/jingjork" PATH="$FAKE_ROOT/bin:/usr/bin:/bin" sh -c "$2"
 `
@@ -54,7 +55,10 @@ export function makeWatcherMachine() {
     writeFileSync(at("bin", name), content)
     chmodSync(at("bin", name), EXECUTABLE)
   })
-  writeFileSync(at("jingjork", ".zshrc"), `echo hello\nexport PATH="${path.dirname(process.execPath)}:$PATH"\n`)
+  writeFileSync(at("jingjork", ".zshrc"), `echo hello\nexport PATH="${at("node", "bin")}:$PATH"\n`)
+  mkdirSync(at("node-of-today", "bin"), { recursive: true })
+  symlinkSync(process.execPath, at("node-of-today", "bin", "node"))
+  symlinkSync(at("node-of-today"), at("node"))
   setTailnet(TAILNET_UP)
 
   return {

@@ -50,7 +50,8 @@ export function saveSettings(folder: string, settings: WatcherSettings) {
 }
 
 export function loadState(folder: string) {
-  return readPrivateJson<WatcherState>(stateFile(folder)) ?? FIRST_STATE
+  const state = readPrivateJson<WatcherState>(stateFile(folder))
+  return state?.told ? state : FIRST_STATE
 }
 
 export function saveState(folder: string, state: WatcherState) {

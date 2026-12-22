@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { accessSync, constants, existsSync, statSync } from "node:fs"
 import path from "node:path"
 import { afterAll, beforeAll, expect, test } from "vitest"
-import { loadPublicKey, savePublicKey, saveSubscription } from "@/alerts/saved"
+import { alertSettings, loadPublicKey, savePublicKey, saveSubscription } from "@/alerts/saved"
 import { loadKeys, loadSettings, saveSettings } from "../../watcher/folder"
 import { examplePhone } from "../alerts/example-phone"
 import { startFakeApp } from "./fake-app"
@@ -41,6 +41,7 @@ test("one command on singkal installs a watcher on jingjork that launchd runs ev
   const plist = installedPlist()
   expect(plist).toMatchObject({ Label: LABEL, RunAtLoad: true, StartInterval: FIVE_MINUTES })
   expect(plist.ProgramArguments.slice(1)).toEqual([path.join(machine.folder, "watcher.mjs"), "check"])
+  expect(plist.ProgramArguments[0]).toBe(machine.at("node", "bin", "node"))
   accessSync(plist.ProgramArguments[0], constants.X_OK)
   accessSync(plist.ProgramArguments[1], constants.R_OK)
   expect(path.dirname(plist.StandardOutPath)).toBe(machine.folder)
@@ -107,8 +108,11 @@ test("does not install where tailscale cannot be asked, because every outage wou
   expect(refused.output).toContain("tailscale is not running here")
 }, INSTALL_TIMEOUT_MS)
 
-test("uninstalling stops the job and removes it", async () => {
+test("uninstalling stops the job, removes it and its secrets, and the page knows there is no watcher", async () => {
+  saveSubscription(machine.dataDir, examplePhone("https://web.push.apple.com/secret-phone").subscription)
   expect(await machine.service("uninstall")).toMatchObject({ code: 0 })
   expect(existsSync(machine.at("loaded"))).toBe(false)
   expect(existsSync(machine.at("jingjork", "Library", "LaunchAgents", `${LABEL}.plist`))).toBe(false)
+  expect(existsSync(machine.folder)).toBe(false)
+  expect(await alertSettings(machine.dataDir)).toEqual({ publicKey: null, savedFingerprint: null })
 }, INSTALL_TIMEOUT_MS)

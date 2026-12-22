@@ -64,7 +64,7 @@ A second machine, `jingjork`, checks the health address every 5 minutes and send
 
 ```bash
 npm run watcher:install     # on this machine, in the live folder; needs ssh to jingjork; safe to run again
-npm run watcher:uninstall   # stops and removes it
+npm run watcher:uninstall   # stops it and removes its folder, its key and the address of the phone
 ```
 
 Then open the installed app on the phone, go to ตั้งค่า and tap เปิด. The next check on `jingjork` copies the address of the phone.

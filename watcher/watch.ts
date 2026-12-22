@@ -34,17 +34,21 @@ async function tell(watch: Watch, condition: Condition, state: WatcherState) {
   const { folder, send, now, log } = watch
   const changedAt = state.changedAt ?? now()
   const pending = { ...state, changedAt }
+  const settled = { ...state, told: condition, changedAt: undefined }
   saveState(folder, pending)
   const phone = loadPhone(folder)
-  if (!phone) return log(`mailbox is ${condition}, but no phone has alerts on`)
+  if (!phone) {
+    if (condition === "healthy") saveState(folder, settled)
+    return log(`mailbox is ${condition}, but no phone has alerts on`)
+  }
   const outcome = await send(loadKeys(folder), phone, {
     title: PUSH_COPY[condition],
     tag: `${condition}-${changedAt}`,
   })
   log(`mailbox is ${condition}, alert ${outcome}`)
-  if (outcome === "sent")
-    saveState(folder, { ...state, told: condition, changedAt: undefined })
-  if (outcome === "gone") await dropPhone(folder, pending, phone)
+  if (outcome === "sent") saveState(folder, settled)
+  if (outcome === "gone")
+    await dropPhone(folder, condition === "healthy" ? settled : pending, phone)
 }
 
 function nothingToTell(folder: string, state: WatcherState) {

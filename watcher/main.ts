@@ -26,7 +26,7 @@ function handOverPublicKey() {
   process.stdout.write(loadKeys(WATCHER_FOLDER).publicKey)
 }
 
-const ACTIONS = new Map<string, (argument?: string) => unknown>([
+const ACTIONS = new Map<string, (...details: Array<string>) => unknown>([
   ["check", check],
   ["install", install],
   ["uninstall", uninstall],
@@ -34,5 +34,7 @@ const ACTIONS = new Map<string, (argument?: string) => unknown>([
 ])
 const action = ACTIONS.get(process.argv[2] ?? "")
 if (!action)
-  throw new Error("Use: watcher.mjs check | install <address> | uninstall")
-await action(process.argv[3])
+  throw new Error(
+    "Use: watcher.mjs check | install <address> <node> | uninstall"
+  )
+await action(...process.argv.slice(3))
