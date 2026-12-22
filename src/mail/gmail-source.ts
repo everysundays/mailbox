@@ -66,7 +66,7 @@ export function senderName(from: string) {
 }
 
 function isInbox(message: StoredMessage) {
-  return message.labels.includes(INBOX_LABEL)
+  return message.labels.includes(INBOX_LABEL) && !message.labels.includes(TRASH_LABEL)
 }
 
 function isBetterUnsubscribeSource(current: StoredMessage, candidate: StoredMessage) {
@@ -350,7 +350,7 @@ export function createGmailSource(
       .filter(({ mine }) => mine.length > 0)
     if (held.length === 0) {
       accountIds().forEach((accountId) =>
-        recordCommand(config.dataDir, accountId, now(), { command: step.command, count: 0 })
+        recordCommand(config.dataDir, accountId, now(), { command: step.command, count: 0, orderedBy: "page" })
       )
       return { moved: [] }
     }
@@ -361,6 +361,7 @@ export function createGmailSource(
       recordCommand(config.dataDir, accountId, now(), {
         command: step.command,
         count: result.moved.length,
+        orderedBy: "page",
         failure: result.failure,
       })
       if (result.failure) return { moved, failure: result.failure }
@@ -406,13 +407,13 @@ export function createGmailSource(
   }
 
   const undoTrash = async (batch: TrashBatch) => {
+    restoreRule(batch.senderId, batch.previousRule)
     const { failure } = await relabel(restorableIds(batch, isTrashedOf(batch.senderId)), {
       command: "undo",
       move: (api, id) => api.untrashMessage(id),
       labelsAfter: (labels) => labels.filter((label) => label !== TRASH_LABEL),
     })
     if (failure) throw failure
-    restoreRule(batch.senderId, batch.previousRule)
   }
 
   return {

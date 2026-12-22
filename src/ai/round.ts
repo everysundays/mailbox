@@ -6,6 +6,7 @@ import { recordHeartbeat, senderRulesStep } from "@/gmail/schedule"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
 import { withExistingStore } from "@/gmail/store"
 import { loadAccountFile } from "@/gmail/tokens"
+import { UNKNOWN_KIND } from "@/mail/archive"
 import { DAY_MS, senderName } from "@/mail/gmail-source"
 import type { AiConfig } from "./config"
 import {
@@ -130,7 +131,10 @@ export async function suggestNewSenderRules(
 
 export function storedKindOf(dataDir: string, accountIds: Array<string>): KindOf {
   const insights = readAllAccounts(dataDir, accountIds, readInsights)
-  return (message) => kindOfInsight(insights.get(message.id))
+  return (message) => {
+    const insight = insights.get(message.id)
+    return isCurrentInsight(insight) ? kindOfInsight(insight) : UNKNOWN_KIND
+  }
 }
 
 export function aiRulesStep(runner: AiRunner, config: AiConfig, log: Log): RulesStep {

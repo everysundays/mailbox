@@ -95,7 +95,7 @@ test("a reply goes from the receiving account, in the same thread, with exactly 
   expect(head).toContain(`Subject: ${encodeHeaderText("Re: นัดกินข้าว")}`)
   expect(body).toBe(SHOWN_DRAFT.replace("\n", "\r\n"))
   expect(log()).toEqual([
-    { time: NOW, accountId: expect.any(String), command: "reply", count: 1, result: "ok" },
+    { time: NOW, accountId: expect.any(String), command: "reply", count: 1, result: "ok", orderedBy: "page" },
   ])
 })
 

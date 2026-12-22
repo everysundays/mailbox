@@ -13,7 +13,7 @@ function accountHolding(deps: AccountDeps, mailId: string, time: number) {
   if (accountId) return accountId
   const failure = new Error(`mail ${mailId} is not in any connected account`)
   accountIds.forEach((id) =>
-    recordCommand(deps.config.dataDir, id, time, { command: "reply", count: 0, failure })
+    recordCommand(deps.config.dataDir, id, time, { command: "reply", count: 0, orderedBy: "page", failure })
   )
   throw failure
 }
@@ -42,8 +42,8 @@ export async function sendReply(deps: AccountDeps, mailId: string, body: string)
     await sendFrom(deps, accountId, mailId, body)
   } catch (cause) {
     const failure = new Error(`sending the reply to mail ${mailId} failed`, { cause })
-    recordCommand(deps.config.dataDir, accountId, time, { command: "reply", count: 0, failure })
+    recordCommand(deps.config.dataDir, accountId, time, { command: "reply", count: 0, orderedBy: "page", failure })
     throw failure
   }
-  recordCommand(deps.config.dataDir, accountId, time, { command: "reply", count: 1 })
+  recordCommand(deps.config.dataDir, accountId, time, { command: "reply", count: 1, orderedBy: "page" })
 }

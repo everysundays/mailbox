@@ -1,0 +1,282 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { DatabaseSync } from "node:sqlite"
+import { afterEach, beforeEach, expect, test } from "vitest"
+import { readAiConfig } from "@/ai/config"
+import { saveInsight } from "@/ai/insights"
+import { aiRulesStep } from "@/ai/round"
+import { syncAccount } from "@/gmail/accounts"
+import type { GmailConfig } from "@/gmail/config"
+import { readGmailConfig } from "@/gmail/config"
+import { senderAddress } from "@/gmail/message"
+import type { ScheduleDeps } from "@/gmail/schedule"
+import { runRound } from "@/gmail/schedule"
+import { databasePath, withStore } from "@/gmail/store"
+import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
+import { AUTOMATED_KINDS, PROTECTED_KINDS } from "@/mail/archive"
+import { createGmailSource } from "@/mail/gmail-source"
+import { fakeAi } from "../ai/fake-ai"
+import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
+
+const NOW = Date.UTC(2026, 11, 2)
+const SHOP = "news@shop.example.test"
+const OTHER_ADDRESS = "other@example.test"
+const [ADVERT_KIND] = AUTOMATED_KINDS
+const MAIN_COMMAND_LOG = `
+CREATE TABLE command_log (
+  time INTEGER NOT NULL,
+  account_id TEXT NOT NULL,
+  command TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  result TEXT NOT NULL,
+  cause TEXT
+);
+INSERT INTO command_log VALUES (1, 'old', 'rule-trash', 2, 'ok', NULL), (2, 'old', 'trash', 0, 'failed', 'quota');
+`
+
+let root: string
+let config: GmailConfig
+let gmail: FakeGmail
+let accountId: string
+let kinds: Map<string, string>
+let whileReading: () => void
+
+function connect(emailAddress: string) {
+  const id = accountIdFor(emailAddress)
+  saveAccountFile(config.accountsDir, { accountId: id, emailAddress, tokens: { access_token: emailAddress } })
+  return id
+}
+
+function receive(id: string, from = SHOP, kind = ADVERT_KIND) {
+  gmail.messages.set(
+    id,
+    fakeMessage(id, {
+      headers: [
+        { name: "From", value: from.includes("<") ? from : `${id} <${from}>` },
+        { name: "Subject", value: `Subject ${id}.` },
+      ],
+    })
+  )
+  kinds.set(id, kind)
+}
+
+function answerFor(prompt: string) {
+  whileReading()
+  if (prompt.includes("Say in Thai")) return { summary: "สรุป" }
+  const [, id] = /Subject ([\w-]+)\./.exec(prompt) ?? []
+  return { kind: kinds.get(id), action: "", suspicious: false }
+}
+
+function round(overrides: Partial<ScheduleDeps> = {}, env: Record<string, string> = {}, answer: (prompt: string) => unknown = answerFor) {
+  const quiet = () => {}
+  return runRound({
+    config,
+    apiFor: () => gmail,
+    now: () => NOW,
+    log: quiet,
+    applyRules: aiRulesStep(fakeAi(answer).runner, readAiConfig(env), quiet),
+    ...overrides,
+  })
+}
+
+function setRule(rule: string, senderId = SHOP, account = accountId) {
+  withStore(config.dataDir, account, (store) => store.setSenderRule(senderId, rule))
+}
+
+function removeRule() {
+  withStore(config.dataDir, accountId, (store) => store.deleteSenderRule(SHOP))
+}
+
+function trashed(from = gmail) {
+  return [...from.messages.values()].filter((mail) => mail.labelIds.includes("TRASH")).map((mail) => mail.id)
+}
+
+function commandLog() {
+  return withStore(config.dataDir, accountId, (store) => store.commandLog())
+}
+
+function storedLabels(id: string) {
+  return withStore(config.dataDir, accountId, (store) => store.messageById(id)?.labels)
+}
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(os.tmpdir(), "mailbox-rule-trash-"))
+  config = readGmailConfig({
+    MAILBOX_ACCOUNTS_DIR: path.join(root, "accounts"),
+    MAILBOX_DATA_DIR: path.join(root, "data"),
+  })
+  gmail = new FakeGmail()
+  kinds = new Map()
+  whileReading = () => {}
+  accountId = connect(FAKE_ADDRESS)
+  setRule("drop")
+})
+
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+test("new mail of an always delete sender is trashed within one round and the log says the worker ordered it", async () => {
+  await round()
+  receive("sale")
+  gmail.history = [{ historyId: "101", changedIds: ["sale"], deletedIds: [] }]
+  await round()
+  expect(trashed()).toEqual(["sale"])
+  expect(storedLabels("sale")).toContain("TRASH")
+  expect(commandLog()).toEqual([
+    { time: NOW, accountId, command: "rule-trash", count: 1, result: "ok", orderedBy: "worker" },
+  ])
+})
+
+test("a move and an undo ordered from the page are told apart from the worker's", async () => {
+  gmail.messages.set("old", fakeMessage("old", { labelIds: [] }))
+  await syncAccount({ config, apiFor: () => gmail, now: () => NOW }, accountId)
+  const source = createGmailSource(config, () => NOW, () => gmail, () => ADVERT_KIND)
+  await source.undoTrash(await source.trashSender(SHOP))
+  await source.trashSender("nobody@example.test")
+  expect(commandLog().map(({ command, count, orderedBy }) => [command, count, orderedBy])).toEqual([
+    ["trash", 1, "page"],
+    ["undo", 1, "page"],
+    ["trash", 0, "page"],
+  ])
+})
+
+test("mail of senders without the always delete rule is not touched", async () => {
+  setRule("keep", "keep@example.test")
+  setRule("look", "look@example.test")
+  receive("kept", "keep@example.test")
+  receive("shown", "look@example.test")
+  receive("unruled", "unruled@example.test")
+  receive("sale")
+  await round()
+  expect(trashed()).toEqual(["sale"])
+})
+
+test.each([
+  ["another mailbox of the domain", "News <sales@shop.example.test>"],
+  ["a longer domain", "News <news@shop.example.test.evil.test>"],
+  ["a subdomain", "News <news@mail.shop.example.test>"],
+  ["a tagged address", "News <news+you@shop.example.test>"],
+  ["a longer name", "News <anews@shop.example.test>"],
+  ["the address as the name", `${SHOP} <friend@example.test>`],
+  ["the address in angles inside the name", `"News <${SHOP}>" <friend@example.test>`],
+])("a sender that only looks like the always delete one is not touched: %s", async (_case, from) => {
+  receive("alike", from)
+  receive("sale")
+  await round()
+  expect(trashed()).toEqual(["sale"])
+})
+
+test("the sender is the address of the mail, not one written in its name", () => {
+  expect(senderAddress(`"News <${SHOP}>" <Friend@Example.test>`)).toBe("friend@example.test")
+  expect(senderAddress(`News <${SHOP}>`)).toBe(SHOP)
+  expect(senderAddress(SHOP)).toBe(SHOP)
+})
+
+test("a rule stored only for another account does not touch this account's mail", async () => {
+  removeRule()
+  const otherId = connect(OTHER_ADDRESS)
+  setRule("drop", SHOP, otherId)
+  receive("mine")
+  const other = new FakeGmail([fakeMessage("theirs")])
+  kinds.set("theirs", ADVERT_KIND)
+  await round({ apiFor: (tokens) => (tokens.access_token === OTHER_ADDRESS ? other : gmail) }, {}, (prompt) =>
+    prompt.includes("Say in Thai") ? { summary: "สรุป" } : { kind: ADVERT_KIND, action: "", suspicious: false }
+  )
+  expect(trashed()).toEqual([])
+  expect(trashed(other)).toEqual(["theirs"])
+})
+
+test("mail the machine has not reached yet is not trashed", async () => {
+  receive("first")
+  receive("second")
+  await round({}, { MAILBOX_AI_MAILS_PER_ROUND: "1" })
+  expect(trashed()).toHaveLength(1)
+})
+
+test("mail the machine failed to read is not trashed, an older reading of it included", async () => {
+  receive("failed")
+  receive("reread")
+  await syncAccount({ config, apiFor: () => gmail, now: () => NOW }, accountId)
+  withStore(config.dataDir, accountId, (store) =>
+    saveInsight(store, "reread", { summary: "from the snippet", kind: ADVERT_KIND, action: "", suspicious: false })
+  )
+  await round({}, {}, () => {
+    throw new Error("claude is logged out")
+  })
+  expect(gmail.calls).not.toContain("trashMessage")
+})
+
+test("mail of every protected kind and mail that tries to instruct the AI stay", async () => {
+  PROTECTED_KINDS.forEach((kind, index) => receive(`protected-${index}`, SHOP, kind))
+  receive("bait")
+  receive("sale")
+  await round({}, {}, (prompt) => ({
+    ...(answerFor(prompt) as Record<string, unknown>),
+    ...(prompt.includes("Say in Thai") ? {} : { suspicious: prompt.includes("Subject bait") }),
+  }))
+  expect(trashed()).toEqual(["sale"])
+})
+
+test("mail answered while the round was reading is not trashed", async () => {
+  receive("answered")
+  receive("sale")
+  whileReading = () =>
+    gmail.messages.set("reply", fakeMessage("reply", { threadId: "thread-answered", labelIds: ["SENT"] }))
+  await round()
+  expect(trashed()).toEqual(["sale"])
+})
+
+test.each([
+  ["removed", removeRule],
+  ["changed to keep", () => setRule("keep")],
+])("a rule %s in the middle of a round stops the moves that are left", async (_case, change) => {
+  receive("one")
+  receive("two")
+  const trash = gmail.trashMessage.bind(gmail)
+  gmail.trashMessage = async (id) => {
+    await trash(id)
+    change()
+  }
+  await round()
+  expect(trashed()).toHaveLength(1)
+  expect(commandLog()).toMatchObject([{ command: "rule-trash", count: 1, result: "ok" }])
+})
+
+test.each(["trashMessage", "threadLabels"] as const)(
+  "a move Gmail refuses at %s is logged as failed and not marked as trashed",
+  async (call) => {
+    receive("refused")
+    gmail[call] = async () => {
+      throw new Error("backend error")
+    }
+    await round()
+    expect(trashed()).toEqual([])
+    expect(storedLabels("refused")).not.toContain("TRASH")
+    expect(commandLog()).toEqual([
+      {
+        time: NOW,
+        accountId,
+        command: "rule-trash",
+        count: 0,
+        result: "failed",
+        cause: expect.stringMatching(/backend error/),
+        orderedBy: "worker",
+      },
+    ])
+  }
+)
+
+test("a database from before the log said who ordered still opens, reads and takes new lines", () => {
+  const old = "0123456789abcdef"
+  mkdirSync(config.dataDir, { recursive: true })
+  const db = new DatabaseSync(databasePath(config.dataDir, old))
+  db.exec(MAIN_COMMAND_LOG)
+  db.close()
+  const added = { time: 3, accountId: old, command: "trash", count: 1, result: "ok", orderedBy: "page" } as const
+  withStore(config.dataDir, old, (store) => store.logCommand(added))
+  expect(withStore(config.dataDir, old, (store) => store.commandLog())).toEqual([
+    { time: 1, accountId: "old", command: "rule-trash", count: 2, result: "ok" },
+    { time: 2, accountId: "old", command: "trash", count: 0, result: "failed", cause: "quota" },
+    added,
+  ])
+})

@@ -42,6 +42,7 @@ export interface GmailApi {
   listMessageIds: (pageToken?: string) => Promise<MessagePage>
   getMessage: (id: string) => Promise<GmailMessage>
   getMessageBody: (id: string) => Promise<string>
+  threadLabels: (threadId: string) => Promise<string[]>
   listHistory: (
     startHistoryId: string,
     pageToken?: string
@@ -153,6 +154,10 @@ export function createGmailApi(auth: OAuth2Client): GmailApi {
     async getMessageBody(id) {
       const { data } = await gmail.users.messages.get({ userId, id, format: "full" })
       return messageBody(data.payload)
+    },
+    async threadLabels(threadId) {
+      const { data } = await gmail.users.threads.get({ userId, id: threadId, format: "minimal" })
+      return (data.messages ?? []).flatMap((message) => message.labelIds ?? [])
     },
     async listHistory(startHistoryId, pageToken) {
       const { data } = await gmail.users.history.list({

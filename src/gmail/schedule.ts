@@ -104,6 +104,13 @@ function dropCandidates(store: AccountStore, kindOf: KindOf) {
     }))
 }
 
+function stillDropped(store: AccountStore, id: string) {
+  const message = store.messageById(id)
+  if (!message || message.labels.includes(TRASH_LABEL)) return undefined
+  const rule = store.senderRules().get(senderAddress(message.sender))
+  return rule === DROP_RULE ? message : undefined
+}
+
 function recordRuleTrash(
   deps: AccountDeps,
   accountId: string,
@@ -114,6 +121,7 @@ function recordRuleTrash(
   recordCommand(deps.config.dataDir, accountId, (deps.now ?? Date.now)(), {
     command: "rule-trash",
     count: counts.trashed,
+    orderedBy: "worker",
     failure,
   })
 }
@@ -130,27 +138,41 @@ export function senderRulesStep(
       dropCandidates(store, kindOf)
     )
     let firstFailure: Error | undefined
+    const refused = (id: string) => (cause: unknown) => {
+      const error = new Error(
+        `Cannot trash message ${id} of account ${accountId}`,
+        { cause }
+      )
+      log(causeChain(error))
+      firstFailure ??= error
+      counts.failed += 1
+      return undefined
+    }
     for (const { message, guarded } of candidates) {
       if (guarded) {
         counts.kept += 1
         continue
       }
-      try {
-        await api.trashMessage(message.id)
-      } catch (cause) {
-        const error = new Error(
-          `Cannot trash message ${message.id} of account ${accountId}`,
-          { cause }
-        )
-        log(causeChain(error))
-        firstFailure ??= error
-        counts.failed += 1
+      const threadLabels = await api
+        .threadLabels(message.threadId)
+        .catch(refused(message.id))
+      if (!threadLabels) continue
+      if (threadLabels.includes(SENT_LABEL)) {
+        counts.kept += 1
         continue
       }
+      const current = withExistingStore(deps.config.dataDir, accountId, (store) =>
+        stillDropped(store, message.id)
+      )
+      if (!current) continue
+      const moved = await api
+        .trashMessage(message.id)
+        .then(() => true, refused(message.id))
+      if (!moved) continue
       withExistingStore(deps.config.dataDir, accountId, (store) =>
         store.upsertMessage({
-          ...message,
-          labels: [...message.labels, TRASH_LABEL],
+          ...current,
+          labels: [...current.labels, TRASH_LABEL],
         })
       )
       counts.trashed += 1

@@ -1,5 +1,5 @@
 import { causeChain } from "./errors"
-import type { CommandEntry } from "./store"
+import type { CommandEntry, CommandOrigin } from "./store"
 import { withStore } from "./store"
 
 export type Command = "reply" | "trash" | "undo" | "rule-trash"
@@ -7,6 +7,7 @@ export type Command = "reply" | "trash" | "undo" | "rule-trash"
 export interface CommandOutcome {
   command: Command
   count: number
+  orderedBy: CommandOrigin
   failure?: unknown
 }
 
@@ -27,6 +28,7 @@ export function recordCommand(
       accountId,
       command: outcome.command,
       count: outcome.count,
+      orderedBy: outcome.orderedBy,
       ...resultOf(outcome.failure),
     })
   )
