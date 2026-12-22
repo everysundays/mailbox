@@ -11,6 +11,7 @@ import type { OAuthClient } from "@/gmail/oauth"
 import type { StoredMessage } from "@/gmail/store"
 import { gmailRemoteSource, validateRuleChoices, validateTrashRequest } from "@/mail/gmail-remote"
 import { createGmailSource } from "@/mail/gmail-source"
+import { gmailThreadUrl } from "@/mail/gmail-link"
 import { getMailSource } from "@/mail/index"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
 
@@ -123,6 +124,7 @@ test("personal inbox mail becomes a person card with plain defaults", async () =
     from: "Friend",
     draft: "",
     account: FAKE_ADDRESS,
+    gmailUrl: gmailThreadUrl(FAKE_ADDRESS, "thread-p"),
   })
 })
 
@@ -246,6 +248,23 @@ test("gmail finance documents come from stored mail whose kind is a finance kind
   ])
   expect(await source.financeDocuments({ text: "2400" })).toHaveLength(1)
   expect(await source.financeDocuments({ kind: "ภาษี" })).toEqual([])
+})
+
+test("open in gmail links of person cards and finance documents name the account of that mail", async () => {
+  const address = "me+shop@example.test"
+  gmail.emailAddress = address
+  gmail.messages.set(
+    "p",
+    fakeMessage("p", { headers: [{ name: "From", value: "Friend <friend@example.test>" }] })
+  )
+  const { source } = await connectedSource((message) => (message.id === "p" ? ADVERT_KIND : "ธนาคาร"))
+  const expected = (threadId: string) =>
+    `https://mail.google.com/mail/?authuser=me%2Bshop%40example.test#all/${threadId}`
+  expect((await source.peopleMails()).map((mail) => mail.gmailUrl)).toEqual([expected("thread-p")])
+  expect((await source.financeDocuments({})).map((doc) => doc.gmailUrl).sort()).toEqual([
+    expected("thread-a"),
+    expected("thread-b"),
+  ])
 })
 
 test("gmail mail of unknown kind yields no finance documents", async () => {

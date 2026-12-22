@@ -12,6 +12,7 @@ import type {
 import { ALWAYS_DROP, isGuardedSender, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
 import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { findFinanceDocuments } from "@/mail/finance"
+import { gmailThreadUrl } from "@/mail/gmail-link"
 import { ONE_CLICK_BODY, parseListUnsubscribe } from "@/unsubscribe/headers"
 import { senderMailbox } from "@/unsubscribe/model"
 import type { SenderMailbox, SenderUnsubscribe, UnsubscribeOutcome, UnsubscribeStatus } from "@/unsubscribe/model"
@@ -55,7 +56,7 @@ const PEOPLE: Array<PersonMail> = [
     account: "studio@example.com",
     ask: "ขอใบเสนอราคางานเว็บรอบ 2 ภายในวันศุกร์ และถามว่าปรับราคาจากรอบแรกได้ไหม",
     draft: "ได้ครับ จะส่งให้ภายในพฤหัสนะครับ",
-    gmailUrl: "https://mail.google.com/mail/u/0/#inbox/p1",
+    gmailUrl: gmailThreadUrl("studio@example.com", "p1"),
   },
   {
     id: "p2",
@@ -63,7 +64,7 @@ const PEOPLE: Array<PersonMail> = [
     account: "me@example.com",
     ask: "ว่างคุยเรื่องเวิร์กช็อปสัปดาห์หน้าไหม",
     draft: "ว่างอังคารบ่ายครับ",
-    gmailUrl: "https://mail.google.com/mail/u/0/#inbox/p2",
+    gmailUrl: gmailThreadUrl("me@example.com", "p2"),
   },
 ]
 
@@ -76,8 +77,6 @@ const FINANCE: FinanceSummary = {
     { kind: "ธนาคาร", count: 1 },
   ],
 }
-
-const FIXTURE_GMAIL_URL = "https://mail.google.com/mail/u/0/#inbox/"
 
 const FINANCE_SEEDS: Array<Omit<FinanceDocument, "gmailUrl">> = [
   { id: "d1", kind: "ใบเสร็จ", from: "ร้านกาแฟ", fact: "ใบเสร็จ 145 บาท", date: Date.UTC(2026, 11, 16), account: "me@example.com" },
@@ -93,7 +92,7 @@ const FINANCE_SEEDS: Array<Omit<FinanceDocument, "gmailUrl">> = [
 
 const FINANCE_DOCUMENTS: Array<FinanceDocument> = FINANCE_SEEDS.map((seed) => ({
   ...seed,
-  gmailUrl: `${FIXTURE_GMAIL_URL}${seed.id}`,
+  gmailUrl: gmailThreadUrl(seed.account, seed.id),
 }))
 
 const NEW_SENDERS: Array<NewSenderSeed> = [

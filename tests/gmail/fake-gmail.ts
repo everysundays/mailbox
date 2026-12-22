@@ -35,6 +35,7 @@ export class FakeGmail implements GmailApi {
   calls: string[] = []
   sent: Array<{ raw: string; threadId: string }> = []
   bodies = new Map<string, string>()
+  emailAddress = FAKE_ADDRESS
 
   constructor(messages: GmailMessage[] = []) {
     messages.forEach((message) => this.messages.set(message.id, message))
@@ -47,7 +48,7 @@ export class FakeGmail implements GmailApi {
 
   async getProfile() {
     this.guard("getProfile")
-    return { emailAddress: FAKE_ADDRESS, historyId: this.historyId }
+    return { emailAddress: this.emailAddress, historyId: this.historyId }
   }
 
   async listMessageIds(pageToken?: string) {

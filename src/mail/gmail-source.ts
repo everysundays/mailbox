@@ -16,6 +16,7 @@ import { withStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 import { shortenAsk } from "@/mail/text"
 import { FINANCE_KINDS, findFinanceDocuments, isFinanceKind } from "@/mail/finance"
+import { gmailThreadUrl } from "@/mail/gmail-link"
 import type {
   Account,
   FinanceDocument,
@@ -38,7 +39,6 @@ export const DAY_MS = 24 * 60 * 60 * 1000
 const CONNECT_PATH = appPath("/api/accounts/connect")
 const CATEGORY_PREFIX = "CATEGORY_"
 const PERSONAL_CATEGORY = "CATEGORY_PERSONAL"
-const GMAIL_MESSAGE_URL = "https://mail.google.com/mail/#all/"
 const QUOTES = /^"|"$/g
 
 export interface MailInsights {
@@ -138,7 +138,7 @@ export function createGmailSource(
     account: address,
     ask: insights.askOf(message),
     draft: "",
-    gmailUrl: `${GMAIL_MESSAGE_URL}${message.threadId}`,
+    gmailUrl: gmailThreadUrl(address, message.threadId),
   })
 
   const newSenders = (): Array<NewSender> => {
@@ -201,7 +201,7 @@ export function createGmailSource(
         fact: shortenAsk(message.subject),
         date: message.date,
         account: address,
-        gmailUrl: `${GMAIL_MESSAGE_URL}${message.threadId}`,
+        gmailUrl: gmailThreadUrl(address, message.threadId),
       }))
     return findFinanceDocuments(docs, query)
   }
