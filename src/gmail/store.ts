@@ -19,6 +19,8 @@ const AUTH_ERROR_KEY = "auth_error"
 const SYNC_ERROR_KEY = "sync_error"
 const LAST_SYNC_KEY = "last_sync_at"
 const HEARTBEAT_KEY = "heartbeat_at"
+const ALL_FETCHED_KEY = "all_fetched_at"
+const AFTER_EVERY_KEY = "\u{10ffff}"
 
 export interface StoredMessage {
   id: string
@@ -193,10 +195,9 @@ export class AccountStore {
       )
   }
 
-  deleteMessage(id: string) {
+  saveMissing(message: StoredMessage) {
     this.write(() => {
-      this.leaveQueue(id)
-      this.removeMessage(id)
+      if (!this.messageById(message.id)) this.putMessage(message)
     })
   }
 
@@ -228,7 +229,57 @@ export class AccountStore {
         .run(this.account)
       waiting.forEach((id) => add.run(this.account, id))
       this.putMeta(HISTORY_ID_KEY, historyId)
+      this.putMeta(ALL_FETCHED_KEY, undefined)
     })
+  }
+
+  queueChanges(
+    replacedHistoryId: string,
+    historyId: string,
+    changedIds: string[],
+    deletedIds: string[]
+  ) {
+    this.write(() => {
+      if (this.historyId() !== replacedHistoryId) return
+      deletedIds.forEach((id) => {
+        this.leaveQueue(id)
+        this.removeMessage(id)
+      })
+      this.queueFirst(changedIds)
+      this.putMeta(HISTORY_ID_KEY, historyId)
+    })
+  }
+
+  private queueFirst(ids: string[]) {
+    const stored = this.storedIds()
+    const ordered = [
+      ...ids.filter((id) => !stored.has(id)),
+      ...ids.filter((id) => stored.has(id)),
+    ]
+    const leave = this.db.prepare(
+      "DELETE FROM fetch_queue WHERE account = ? AND message_id = ? AND gone = 0"
+    )
+    ordered.forEach((id) => leave.run(this.account, id))
+    const { first } = this.db
+      .prepare("SELECT COALESCE(MIN(position), 1) AS first FROM fetch_queue")
+      .get() as { first: number }
+    const add = this.db.prepare(
+      "INSERT INTO fetch_queue (position, account, message_id) VALUES (?, ?, ?) ON CONFLICT (account, message_id) DO NOTHING"
+    )
+    ordered.forEach((id, index) =>
+      add.run(first - ordered.length + index, this.account, id)
+    )
+  }
+
+  private storedIds() {
+    const rows = this.db
+      .prepare("SELECT id FROM messages WHERE account = ?")
+      .all(this.account) as unknown as Array<{ id: string }>
+    return new Set(rows.map(({ id }) => id))
+  }
+
+  knownIds(): Set<string> {
+    return new Set([...this.storedIds(), ...this.queuedIds(), ...this.goneIds()])
   }
 
   isFullFetchOpen() {
@@ -245,13 +296,6 @@ export class AccountStore {
       )
       .all(this.account) as unknown as Array<{ message_id: string }>
     return rows.map((row) => row.message_id)
-  }
-
-  saveFetched(message: StoredMessage) {
-    this.write(() => {
-      this.leaveQueue(message.id)
-      this.putMessage(message)
-    })
   }
 
   saveQueued(message: StoredMessage) {
@@ -393,9 +437,9 @@ export class AccountStore {
   metaByPrefix(prefix: string): Map<string, string> {
     const rows = this.db
       .prepare(
-        "SELECT key, value FROM meta WHERE account = ? AND substr(key, 1, length(?)) = ?"
+        "SELECT key, value FROM meta WHERE account = ? AND key >= ? AND key < ?"
       )
-      .all(this.account, prefix, prefix) as unknown as Array<{ key: string; value: string }>
+      .all(this.account, prefix, `${prefix}${AFTER_EVERY_KEY}`) as unknown as Array<{ key: string; value: string }>
     return new Map(rows.map((row) => [row.key.slice(prefix.length), row.value]))
   }
 
@@ -408,6 +452,12 @@ export class AccountStore {
 
   writeMeta(key: string, value: string | undefined) {
     this.write(() => this.putMeta(key, value))
+  }
+
+  writeAllMeta(entries: Iterable<[key: string, value: string | undefined]>) {
+    this.write(() => {
+      for (const [key, value] of entries) this.putMeta(key, value)
+    })
   }
 
   private putMeta(key: string, value: string | undefined) {
@@ -429,8 +479,13 @@ export class AccountStore {
     return this.readMeta(HISTORY_ID_KEY)
   }
 
-  setHistoryId(historyId: string) {
-    this.writeMeta(HISTORY_ID_KEY, historyId)
+  allFetchedAt() {
+    const value = this.readMeta(ALL_FETCHED_KEY)
+    return value === undefined ? undefined : Number(value)
+  }
+
+  setAllFetchedAt(time: number) {
+    this.writeMeta(ALL_FETCHED_KEY, String(time))
   }
 
   authError() {

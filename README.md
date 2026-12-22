@@ -57,8 +57,21 @@ The link is `https://<host>:5443/mailbox`, open inside the tailnet only. `tailsc
 
 - `commit`: the commit the running build was made from, with `-dirty` when it had uncommitted changes.
 - `lastRoundAgeSeconds`: the time since the last good fetch of the account that has waited longest for one. An account not fetched yet counts from when it was added. `null` when nothing was fetched yet or there is no account.
-- `healthy`: the age is at most 30 minutes. A round starts every 15 minutes, fetches the mail of every account and only then lets `claude` read, one mail of each account in turn, beginning with the account that has waited longest and mail that failed before in turn with mail not tried yet. No `claude` call starts in the last 3 minutes before the next round; the mail left over waits for a later one. A round that still runs when the next one is due makes that one wait 15 minutes more.
+- `healthy`: the age is at most 30 minutes. A round starts every 15 minutes. A round that still runs when the next one is due makes that one wait 15 minutes more.
 - `summarising`: `failing` when every `claude` call of an account's last round that had calls failed, `unknown` before the first call. It does not change `healthy`.
+
+## A round
+
+1. Every account gets the changes since its last round, new mail first. Together they take at most a quarter of the 15 minutes; changes left over stay in `fetch_queue`.
+2. Older mail is fetched until minute 12, every account at the same time, at most 150 mails a minute for each, half of what Gmail allows. All of it is stored, over as many rounds as it takes. Once a day the list of Gmail is compared again with what is stored.
+3. Meanwhile `claude` reads the mail of the last 7 days (`MAILBOX_RECENT_DAYS`), 3 at a time, newest first, in turn with mail that failed before.
+4. Next to that it sorts older mail by sender and subject only, 100 lines a call and at most 4 calls a round. Mails of one sender whose subjects differ only in numbers are one line. A line without a usable answer is asked again in smaller calls, and after the fifth time its kind stays unknown.
+5. Always-delete rules run last, for an account whose changes are all fetched. They, and the senders the first page offers to clear, never use a kind guessed from sender and subject; the clear page does, and keeps mail without a kind.
+
+No `claude` call starts in the last 3 minutes before the next round; what is left waits for a later one. `data/sync.log` tells for every round how many mails Gmail lists, how many are left to fetch, and how many are left to read and to sort.
+
+- `MAILBOX_CLAUDE_SORT_MODEL`: the model that sorts older mail, `haiku` when not set.
+- `MAILBOX_AI_SORT_CALLS_PER_ROUND`: the most calls for that in one round, `4` when not set.
 
 ## Alerts
 

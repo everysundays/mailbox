@@ -152,7 +152,7 @@ test("a worker that still holds a removed account can write nothing, not even af
   expect(() => worker.upsertMessage(secretMail("late"))).toThrow(/was removed/)
   expect(hasStore(config.dataDir, home)).toBe(false)
   connected(HOME)
-  expect(() => worker.setHistoryId("7")).toThrow(/was removed/)
+  expect(() => worker.setLastSyncAt(7)).toThrow(/was removed/)
   worker.close()
   expect(countRows(config.dataDir)).toMatchObject({ accounts: 1, messages: 0, meta: 0, shared_rules: 0 })
 })

@@ -10,11 +10,13 @@ import path from "node:path"
 import type { ArchiveMail } from "@/mail/archive"
 import { UNKNOWN_KIND, isGuarded } from "@/mail/archive"
 import type { AccountDeps } from "./accounts"
-import { syncAccount } from "./accounts"
+import { fetchOlderMail, syncAccount } from "./accounts"
 import type { CommandOutcome } from "./commands"
 import { writeCommand } from "./commands"
 import { causeChain, isRateLimited } from "./errors"
 import { SENT_LABEL, TRASH_LABEL, onlySender, senderAddress } from "./message"
+import type { FetchLimits } from "./pace"
+import { createPace, limitsUntil } from "./pace"
 import type { AccountStore, CommandOrigin, StoredMessage } from "./store"
 import { hasStore, withExistingStore } from "./store"
 import type { SyncResult } from "./sync"
@@ -27,6 +29,8 @@ const FILE_EXISTS = "EEXIST"
 const NO_SUCH_PROCESS = "ESRCH"
 const PROBE_SIGNAL = 0
 const MISSING_FILE = "ENOENT"
+const NEWS_SHARE = 0.25
+const OLDER_MAIL_SHARE = 0.8
 
 export interface RuleCounts {
   trashed: number
@@ -61,7 +65,8 @@ export interface ScheduleDeps extends AccountDeps {
   log?: (line: string) => void
   syncOne?: (
     deps: AccountDeps,
-    accountId: string
+    accountId: string,
+    limits: FetchLimits
   ) => Promise<SyncResult | undefined>
   readStored?: ReadingStep
   applyRules?: RulesStep
@@ -291,28 +296,66 @@ interface FetchedAccount {
   accountId: string
   state: AccountOutcome["state"]
   complete: boolean
+  waitTurn: FetchLimits["waitTurn"]
 }
 
 async function fetchAccount(
   deps: ScheduleDeps,
   accountId: string,
+  shareMs: number,
   log: (line: string) => void
 ): Promise<FetchedAccount> {
+  const now = deps.now ?? Date.now
+  const waitTurn = createPace(deps)
+  const ended = (state: AccountOutcome["state"], complete = false) => ({
+    accountId,
+    state,
+    complete,
+    waitTurn,
+  })
   try {
-    const result = await (deps.syncOne ?? syncAccount)(deps, accountId)
+    const limits = limitsUntil(waitTurn, now() + shareMs, now)
+    const result = await (deps.syncOne ?? syncAccount)(deps, accountId, limits)
     if (result === undefined) {
       log(`account ${accountId}: needs login, skipped`)
-      return { accountId, state: "needs_login", complete: false }
+      return ended("needs_login")
     }
     log(`account ${accountId}: fetched ${result.fetched}`)
     if (result.passedOver)
       log(
         `account ${accountId}: ${result.passedOver} mails could not be fetched and are tried again next round, always-delete rules wait`
       )
-    return { accountId, state: "synced", complete: !result.passedOver }
+    return ended("synced", !result.passedOver && !result.waiting)
   } catch (error) {
     log(`account ${accountId}: failed: ${causeChain(error)}`)
-    return { accountId, state: "failed", complete: false }
+    return ended("failed")
+  }
+}
+
+async function fetchRest(
+  deps: ScheduleDeps,
+  account: FetchedAccount,
+  until: number,
+  log: (line: string) => void
+): Promise<FetchedAccount> {
+  const { accountId, state, waitTurn } = account
+  if (state !== "synced" || !hasStore(deps.config.dataDir, accountId))
+    return account
+  try {
+    const limits = limitsUntil(waitTurn, until, deps.now)
+    const { queueLeft, missing } = await fetchOlderMail(deps, accountId, limits)
+    if (missing)
+      log(
+        `account ${accountId}: Gmail lists ${missing.listed} mails, fetched ${missing.fetched} older ones, ${missing.left} left`
+      )
+    if (queueLeft > 0)
+      log(
+        `account ${accountId}: ${queueLeft} changed mails wait to be fetched, always-delete rules wait`
+      )
+    return { ...account, complete: queueLeft === 0 }
+  } catch (error) {
+    log(`account ${accountId}: older mail waits: ${causeChain(error)}`)
+    return { ...account, complete: false }
   }
 }
 
@@ -332,14 +375,12 @@ async function applyAccountRules(
   }
 }
 
-async function runAccounts(deps: ScheduleDeps): Promise<AccountOutcome[]> {
-  const log = deps.log ?? console.log
-  const startedAt = (deps.now ?? Date.now)()
-  const fetched: FetchedAccount[] = []
-  for (const accountId of listAccountIds(deps.config.accountsDir)) {
-    fetched.push(await fetchAccount(deps, accountId, log))
-    recordHeartbeat(deps)
-  }
+async function readFetched(
+  deps: ScheduleDeps,
+  fetched: FetchedAccount[],
+  startedAt: number,
+  log: (line: string) => void
+) {
   const readable = fetched
     .filter(({ state }) => state !== "needs_login")
     .map(({ accountId }) => accountId)
@@ -348,8 +389,28 @@ async function runAccounts(deps: ScheduleDeps): Promise<AccountOutcome[]> {
   } catch (error) {
     log(`stored mail not read: ${causeChain(error)}`)
   }
+}
+
+async function runAccounts(deps: ScheduleDeps): Promise<AccountOutcome[]> {
+  const log = deps.log ?? console.log
+  const startedAt = (deps.now ?? Date.now)()
+  const accountIds = listAccountIds(deps.config.accountsDir)
+  const shareMs = (intervalMs(deps) * NEWS_SHARE) / accountIds.length
+  const fetched: FetchedAccount[] = []
+  for (const accountId of accountIds) {
+    fetched.push(await fetchAccount(deps, accountId, shareMs, log))
+    recordHeartbeat(deps)
+  }
+  const olderMailUntil = startedAt + intervalMs(deps) * OLDER_MAIL_SHARE
+  const [upToDate] = await Promise.all([
+    Promise.all(
+      fetched.map((account) => fetchRest(deps, account, olderMailUntil, log))
+    ),
+    readFetched(deps, fetched, startedAt, log),
+  ])
+  recordHeartbeat(deps)
   const outcomes: AccountOutcome[] = []
-  for (const account of fetched) {
+  for (const account of upToDate) {
     outcomes.push(await applyAccountRules(deps, account, log))
     recordHeartbeat(deps)
   }

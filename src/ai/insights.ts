@@ -16,8 +16,9 @@ const INSIGHT_PREFIX = "ai_insight:"
 const SUGGESTION_PREFIX = "ai_rule:"
 const AI_STATE_PREFIX = "ai_state:"
 const LAST_ROUND = "last_round"
-const LAST_TURN = "last_turn"
 const FAILED_PREFIX = "ai_failed:"
+const GUESS_PREFIX = "ai_guess:"
+const SORT_TRIES_PREFIX = "ai_sort_tries:"
 const AI_STATES = ["ok", "failing"] as const
 const UNSURE = ""
 
@@ -81,17 +82,33 @@ export function readAiState(store: AccountStore): AiState | undefined {
   return AI_STATES.find((state) => state === value)
 }
 
-export function saveTurn(store: AccountStore, itemId: string, at: number, failed: boolean) {
-  store.writeMeta(`${AI_STATE_PREFIX}${LAST_TURN}`, String(at))
+export function saveAttempt(store: AccountStore, itemId: string, at: number, failed: boolean) {
   store.writeMeta(`${FAILED_PREFIX}${itemId}`, failed ? String(at) : undefined)
-}
-
-export function readLastTurn(store: AccountStore) {
-  return Number(store.metaByPrefix(AI_STATE_PREFIX).get(LAST_TURN) ?? 0)
 }
 
 export function readFailures(store: AccountStore): Map<string, number> {
   return new Map([...store.metaByPrefix(FAILED_PREFIX)].map(([itemId, at]) => [itemId, Number(at)]))
+}
+
+export function saveGuesses(store: AccountStore, kinds: Map<string, string>) {
+  store.writeAllMeta(
+    [...kinds].flatMap(([id, kind]) => [
+      [`${GUESS_PREFIX}${id}`, kind],
+      [`${SORT_TRIES_PREFIX}${id}`, undefined],
+    ])
+  )
+}
+
+export function readGuesses(store: AccountStore): Map<string, string> {
+  return store.metaByPrefix(GUESS_PREFIX)
+}
+
+export function saveSortTries(store: AccountStore, messageIds: Array<string>, tries: number) {
+  store.writeAllMeta(messageIds.map((id) => [`${SORT_TRIES_PREFIX}${id}`, String(tries)]))
+}
+
+export function readSortTries(store: AccountStore): Map<string, number> {
+  return new Map([...store.metaByPrefix(SORT_TRIES_PREFIX)].map(([id, tries]) => [id, Number(tries)]))
 }
 
 export function readAllAccounts<T>(
