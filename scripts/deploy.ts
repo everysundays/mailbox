@@ -66,7 +66,9 @@ function git(...args: Array<string>) {
 }
 
 function gitPaths(...args: Array<string>) {
-  return git(...args).split("\0").filter(Boolean)
+  return git(...args)
+    .split("\0")
+    .filter(Boolean)
 }
 
 function gitLock() {
@@ -210,6 +212,15 @@ function undoInterruptedMerge(swap: Swap) {
     "--worktree",
     "--",
     ...replaced
+  )
+}
+
+function assertBetween({ previous, commit }: Swap) {
+  const head = git("rev-parse", "HEAD")
+  if (head === previous || head === commit) return
+  process.exitCode = BROKEN_EXIT_CODE
+  throw new Error(
+    `${LIVE} moved to ${head} after the cut-off, bring it back to ${previous} or ${commit} first`
   )
 }
 
@@ -376,6 +387,7 @@ async function putBackUnfinished() {
   const unfinished = readJournal()
   if (!unfinished) return
   console.log(`an earlier deploy of ${unfinished.commit} was cut off`)
+  assertBetween(unfinished)
   await finishDespiteSignals(() => putBack(unfinished))
 }
 

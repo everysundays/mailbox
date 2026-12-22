@@ -6,6 +6,7 @@ import { recordHeartbeat, senderRulesStep } from "@/gmail/schedule"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
 import { withExistingStore } from "@/gmail/store"
 import { loadAccountFile } from "@/gmail/tokens"
+import { UNKNOWN_KIND } from "@/mail/archive"
 import { DAY_MS, senderName } from "@/mail/gmail-source"
 import type { AiConfig } from "./config"
 import {
@@ -27,7 +28,10 @@ import type { AiRunner } from "./runner"
 type Log = (line: string) => void
 
 function isLive(message: StoredMessage) {
-  return !message.labels.includes(TRASH_LABEL) && !message.labels.includes(SENT_LABEL)
+  return (
+    !message.labels.includes(TRASH_LABEL) &&
+    !message.labels.includes(SENT_LABEL)
+  )
 }
 
 function recentSince(deps: AccountDeps) {
@@ -38,11 +42,17 @@ function unreadMail(store: AccountStore, since: number, limit: number) {
   const read = readInsights(store)
   return store
     .messagesSince(since)
-    .filter((message) => isLive(message) && !isCurrentInsight(read.get(message.id)))
+    .filter(
+      (message) => isLive(message) && !isCurrentInsight(read.get(message.id))
+    )
     .slice(0, limit)
 }
 
-function unsuggestedSenders(store: AccountStore, since: number, limit: number): Array<AiSender> {
+function unsuggestedSenders(
+  store: AccountStore,
+  since: number,
+  limit: number
+): Array<AiSender> {
   const ruled = store.senderRules()
   const suggested = readSuggestions(store)
   const senders = new Map<string, AiSender>()
@@ -52,8 +62,15 @@ function unsuggestedSenders(store: AccountStore, since: number, limit: number): 
     .forEach((message) => {
       const id = senderAddress(message.sender)
       if (ruled.has(id) || suggested.has(id)) return
-      const sender = senders.get(id) ?? { id, name: senderName(message.sender), subjects: [] }
-      senders.set(id, { ...sender, subjects: [...sender.subjects, message.subject] })
+      const sender = senders.get(id) ?? {
+        id,
+        name: senderName(message.sender),
+        subjects: [],
+      }
+      senders.set(id, {
+        ...sender,
+        subjects: [...sender.subjects, message.subject],
+      })
     })
   return [...senders.values()].slice(0, limit)
 }
@@ -87,7 +104,9 @@ export async function readNewMail(
     unreadMail(store, recentSince(deps), limit)
   )
   if (mails.length === 0) return
-  const api = deps.apiFor(loadAccountFile(deps.config.accountsDir, accountId).tokens)
+  const api = deps.apiFor(
+    loadAccountFile(deps.config.accountsDir, accountId).tokens
+  )
   await eachSafely(
     mails,
     async (message) => {
@@ -98,9 +117,12 @@ export async function readNewMail(
         ...(await classify(runner, mail)),
         version: INSIGHT_VERSION,
       }
-      withExistingStore(dataDir, accountId, (store) => saveInsight(store, message.id, insight))
+      withExistingStore(dataDir, accountId, (store) =>
+        saveInsight(store, message.id, insight)
+      )
     },
-    (message) => `AI could not read message ${message.id} of account ${accountId}`,
+    (message) =>
+      `AI could not read message ${message.id} of account ${accountId}`,
     log,
     () => recordHeartbeat({ ...deps, log })
   )
@@ -121,17 +143,26 @@ export async function suggestNewSenderRules(
     senders,
     async (sender) => {
       const rule = await suggestRule(runner, sender)
-      withExistingStore(dataDir, accountId, (store) => saveSuggestion(store, sender.id, rule))
+      withExistingStore(dataDir, accountId, (store) =>
+        saveSuggestion(store, sender.id, rule)
+      )
     },
-    (sender) => `AI could not suggest a rule for sender ${sender.id} of account ${accountId}`,
+    (sender) =>
+      `AI could not suggest a rule for sender ${sender.id} of account ${accountId}`,
     log,
     () => recordHeartbeat({ ...deps, log })
   )
 }
 
-export function storedKindOf(dataDir: string, accountIds: Array<string>): KindOf {
+export function storedKindOf(
+  dataDir: string,
+  accountIds: Array<string>
+): KindOf {
   const insights = readAllAccounts(dataDir, accountIds, readInsights)
-  return (message) => kindOfInsight(insights.get(message.id))
+  return (message) => {
+    const insight = insights.get(message.id)
+    return isCurrentInsight(insight) ? kindOfInsight(insight) : UNKNOWN_KIND
+  }
 }
 
 function countCalls(runner: AiRunner) {
@@ -149,15 +180,25 @@ function countCalls(runner: AiRunner) {
   return { calls, counted }
 }
 
-export function aiRulesStep(runner: AiRunner, config: AiConfig, log: Log): RulesStep {
+export function aiRulesStep(
+  runner: AiRunner,
+  config: AiConfig,
+  log: Log
+): RulesStep {
   return async (deps, accountId) => {
     const { calls, counted } = countCalls(runner)
     await readNewMail(counted, deps, accountId, config.mailsPerRound, log)
-    await suggestNewSenderRules(counted, deps, accountId, config.mailsPerRound, log)
-    const allFailed = calls.failed > 0 && calls.answered === 0
-    withExistingStore(deps.config.dataDir, accountId, (store) =>
-      saveAiState(store, allFailed ? "failing" : "ok")
+    await suggestNewSenderRules(
+      counted,
+      deps,
+      accountId,
+      config.mailsPerRound,
+      log
     )
+    if (calls.answered + calls.failed > 0)
+      withExistingStore(deps.config.dataDir, accountId, (store) =>
+        saveAiState(store, calls.answered === 0 ? "failing" : "ok")
+      )
     const kindOf = storedKindOf(deps.config.dataDir, [accountId])
     return senderRulesStep(kindOf, log)(deps, accountId)
   }

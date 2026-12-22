@@ -30,6 +30,21 @@ Both servers listen on 127.0.0.1 port 3000 only. If the port is taken they stop 
 
 A proxy in front must forward `/mailbox/...` to `http://127.0.0.1:3000/mailbox/...` and keep the `/mailbox` prefix.
 
+## Install on the machine
+
+```bash
+npm run install:all     # mail fetching, the web app, and the link; safe to run again
+npm run serve:install   # only the link, and moves it from the old caddy to tailscale serve
+npm run serve:restore   # moves the link back to the old caddy
+```
+
+The link is `https://<host>:5443/mailbox`, open inside the tailnet only. `tailscale serve` holds it, renews its certificate and brings it back after a restart. No other port is touched.
+
+- `install:all` changes nothing on 5443 when the link is already served, and leaves a running mailbox caddy alone.
+- `serve:install` stops the caddy once `tailscale serve` has 5443, and starts it again if the link does not answer.
+- A change on 5443 may ask for the sudo password. Without a terminal it stops with a message.
+- `serve:restore` changes nothing when the caddy cannot take over, for example when its certificate has expired.
+
 ## Health
 
 `GET /mailbox/api/health` answers 200 when mail is being fetched and 503 when it is not, with no mail or account data:
@@ -40,8 +55,8 @@ A proxy in front must forward `/mailbox/...` to `http://127.0.0.1:3000/mailbox/.
 
 - `commit`: the commit the running build was made from, with `-dirty` when it had uncommitted changes.
 - `lastRoundAgeSeconds`: the time since the last good fetch of the account that has waited longest for one. An account not fetched yet counts from when it was added. `null` when nothing was fetched yet or there is no account.
-- `healthy`: the age is at most 30 minutes. A round starts every 15 minutes and is skipped while the one before still runs, and `claude` reads the mail of one account before the next account is fetched. So a round longer than 15 minutes leaves accounts waiting past 30 minutes, and the answer is 503 until they are fetched. One account takes at most 80 `claude` calls a round with the default settings, or 80 minutes when all of them time out.
-- `summarising`: `failing` when every `claude` call of an account's last round failed, `unknown` before the first round. It does not change `healthy`.
+- `healthy`: the age is at most 30 minutes. A round starts every 15 minutes and is skipped while the one before still runs, and `claude` reads the mail of one account before the next account is fetched. So when a round takes much longer than the one before, an account can wait past 30 minutes, and the answer is 503 until it is fetched. One account takes at most 80 `claude` calls a round with the default settings, or 80 minutes when all of them time out.
+- `summarising`: `failing` when every `claude` call of an account's last round that had calls failed, `unknown` before the first call. It does not change `healthy`.
 
 ## Deploy
 
@@ -50,10 +65,10 @@ A proxy in front must forward `/mailbox/...` to `http://127.0.0.1:3000/mailbox/.
 It builds in `<folder>.release` while the old version runs, stops the worker and the web, swaps `node_modules` and `dist`, moves the folder to the new commit, starts the web, waits until the health address answers the new commit, starts the worker, and watches for 10 seconds that its process stays up. It needs a clean folder on `main`, and `PORT` when the web does not listen on 3000. It refuses a release that carries files over ones git ignores.
 
 - Exit 0: the new version is running, also when cleaning up afterwards failed.
-- Exit 1: the previous version is running. Either nothing was stopped, or the new version failed and the previous one was put back.
+- Exit 1: the previous version is running. Either nothing was stopped, or the new version failed and the previous one was put back. When the message says that another deploy is running, look at that one first.
 - Exit 2: the previous version is not fully running again; the message says why.
 
-A deploy that was cut off, or that ended with 2, is put back by the next `npm run deploy` before it releases anything.
+A deploy that was cut off, or that ended with 2, is put back by the next `npm run deploy` before it releases anything. It stops with 2 when the folder has moved to a commit that belongs to neither version.
 
 The installed launchd files are not changed: after a change in `launchd/`, run the two install commands again. Putting back restores code, not data.
 
@@ -62,5 +77,5 @@ The installed launchd files are not changed: after a change in `launchd/`, run t
 Set `GOOGLE_REDIRECT_URI` in `.env` to the callback under the base path, and register the same address in the Google Cloud OAuth client:
 
 ```
-GOOGLE_REDIRECT_URI=https://<host>/mailbox/api/accounts/callback
+GOOGLE_REDIRECT_URI=https://<host>:5443/mailbox/api/accounts/callback
 ```

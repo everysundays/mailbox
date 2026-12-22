@@ -170,7 +170,7 @@ export async function makeMachine() {
   }
 
   const git = (cwd: string, ...args: Array<string>) =>
-    execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
+    execFileSync(env.REAL_GIT, args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
   const executable = (name: string, content: string) => {
     writeFileSync(at("bin", name), content)
     chmodSync(at("bin", name), EXECUTABLE)

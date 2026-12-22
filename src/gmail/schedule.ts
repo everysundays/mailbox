@@ -12,12 +12,14 @@ import type { ArchiveMail } from "@/mail/archive"
 import { UNKNOWN_KIND, isGuarded } from "@/mail/archive"
 import type { AccountDeps } from "./accounts"
 import { syncAccount } from "./accounts"
-import { recordCommand } from "./commands"
-import { causeChain } from "./errors"
-import { SENT_LABEL, TRASH_LABEL, senderAddress } from "./message"
+import type { CommandOutcome } from "./commands"
+import { writeCommand } from "./commands"
+import { causeChain, isRateLimited } from "./errors"
+import { SENT_LABEL, TRASH_LABEL, onlySender, senderAddress } from "./message"
 import type { AccountStore, StoredMessage } from "./store"
 import { databasePath, withExistingStore, withStore } from "./store"
 import { listAccountIds, loadAccountFile } from "./tokens"
+import { rememberAllTrashed, saveTrashed, trashedOnce } from "./trashed"
 
 const LOCK_FILE = "sync.lock"
 const MS_PER_MINUTE = 60_000
@@ -87,34 +89,49 @@ function toGuardable(
   }
 }
 
+function isDropped(rules: Map<string, string>, message: StoredMessage) {
+  const sender = onlySender(message.sender)
+  return sender !== undefined && rules.get(sender) === DROP_RULE
+}
+
 function dropCandidates(store: AccountStore, kindOf: KindOf) {
   const rules = store.senderRules()
   const messages = store.messagesSince(0)
   const repliedThreads = repliedThreadsOf(messages)
+  rememberAllTrashed(store, messages)
+  const takenBack = trashedOnce(store)
   return messages
     .filter(
       (message) =>
         !message.labels.includes(TRASH_LABEL) &&
         !message.labels.includes(SENT_LABEL) &&
-        rules.get(senderAddress(message.sender)) === DROP_RULE
+        isDropped(rules, message)
     )
     .map((message) => ({
       message,
-      guarded: isGuarded(toGuardable(message, kindOf, repliedThreads)),
+      guarded:
+        takenBack.has(message.id) ||
+        isGuarded(toGuardable(message, kindOf, repliedThreads)),
     }))
 }
 
-function recordRuleTrash(
+function stillDropped(store: AccountStore, id: string) {
+  const message = store.messageById(id)
+  if (!message || message.labels.includes(TRASH_LABEL)) return undefined
+  if (trashedOnce(store).has(id)) return undefined
+  return isDropped(store.senderRules(), message) ? message : undefined
+}
+
+function logRuleTrash(
+  store: AccountStore,
   deps: AccountDeps,
   accountId: string,
-  counts: RuleCounts,
-  failure: Error | undefined
+  outcome: Pick<CommandOutcome, "count" | "failure">
 ) {
-  if (counts.trashed + counts.failed === 0) return
-  recordCommand(deps.config.dataDir, accountId, (deps.now ?? Date.now)(), {
+  writeCommand(store, accountId, (deps.now ?? Date.now)(), {
     command: "rule-trash",
-    count: counts.trashed,
-    failure,
+    orderedBy: "worker",
+    ...outcome,
   })
 }
 
@@ -129,33 +146,48 @@ export function senderRulesStep(
     const candidates = withExistingStore(deps.config.dataDir, accountId, (store) =>
       dropCandidates(store, kindOf)
     )
-    let firstFailure: Error | undefined
+    let lastFailure: unknown
+    const refused = (id: string) => (cause: unknown) => {
+      const error = new Error(
+        `Cannot trash message ${id} of account ${accountId}`,
+        { cause }
+      )
+      log(causeChain(error))
+      withExistingStore(deps.config.dataDir, accountId, (store) =>
+        logRuleTrash(store, deps, accountId, { count: 0, failure: error })
+      )
+      counts.failed += 1
+      lastFailure = cause
+      return undefined
+    }
     for (const { message, guarded } of candidates) {
+      if (isRateLimited(lastFailure)) break
       if (guarded) {
         counts.kept += 1
         continue
       }
-      try {
-        await api.trashMessage(message.id)
-      } catch (cause) {
-        const error = new Error(
-          `Cannot trash message ${message.id} of account ${accountId}`,
-          { cause }
-        )
-        log(causeChain(error))
-        firstFailure ??= error
-        counts.failed += 1
+      const threadLabels = await api
+        .threadLabels(message.threadId)
+        .catch(refused(message.id))
+      if (!threadLabels) continue
+      if (threadLabels.includes(SENT_LABEL)) {
+        counts.kept += 1
         continue
       }
-      withExistingStore(deps.config.dataDir, accountId, (store) =>
-        store.upsertMessage({
-          ...message,
-          labels: [...message.labels, TRASH_LABEL],
-        })
+      const current = withExistingStore(deps.config.dataDir, accountId, (store) =>
+        stillDropped(store, message.id)
       )
+      if (!current) continue
+      const moved = await api
+        .trashMessage(message.id)
+        .then(() => true, refused(message.id))
+      if (!moved) continue
+      withExistingStore(deps.config.dataDir, accountId, (store) => {
+        logRuleTrash(store, deps, accountId, { count: 1 })
+        saveTrashed(store, current)
+      })
       counts.trashed += 1
     }
-    recordRuleTrash(deps, accountId, counts, firstFailure)
     return counts
   }
 }

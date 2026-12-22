@@ -61,7 +61,10 @@ CREATE TABLE IF NOT EXISTS command_log (
 
 const ADDED_COLUMNS = [
   { table: "messages", column: "list_unsubscribe_post", definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: "command_log", column: "ordered_by", definition: "TEXT" },
 ]
+
+export type CommandOrigin = "worker" | "page"
 
 export interface CommandEntry {
   time: number
@@ -70,6 +73,7 @@ export interface CommandEntry {
   count: number
   result: "ok" | "failed"
   cause?: string
+  orderedBy?: CommandOrigin
 }
 
 interface CommandRow {
@@ -79,6 +83,7 @@ interface CommandRow {
   count: number
   result: CommandEntry["result"]
   cause: string | null
+  ordered_by: CommandOrigin | null
 }
 
 interface MessageRow {
@@ -297,7 +302,7 @@ export class AccountStore {
   logCommand(entry: CommandEntry) {
     this.db
       .prepare(
-        "INSERT INTO command_log (time, account_id, command, count, result, cause) VALUES (?, ?, ?, ?, ?, ?)"
+        "INSERT INTO command_log (time, account_id, command, count, result, cause, ordered_by) VALUES (?, ?, ?, ?, ?, ?, ?)"
       )
       .run(
         entry.time,
@@ -305,7 +310,8 @@ export class AccountStore {
         entry.command,
         entry.count,
         entry.result,
-        entry.cause ?? null
+        entry.cause ?? null,
+        entry.orderedBy ?? null
       )
   }
 
@@ -320,6 +326,7 @@ export class AccountStore {
       count: row.count,
       result: row.result,
       ...(row.cause === null ? {} : { cause: row.cause }),
+      ...(row.ordered_by === null ? {} : { orderedBy: row.ordered_by }),
     }))
   }
 

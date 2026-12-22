@@ -19,6 +19,11 @@
     "web:install": "tsx scripts/service.ts install web",
     "web:uninstall": "tsx scripts/service.ts uninstall web",
     "deploy": "node scripts/deploy.ts",
+    "serve:install": "tsx scripts/serve.ts install",
+    "serve:ensure": "tsx scripts/serve.ts ensure",
+    "serve:uninstall": "tsx scripts/serve.ts uninstall",
+    "serve:restore": "tsx scripts/serve.ts restore",
+    "install:all": "npm run service:install && npm run web:install && npm run serve:ensure",
     "icons": "tsx scripts/icons.ts"
   },
   "dependencies": {

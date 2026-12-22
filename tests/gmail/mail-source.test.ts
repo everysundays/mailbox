@@ -9,6 +9,7 @@ import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import type { OAuthClient } from "@/gmail/oauth"
 import type { StoredMessage } from "@/gmail/store"
+import { withStore } from "@/gmail/store"
 import { gmailRemoteSource, validateRuleChoices, validateTrashRequest } from "@/mail/gmail-remote"
 import { createGmailSource } from "@/mail/gmail-source"
 import { gmailThreadUrl } from "@/mail/gmail-link"
@@ -270,4 +271,29 @@ test("open in gmail links of person cards and finance documents name the account
 test("gmail mail of unknown kind yields no finance documents", async () => {
   const { source } = await connectedSource()
   expect(await source.financeDocuments({})).toEqual([])
+})
+
+test("mail moved to the bin is not on the mail page, even while its stored labels still say inbox", async () => {
+  gmail.messages.clear()
+  gmail.messages.set("binned", fakeMessage("binned", { labelIds: ["INBOX", "TRASH"], headers: [] }))
+  gmail.messages.set("here", fakeMessage("here", { headers: [] }))
+  const { source } = await connectedSource()
+  expect((await source.peopleMails()).map((mail) => mail.id)).toEqual(["here"])
+})
+
+test("undo lifts the always delete rule before any mail comes back, so a round in between cannot take it again", async () => {
+  gmail.messages.clear()
+  gmail.messages.set("a1", fakeMessage("a1", { labelIds: ARCHIVED }))
+  const { accountId, source } = await connectedSource(() => ADVERT_KIND)
+  const batch = await source.trashSender(NEWS_SENDER)
+  const ruleNow = () => withStore(config.dataDir, accountId, (store) => store.senderRules().get(NEWS_SENDER))
+  expect(ruleNow()).toBe("drop")
+  const untrash = gmail.untrashMessage.bind(gmail)
+  const rulesSeen: Array<string | undefined> = []
+  gmail.untrashMessage = async (id) => {
+    rulesSeen.push(ruleNow())
+    await untrash(id)
+  }
+  await source.undoTrash(batch)
+  expect(rulesSeen).toEqual([undefined])
 })

@@ -10,7 +10,7 @@ export const PERSON_KIND = "คน"
 
 export const SUSPICIOUS_KIND = "น่าสงสัย"
 
-const GOVERNMENT_KIND = "หน่วยราชการ"
+export const GOVERNMENT_KIND = "หน่วยราชการ"
 
 export const AUTOMATED_KINDS: ReadonlyArray<string> = ["แจ้งเตือน", "โฆษณา", "จดหมายข่าว"]
 
@@ -30,6 +30,7 @@ export interface ArchiveMail {
   subject: string
   unread: boolean
   repliedTo: boolean
+  outdated?: boolean
 }
 
 export interface ArchiveSender {
@@ -63,8 +64,16 @@ export interface TrashOptions {
 
 export const ALWAYS_DROP: TrashOptions = { alwaysDrop: true }
 
+const GOVERNMENT_ADDRESS = /[@.](go|mil)\.th$/
+
+export function isGovernmentAddress(address: string) {
+  return GOVERNMENT_ADDRESS.test(address)
+}
+
 export function isGuarded(mail: ArchiveMail) {
-  return mail.repliedTo || mail.kind === UNKNOWN_KIND || PROTECTED_KINDS.includes(mail.kind)
+  return (
+    mail.repliedTo || mail.outdated === true || mail.kind === UNKNOWN_KIND || PROTECTED_KINDS.includes(mail.kind)
+  )
 }
 
 export function isGuardedSender(mails: Array<ArchiveMail>) {

@@ -1,13 +1,14 @@
 import { execFile } from "node:child_process"
 import path from "node:path"
 import { promisify } from "node:util"
-import { afterAll, beforeAll, expect, test } from "vitest"
+import { afterAll, beforeAll, expect, test, vi } from "vitest"
 import { readInsights } from "@/ai/insights"
 import { BASE_PATH } from "@/base-path"
 import { withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
 import { getRaw, startServer } from "../web/served-files"
+import { callApp } from "./app-call"
 import { launchdEnv, makeAppFolder } from "./app-folder"
 import { serveGmail } from "./gmail-server"
 
@@ -16,6 +17,9 @@ const MS_PER_MINUTE = 60_000
 const HEARTBEAT_MAX_AGE_MS = 20 * MS_PER_MINUTE
 const SHOP = "news@shop.example.test"
 const FRIEND = "friend@example.test"
+const PROMO = "promo@deals.example.test"
+const PROMO_ALIKE = "promo@deals.example.test.other.test"
+const CLOSE_TIMEOUT_MS = 10_000
 
 const gmail = new FakeGmail()
 const folder = makeAppFolder({
@@ -51,6 +55,22 @@ async function round() {
     env: launchdEnv(folder.home, fake.port),
   })
   return stdout
+}
+
+async function openApp() {
+  web = await startServer(
+    "npm",
+    () => ["start"],
+    { ...launchdEnv(folder.home, fake.port), HOST: "127.0.0.1" },
+    folder.root
+  )
+}
+
+async function closeApp() {
+  const port = web?.port ?? 0
+  web?.stop()
+  web = undefined
+  await vi.waitFor(() => expect(getRaw(port, `${BASE_PATH}/`)).rejects.toThrow("ECONNREFUSED"), CLOSE_TIMEOUT_MS)
 }
 
 async function mailPage() {
@@ -95,12 +115,7 @@ test("the round trashes only the advert of the always delete sender", () => {
 })
 
 test("the built app shows the summary, and mail that came while it was closed after the next round", async () => {
-  web = await startServer(
-    "npm",
-    () => ["start"],
-    { ...launchdEnv(folder.home, fake.port), HOST: "127.0.0.1" },
-    folder.root
-  )
+  await openApp()
   expect(await mailPage()).toContain("ชวนคุยเวิร์กช็อป")
 
   receive("later", FRIEND, "คน", "เลื่อนนัดเป็นวันศุกร์")
@@ -108,4 +123,35 @@ test("the built app shows the summary, and mail that came while it was closed af
   expect(await mailPage()).not.toContain("เลื่อนนัดเป็นวันศุกร์")
   await round()
   expect(await mailPage()).toContain("เลื่อนนัดเป็นวันศุกร์")
+}, 60_000)
+
+test("mail of a sender set to always delete in the app is gone after one round with the app closed", async () => {
+  receive("promo-first", PROMO, "โฆษณา", "โปรแรก")
+  gmail.history = [{ historyId: "102", changedIds: ["promo-first"], deletedIds: [] }]
+  await round()
+  expect(await mailPage()).toContain("โปรแรก")
+  await callApp(web?.port ?? 0, "saveRulesFn", [{ senderId: PROMO, rule: "drop" }])
+  await closeApp()
+
+  receive("promo-next", PROMO, "โฆษณา", "โปรถัดไป")
+  receive("promo-alike", PROMO_ALIKE, "โฆษณา", "โปรคนอื่น")
+  receive("promo-unread", PROMO, "ไม่รู้จัก", "อ่านไม่ได้")
+  gmail.history = [
+    { historyId: "103", changedIds: ["promo-next", "promo-alike", "promo-unread"], deletedIds: [] },
+  ]
+  await round()
+
+  const promoTrashed = [...gmail.messages.values()]
+    .filter((mail) => mail.id.startsWith("promo") && mail.labelIds.includes("TRASH"))
+    .map((mail) => mail.id)
+  expect(promoTrashed).toEqual(["promo-first", "promo-next"])
+  const move = { command: "rule-trash", count: 1, result: "ok", orderedBy: "worker" }
+  expect(withStore(dataDir, accountId, (store) => store.commandLog()).slice(-2)).toMatchObject([move, move])
+
+  await openApp()
+  const page = await mailPage()
+  expect(page).not.toContain("โปรแรก")
+  expect(page).not.toContain("โปรถัดไป")
+  expect(page).toContain("โปรคนอื่น")
+  expect(page).toContain("Subject promo-unread")
 }, 60_000)

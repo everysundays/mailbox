@@ -3,7 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { composeStoredReply, createAiGmailSource } from "@/ai/gmail"
-import { readInsights, saveInsight } from "@/ai/insights"
+import { INSIGHT_VERSION, readInsights, saveInsight } from "@/ai/insights"
 import { aiRemoteComposer, validateCompose } from "@/ai/remote"
 import { aiRulesStep } from "@/ai/round"
 import { readAiConfig } from "@/ai/config"
@@ -15,6 +15,7 @@ import { readGmailConfig } from "@/gmail/config"
 import { runRound } from "@/gmail/schedule"
 import { databasePath, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
+import { AUTOMATED_KINDS } from "@/mail/archive"
 import { exampleComposer } from "@/mail/compose"
 import { getComposer } from "@/mail/index"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
@@ -175,6 +176,30 @@ test("the gmail source shows AI summaries, kinds, suggestions and finance action
   })
   const documents = await source.financeDocuments({})
   expect(documents.map((doc) => [doc.id, doc.kind])).toEqual([["receipt", "ใบเสร็จ"]])
+})
+
+test("the clear page keeps government mail read by an older version, other mail and the finance page do not change", async () => {
+  const { accountId, gmail, deps } = setUp()
+  const from = (value: string) => ({ labelIds: [], headers: [{ name: "From", value }] })
+  gmail.messages.clear()
+  gmail.messages.set("tax", fakeMessage("tax", from("tax@rd.go.th")))
+  gmail.messages.set("sale", fakeMessage("sale", from(SHOP_SENDER)))
+  gmail.messages.set("receipt", fakeMessage("receipt", from("bill@example.test")))
+  await syncAccount(deps, accountId)
+  const [advert] = AUTOMATED_KINDS
+  const clearable = async (version: number) => {
+    withStore(config.dataDir, accountId, (store) =>
+      Object.entries({ tax: advert, sale: advert, receipt: "ใบเสร็จ" }).forEach(([id, kind]) =>
+        saveInsight(store, id, { summary: "", kind, action: "", suspicious: false, version })
+      )
+    )
+    const source = createAiGmailSource(config, () => NOW)
+    expect((await source.financeDocuments({})).map((doc) => doc.id)).toEqual(["receipt"])
+    const { senders } = await source.archiveSenders()
+    return senders.filter((sender) => sender.kept === 0).map((sender) => sender.id).sort()
+  }
+  expect(await clearable(INSIGHT_VERSION)).toEqual([SHOP_SENDER, "tax@rd.go.th"])
+  expect(await clearable(INSIGHT_VERSION - 1)).toEqual([SHOP_SENDER])
 })
 
 test("the summarizer reads the body of the mail, not the snippet", async () => {
