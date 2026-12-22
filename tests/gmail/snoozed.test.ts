@@ -8,6 +8,7 @@ import type { AccountDeps } from "@/gmail/accounts"
 import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
+import { returnDays } from "@/gmail/snoozed"
 import { withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { createGmailSource } from "@/mail/gmail-source"
@@ -106,6 +107,21 @@ test("today is the day in Thailand, not in UTC", async () => {
 
 test("a mail no account holds is refused", async () => {
   await expect(reopened().snooze("unknown", "2026-12-25")).rejects.toThrow("not in any connected account")
+})
+
+test("with two accounts the day is kept with the account that holds the mail", async () => {
+  const second = "second@example.test"
+  const secondId = accountIdFor(second)
+  saveAccountFile(config.accountsDir, { accountId: secondId, emailAddress: second, tokens: { access_token: "fake" } })
+  const others = new FakeGmail([fakeMessage("theirs", { internalDate: String(NOW - HOUR), headers: [] })])
+  others.emailAddress = second
+  await syncAccount({ ...deps, apiFor: () => others }, secondId)
+  await reopened().snooze("quote", "2026-12-25")
+  await reopened().snooze("theirs", "2026-12-24")
+  const kept = [accountId, secondId].map((id) => withStore(config.dataDir, id, (store) => [...returnDays(store)]))
+  expect(kept).toEqual([[["quote", "2026-12-25"]], [["theirs", "2026-12-24"]]])
+  expect(await shownAt("2026-12-20T10:00:00+07:00")).toEqual(["other"])
+  expect(await shownAt("2026-12-24T10:00:00+07:00")).toEqual(["other", "theirs"])
 })
 
 test("the chosen day and the summary survive a full refetch", async () => {

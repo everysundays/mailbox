@@ -288,7 +288,7 @@ export function createFixtureSource(
       const now = Date.now()
       return data.people
         .filter((p) => !sent.some((s) => s.mailId === p.id))
-        .filter((p) => isOnPage(now, snoozed.get(p.id), now, now))
+        .filter((p) => isOnPage(now, snoozed.get(p.id), 0, now))
     },
     financeSummary: async () => data.finance,
     financeDocuments: async (query) => findFinanceDocuments(FINANCE_DOCUMENTS, query),

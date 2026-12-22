@@ -8,6 +8,7 @@ import { PersonCard } from "@/home/person-card"
 import { SnoozeSheet } from "@/home/snooze-sheet"
 import type { ReplyComposer } from "@/mail/compose"
 import { accountToneFor } from "@/mail/account-tone"
+import { thaiDay } from "@/mail/day"
 import type { HomeData } from "@/mail/index"
 import type { MailSource, NewSender, PersonMail, SenderRule, SenderRuleChoice } from "@/mail/source"
 import { applyOutcomes } from "@/unsubscribe/model"
@@ -36,21 +37,23 @@ interface Snoozing {
 }
 
 export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
-  const [handled, setHandled] = useState<Array<string>>([])
+  const [answered, setAnswered] = useState<Array<string>>([])
+  const [returnDays, setReturnDays] = useState<Record<string, string | undefined>>({})
   const [snoozing, setSnoozing] = useState<Snoozing>()
   const [senders, setSenders] = useState(data.newSenders)
   const [choices, setChoices] = useState(() => initialChoices(data.newSenders))
   const [note, setNote] = useState<UnsubscribeNoteData>()
 
-  const people = data.people.filter((p) => !handled.includes(p.id))
-  const dropPerson = (mail: PersonMail) => setHandled((ids) => [...ids, mail.id])
-  const putBack = (mail: PersonMail) => setHandled((ids) => ids.filter((id) => id !== mail.id))
+  const isAway = (mail: PersonMail) => (returnDays[mail.id] ?? "") > thaiDay(Date.now())
+  const people = data.people.filter((p) => !answered.includes(p.id) && !isAway(p))
+  const setReturnDay = (mail: PersonMail, returnDay?: string) =>
+    setReturnDays((days) => ({ ...days, [mail.id]: returnDay }))
   const closeCalendar = () => setSnoozing((current) => current && { ...current, open: false })
 
   const send = async (mail: PersonMail, body: string) => {
     try {
       await source.sendReply(mail.id, body)
-      dropPerson(mail)
+      setAnswered((ids) => [...ids, mail.id])
     } catch (cause) {
       console.error(new Error(`sending reply to mail ${mail.id} failed`, { cause }))
     }
@@ -58,11 +61,11 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
 
   const snooze = async (mail: PersonMail, returnDay: string) => {
     closeCalendar()
-    dropPerson(mail)
+    setReturnDay(mail, returnDay)
     try {
       await source.snooze(mail.id, returnDay)
     } catch (cause) {
-      putBack(mail)
+      setReturnDay(mail)
       console.error(new Error(`putting mail ${mail.id} off to ${returnDay} failed`, { cause }))
     }
   }
