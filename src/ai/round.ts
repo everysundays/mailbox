@@ -4,21 +4,24 @@ import { SENT_LABEL, TRASH_LABEL, senderAddress } from "@/gmail/message"
 import type { KindOf, ReadingStep, RulesStep } from "@/gmail/schedule"
 import { intervalMs, recordHeartbeat, senderRulesStep } from "@/gmail/schedule"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
-import { withExistingStore } from "@/gmail/store"
+import { hasStore, withExistingStore } from "@/gmail/store"
 import { loadAccountFile } from "@/gmail/tokens"
 import { UNKNOWN_KIND } from "@/mail/archive"
 import { DAY_MS, senderName } from "@/mail/gmail-source"
 import type { AiConfig } from "./config"
 import {
   INSIGHT_VERSION,
+  failedLast,
   isCurrentInsight,
   kindOfInsight,
   readAllAccounts,
   readInsights,
+  readLastTurn,
   readSuggestions,
   saveAiState,
   saveInsight,
   saveSuggestion,
+  saveTurn,
   toAiMail,
 } from "./insights"
 import { classify, suggestRule, summarize } from "./mail-ai"
@@ -30,6 +33,8 @@ const ROUND_END_MS = 60_000
 type Log = (line: string) => void
 
 interface ReadingTask {
+  accountId: string
+  itemId: string
   title: string
   run: () => Promise<void>
 }
@@ -45,14 +50,17 @@ function recentSince(deps: AccountDeps) {
   return (deps.now ?? Date.now)() - deps.config.recentDays * DAY_MS
 }
 
+function recentMail(store: AccountStore, since: number) {
+  const gone = new Set(store.goneIds())
+  return store.messagesSince(since).filter(({ id }) => !gone.has(id))
+}
+
 function unreadMail(store: AccountStore, since: number, limit: number) {
   const read = readInsights(store)
-  return store
-    .messagesSince(since)
-    .filter(
-      (message) => isLive(message) && !isCurrentInsight(read.get(message.id))
-    )
-    .slice(0, limit)
+  const unread = recentMail(store, since).filter(
+    (message) => isLive(message) && !isCurrentInsight(read.get(message.id))
+  )
+  return failedLast(store, unread, ({ id }) => id).slice(0, limit)
 }
 
 function unsuggestedSenders(
@@ -63,8 +71,7 @@ function unsuggestedSenders(
   const ruled = store.senderRules()
   const suggested = readSuggestions(store)
   const senders = new Map<string, AiSender>()
-  store
-    .messagesSince(since)
+  recentMail(store, since)
     .filter((message) => message.listUnsubscribe)
     .forEach((message) => {
       const id = senderAddress(message.sender)
@@ -79,7 +86,10 @@ function unsuggestedSenders(
         subjects: [...sender.subjects, message.subject],
       })
     })
-  return [...senders.values()].slice(0, limit)
+  return failedLast(store, [...senders.values()], ({ id }) => id).slice(
+    0,
+    limit
+  )
 }
 
 function mailTasks(
@@ -95,6 +105,8 @@ function mailTasks(
   if (mails.length === 0) return []
   const api = deps.apiFor(loadAccountFile(accountsDir, accountId).tokens)
   return mails.map((message) => ({
+    accountId,
+    itemId: message.id,
     title: `AI could not read message ${message.id} of account ${accountId}`,
     run: async () => {
       withExistingStore(dataDir, accountId, () => undefined)
@@ -122,8 +134,11 @@ function senderTasks(
     unsuggestedSenders(store, recentSince(deps), limit)
   )
   return senders.map((sender) => ({
+    accountId,
+    itemId: sender.id,
     title: `AI could not suggest a rule for sender ${sender.id} of account ${accountId}`,
     run: async () => {
+      withExistingStore(dataDir, accountId, () => undefined)
       const rule = await suggestRule(runner, sender)
       withExistingStore(dataDir, accountId, (store) =>
         saveSuggestion(store, sender.id, rule)
@@ -173,13 +188,16 @@ function accountTasks(
   log: Log
 ) {
   try {
-    return [
-      mailTasks(runner, deps, accountId, limit),
-      senderTasks(runner, deps, accountId, limit),
-    ]
+    return {
+      lastTurn: withExistingStore(deps.config.dataDir, accountId, readLastTurn),
+      queues: [
+        mailTasks(runner, deps, accountId, limit),
+        senderTasks(runner, deps, accountId, limit),
+      ],
+    }
   } catch (error) {
     log(`account ${accountId}: stored mail not read: ${causeChain(error)}`)
-    return []
+    return { lastTurn: 0, queues: [] }
   }
 }
 
@@ -207,19 +225,18 @@ function stopWhenLate(
   }
 }
 
-function saveCallState(
+function saveProgress(
   deps: AccountDeps,
   accountId: string,
-  calls: ReturnType<typeof countCalls>["calls"],
+  save: (store: AccountStore) => void,
   log: Log
 ) {
-  if (calls.answered + calls.failed === 0) return
+  const { dataDir } = deps.config
   try {
-    withExistingStore(deps.config.dataDir, accountId, (store) =>
-      saveAiState(store, calls.answered === 0 ? "failing" : "ok")
-    )
+    if (hasStore(dataDir, accountId))
+      withExistingStore(dataDir, accountId, save)
   } catch (error) {
-    log(`account ${accountId}: AI state not saved: ${causeChain(error)}`)
+    log(`account ${accountId}: AI progress not saved: ${causeChain(error)}`)
   }
 }
 
@@ -229,15 +246,16 @@ export function aiReadingStep(
   log: Log
 ): ReadingStep {
   return async (deps, accountIds, roundStartedAt) => {
+    const now = deps.now ?? Date.now
     const stopAt = lastCallAt(deps, config, roundStartedAt)
-    const isLate = () => (deps.now ?? Date.now)() >= stopAt
+    const isLate = () => now() >= stopAt
     const late = { refused: false }
     const accounts = accountIds.map((accountId) => ({
       accountId,
       ...countCalls(runner),
     }))
-    const tasks = inTurns(
-      accounts.flatMap(({ accountId, counted }) =>
+    const queues = accounts
+      .map(({ accountId, counted }) =>
         accountTasks(
           stopWhenLate(counted, isLate, late),
           deps,
@@ -246,26 +264,35 @@ export function aiReadingStep(
           log
         )
       )
-    )
+      .sort((a, b) => a.lastTurn - b.lastTurn)
+      .flatMap((account) => account.queues)
+    const tasks = inTurns(queues)
     if (tasks.length === 0) return
     log(`AI starts: ${tasks.length} mails and senders`)
     let ended = 0
-    for (const { title, run } of tasks) {
+    for (const { accountId, itemId, title, run } of tasks) {
       if (isLate()) break
-      try {
-        await run()
-      } catch (cause) {
-        if (late.refused) break
-        log(causeChain(new Error(title, { cause })))
-      }
+      const failure = await run().catch(
+        (cause: unknown) => new Error(title, { cause })
+      )
+      if (late.refused) break
+      if (failure) log(causeChain(failure))
+      saveProgress(
+        deps,
+        accountId,
+        (store) => saveTurn(store, itemId, now(), failure !== undefined),
+        log
+      )
       ended += 1
       recordHeartbeat({ ...deps, log })
     }
     if (ended < tasks.length)
       log(`AI stops near the next round: ${tasks.length - ended} wait for it`)
-    accounts.forEach(({ accountId, calls }) =>
-      saveCallState(deps, accountId, calls, log)
-    )
+    for (const { accountId, calls } of accounts) {
+      if (calls.answered + calls.failed === 0) continue
+      const state = calls.answered === 0 ? "failing" : "ok"
+      saveProgress(deps, accountId, (store) => saveAiState(store, state), log)
+    }
   }
 }
 

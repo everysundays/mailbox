@@ -110,9 +110,11 @@ function dropCandidates(store: AccountStore, kindOf: KindOf) {
   const repliedThreads = repliedThreadsOf(messages)
   rememberAllTrashed(store, messages)
   const takenBack = trashedOnce(store)
+  const gone = new Set(store.goneIds())
   return messages
     .filter(
       (message) =>
+        !gone.has(message.id) &&
         !message.labels.includes(TRASH_LABEL) &&
         !message.labels.includes(SENT_LABEL) &&
         isDropped(rules, message)

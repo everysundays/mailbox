@@ -84,11 +84,10 @@ async function fetchQueued(
   store: AccountStore,
   goneBeforeRound: string[] = []
 ): Promise<SyncResult> {
-  const stillGone = new Set(store.goneIds())
   const again = await fetchEach(
     api,
     store,
-    goneBeforeRound.filter((id) => stillGone.has(id)),
+    goneBeforeRound,
     (message) => store.saveQueued(message),
     (id) => store.deleteGone(id)
   )

@@ -55,7 +55,7 @@ The link is `https://<host>:5443/mailbox`, open inside the tailnet only. `tailsc
 
 - `commit`: the commit the running build was made from, with `-dirty` when it had uncommitted changes.
 - `lastRoundAgeSeconds`: the time since the last good fetch of the account that has waited longest for one. An account not fetched yet counts from when it was added. `null` when nothing was fetched yet or there is no account.
-- `healthy`: the age is at most 30 minutes. A round starts every 15 minutes, fetches the mail of every account and only then lets `claude` read, one mail of each account in turn. No `claude` call starts in the last 3 minutes before the next round; the mail left over is read in that round. A round that still runs when the next one is due makes that one wait 15 minutes more.
+- `healthy`: the age is at most 30 minutes. A round starts every 15 minutes, fetches the mail of every account and only then lets `claude` read, one mail of each account in turn, beginning with the account that has waited longest and leaving mail that failed before to the end. No `claude` call starts in the last 3 minutes before the next round; the mail left over waits for a later one. A round that still runs when the next one is due makes that one wait 15 minutes more.
 - `summarising`: `failing` when every `claude` call of an account's last round that had calls failed, `unknown` before the first call. It does not change `healthy`.
 
 ## Alerts

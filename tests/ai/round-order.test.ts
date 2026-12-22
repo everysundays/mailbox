@@ -1,14 +1,15 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { readAiConfig } from "@/ai/config"
 import { readAiState, readInsights } from "@/ai/insights"
+import { removeAccountFiles } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import { runRound } from "@/gmail/schedule"
 import { saveSenderRules, withStore } from "@/gmail/store"
-import { accountIdFor, listAccountIds, saveAccountFile } from "@/gmail/tokens"
+import { accountIdFor, listAccountIds, saveAccountFile, tokenFilePath } from "@/gmail/tokens"
 import { FakeGmail, fakeMessage } from "../gmail/fake-gmail"
 import { aiSteps, fakeAi } from "./fake-ai"
 
@@ -48,13 +49,18 @@ function answerFor(prompt: string) {
   return { kind: "โฆษณา", action: "", suspicious: false }
 }
 
-async function round(minutesPerCall = 0, settings: Partial<GmailConfig> = {}) {
+async function round(
+  minutesPerCall = 0,
+  settings: Partial<GmailConfig> = {},
+  onPrompt: (prompt: string) => void = () => {}
+) {
   const startedAt = clock
   const callsAt: Array<number> = []
   const ai = fakeAi((prompt) => {
     events.push("ai")
     callsAt.push((clock - startedAt) / MINUTE)
     clock += minutesPerCall * MINUTE
+    onPrompt(prompt)
     return answerFor(prompt)
   })
   const log = (line: string) => lines.push(line)
@@ -65,7 +71,7 @@ async function round(minutesPerCall = 0, settings: Partial<GmailConfig> = {}) {
     log,
     ...aiSteps(ai.runner, log, readAiConfig({})),
   })
-  return { result, callsAt, minutes: (clock - startedAt) / MINUTE }
+  return { result, callsAt, prompts: ai.prompts, minutes: (clock - startedAt) / MINUTE }
 }
 
 function readPerAccount() {
@@ -158,4 +164,88 @@ test("a round of 2 minutes still lets claude read in its first half", async () =
   connect("one", 5)
   const { callsAt } = await round(0.25, { syncIntervalMinutes: 2 })
   expect(callsAt).toEqual([0, 0.25, 0.5, 0.75])
+})
+
+test("when one turn over all accounts does not fit in a round, the next round begins with those that waited", async () => {
+  const names = Array.from({ length: 8 }, (_, index) => `account-${index}`)
+  names.forEach((name) => connect(name, 3))
+  for (let turn = 0; turn < 3; turn++) await round(1)
+  expect(Math.min(...readPerAccount())).toBeGreaterThan(0)
+  for (let turn = 0; turn < 3; turn++) await round(1)
+  expect(readPerAccount()).toEqual(names.map(() => 3))
+})
+
+test("mail that always fails does not hold back the mail behind it", async () => {
+  connect("one", 11)
+  const failing = Array.from({ length: 6 }, (_, index) => `Subject one-${index}"`)
+  const timeOut = (prompt: string) => {
+    if (failing.some((subject) => prompt.includes(subject)) && !prompt.includes("Suggest a rule")) {
+      clock += 2 * MINUTE
+      throw new Error("no answer in time")
+    }
+  }
+  await round(0, {}, timeOut)
+  await round(0, {}, timeOut)
+  expect(readPerAccount()).toEqual([5])
+  await round()
+  expect(readPerAccount()).toEqual([11])
+})
+
+test("nothing of an account removed during the reading goes to claude after that, the others go on", async () => {
+  connect("one", 4)
+  connect("two", 4)
+  const removed = accountIdFor("one@example.test")
+  let left = 0
+  const { prompts } = await round(0, {}, (prompt) => {
+    if (left > 0 || !prompt.includes("Subject one-")) return
+    removeAccountFiles(config, removed)
+    left = 1
+  })
+  const kept = accountIdFor("two@example.test")
+  expect(prompts.filter((prompt) => prompt.includes("Subject one-")).length).toBeLessThanOrEqual(2)
+  expect(withStore(config.dataDir, kept, readInsights).size).toBe(4)
+  expect(withStore(config.dataDir, kept, readAiState)).toBe("ok")
+})
+
+test("a mail Gmail answered 404 for is neither read by claude nor trashed until it answers again", async () => {
+  connect("one", 1)
+  saveSenderRules(config.dataDir, [[SHOP_SENDER, "keep"]])
+  const gmail = mailboxes.get("one") as FakeGmail
+  await round()
+  saveSenderRules(config.dataDir, [[SHOP_SENDER, "drop"]])
+  const mail = fakeMessage("one-0", { internalDate: String(NOW), labelIds: ["INBOX", "STARRED"] })
+  gmail.history = [{ historyId: "101", changedIds: ["one-0"], deletedIds: [] }]
+  gmail.messages.delete("one-0")
+  const { result } = await round()
+  expect(result.state === "done" && result.accounts[0].rules).toEqual({ trashed: 0, kept: 0, failed: 0 })
+  gmail.history = []
+  gmail.messages.set("one-0", mail)
+  await round()
+  expect(gmail.messages.get("one-0")?.labelIds).toContain("TRASH")
+})
+
+test("an account that needs a new login asks Gmail for no mail text, and one with a broken token file stops nobody", async () => {
+  ACCOUNTS.forEach((name) => connect(name, 2))
+  await round(0, {}, () => {
+    throw new Error("claude is down")
+  })
+  const locked = mailboxes.get("one") as FakeGmail
+  locked.failWith = Object.assign(new Error("invalid_grant"), { status: 401 })
+  const mark = locked.calls.length
+  const two = accountIdFor("two@example.test")
+  const { applyRules, readStored } = aiSteps(fakeAi(answerFor).runner, (line) => lines.push(line))
+  await runRound({
+    config,
+    apiFor: ({ access_token }) => mailboxes.get(access_token ?? "") as FakeGmail,
+    now: () => clock,
+    log: (line) => lines.push(line),
+    applyRules,
+    readStored: (deps, accountIds, startedAt) => {
+      writeFileSync(tokenFilePath(config.accountsDir, two), "{")
+      return readStored(deps, accountIds, startedAt)
+    },
+  })
+  expect(locked.calls.slice(mark)).not.toContain("getMessageBody")
+  const read = (name: string) => withStore(config.dataDir, accountIdFor(`${name}@example.test`), readInsights).size
+  expect([read("one"), read("two"), read("three")]).toEqual([0, 0, 2])
 })
