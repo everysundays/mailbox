@@ -8,6 +8,7 @@ import { connectAccount, syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import type { OAuthClient } from "@/gmail/oauth"
+import { accountIdFor } from "@/gmail/tokens"
 import type { StoredMessage } from "@/gmail/store"
 import { withStore } from "@/gmail/store"
 import { gmailRemoteSource, validateRuleChoices, validateTrashRequest } from "@/mail/gmail-remote"
@@ -175,7 +176,11 @@ test("gmail trash without always drop moves the mail but sets no rule", async ()
   const batch = await source.trashSender(NEWS_SENDER, { alwaysDrop: false })
   expect(batch.ids.sort()).toEqual(["a1", "a2"])
   expect(gmail.messages.get("a1")?.labelIds).toContain("TRASH")
-  expect((await source.newSenders()).map((s) => s.id)).toEqual([NEWS_SENDER])
+  expect(await source.newSenders()).toEqual([])
+  gmail.messages.set("a3", fakeMessage("a3"))
+  gmail.history = [{ historyId: "101", changedIds: ["a3"], deletedIds: [] }]
+  await syncAccount(deps, accountIdFor(FAKE_ADDRESS))
+  expect(await source.newSenders()).toMatchObject([{ id: NEWS_SENDER, count: 1 }])
   expect(await source.autoHandled()).toEqual({ deleted: 0, kept: 0 })
 })
 

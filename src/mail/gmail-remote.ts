@@ -30,7 +30,7 @@ function isRuleChoice(value: unknown): value is SenderRuleChoice {
 export function validateRuleChoices(input: unknown): Array<SenderRuleChoice> {
   if (!Array.isArray(input) || !input.every(isRuleChoice)) {
     throw new Error(
-      "Sender rules must be a list of { senderId, rule: keep | look | drop }"
+      `Sender rules must be a list of { senderId, rule: ${SENDER_RULES.join(" | ")} }`
     )
   }
   return input
@@ -70,6 +70,13 @@ export function validateTrashRequest(input: unknown): TrashRequest {
   return { senderId: request.senderId, alwaysDrop: request.alwaysDrop }
 }
 
+export function validateSenderId(input: unknown): string {
+  if (typeof input !== "string" || input.length === 0) {
+    throw new Error("Opening or dropping a sender needs its sender id")
+  }
+  return input
+}
+
 export function validateAccountId(input: unknown): string {
   if (typeof input !== "string" || input.length === 0) {
     throw new Error("Removing an account needs its account id")
@@ -93,7 +100,7 @@ export function validateBatch(input: unknown): TrashBatch {
     !ruleOk
   ) {
     throw new Error(
-      "Undo needs a batch of { senderId, ids: string[], previousRule?: keep | look | drop }"
+      `Undo needs a batch of { senderId, ids: string[], previousRule?: ${SENDER_RULES.join(" | ")} }`
     )
   }
   const base = { senderId: batch.senderId, ids }
@@ -104,21 +111,20 @@ export function validateBatch(input: unknown): TrashBatch {
 
 export function validateUnsubscribeRequest(input: unknown): UnsubscribeRequest {
   const request = input as
-    | { senderId?: unknown; accounts?: unknown; dropAfter?: unknown }
+    | { senderId?: unknown; accounts?: unknown }
     | null
   const accounts = request?.accounts
   if (
     typeof request?.senderId !== "string" ||
     request.senderId.length === 0 ||
     !Array.isArray(accounts) ||
-    !accounts.every((account) => typeof account === "string") ||
-    typeof request.dropAfter !== "boolean"
+    !accounts.every((account) => typeof account === "string")
   ) {
     throw new Error(
-      "Unsubscribing needs { senderId, accounts: string[], dropAfter: boolean }"
+      "Unsubscribing needs { senderId, accounts: string[] }"
     )
   }
-  return { senderId: request.senderId, accounts, dropAfter: request.dropAfter }
+  return { senderId: request.senderId, accounts }
 }
 
 const unsubscribeFn = createServerFn({ method: "POST" })
@@ -169,6 +175,9 @@ const financeDocumentsFn = createServerFn()
 const newSendersFn = createServerFn().handler(async () =>
   (await gmailSource()).newSenders()
 )
+const senderMailsFn = createServerFn({ method: "POST" })
+  .validator(validateSenderId)
+  .handler(async ({ data }) => (await gmailSource()).senderMails(data))
 const autoHandledFn = createServerFn().handler(async () =>
   (await gmailSource()).autoHandled()
 )
@@ -178,6 +187,9 @@ const backlogFn = createServerFn().handler(async () =>
 const saveRulesFn = createServerFn({ method: "POST" })
   .validator(validateRuleChoices)
   .handler(async ({ data }) => (await gmailSource()).saveSenderRules(data))
+const dropSenderFn = createServerFn({ method: "POST" })
+  .validator(validateSenderId)
+  .handler(async ({ data }) => (await gmailSource()).dropSender(data))
 const sendReplyFn = createServerFn({ method: "POST" })
   .validator(validateReply)
   .handler(async ({ data }) =>
@@ -191,9 +203,11 @@ export const gmailRemoteSource: MailSource = {
   financeSummary: () => financeFn(),
   financeDocuments: (query) => financeDocumentsFn({ data: query }),
   newSenders: () => newSendersFn(),
+  senderMails: (senderId) => senderMailsFn({ data: senderId }),
   autoHandled: () => autoHandledFn(),
   archiveBacklog: () => backlogFn(),
   saveSenderRules: (rules) => saveRulesFn({ data: rules }),
+  dropSender: (senderId) => dropSenderFn({ data: senderId }),
   sendReply: (mailId, body) => sendReplyFn({ data: { mailId, body } }),
   archiveSenders: () => archiveSendersFn(),
   trashSender: (senderId, options = ALWAYS_DROP) =>

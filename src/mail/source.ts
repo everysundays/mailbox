@@ -1,5 +1,5 @@
 import type { ArchiveSummary, TrashBatch, TrashOptions } from "@/mail/archive"
-import type { SenderUnsubscribe, UnsubscribeRequest, UnsubscribeResult } from "@/unsubscribe/model"
+import type { UnsubscribeOutcome, UnsubscribeRequest, UnsubscribeResult } from "@/unsubscribe/model"
 
 export type AccountState = "ok" | "quiet" | "needs_login"
 
@@ -54,18 +54,27 @@ export interface FinanceQuery {
   text?: string
 }
 
-export type SenderRule = "keep" | "look" | "drop"
+export const SUGGESTED_RULES = ["keep", "look", "drop"] as const
 
-export const SENDER_RULES: ReadonlyArray<SenderRule> = ["keep", "look", "drop"]
+export const SENDER_RULES = [...SUGGESTED_RULES, "person"] as const
+
+export type SenderRule = (typeof SENDER_RULES)[number]
+
+export type SenderChoice = Exclude<SenderRule, "look">
 
 export interface NewSender {
   id: string
   name: string
   count: number
-  kind: string
   lastSubject: string
-  suggested?: SenderRule
-  unsubscribe: SenderUnsubscribe
+}
+
+export interface SenderMail {
+  id: string
+  subject: string
+  summary: string
+  date: number
+  gmailUrl: string
 }
 
 export interface SenderRuleChoice {
@@ -85,9 +94,11 @@ export interface MailSource {
   financeSummary: () => Promise<FinanceSummary>
   financeDocuments: (query: FinanceQuery) => Promise<Array<FinanceDocument>>
   newSenders: () => Promise<Array<NewSender>>
+  senderMails: (senderId: string) => Promise<Array<SenderMail>>
   autoHandled: () => Promise<AutoHandled>
   archiveBacklog: () => Promise<number>
   saveSenderRules: (rules: Array<SenderRuleChoice>) => Promise<void>
+  dropSender: (senderId: string) => Promise<Array<UnsubscribeOutcome>>
   sendReply: (mailId: string, body: string) => Promise<void>
   archiveSenders: () => Promise<ArchiveSummary>
   trashSender: (senderId: string, options?: TrashOptions) => Promise<TrashBatch>

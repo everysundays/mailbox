@@ -187,15 +187,17 @@ test("each mail is read by AI only once", async () => {
   expect(ai.prompts.length - first).toBe(2)
 })
 
-test("the gmail source shows AI summaries, kinds, suggestions and finance actions", async () => {
+test("the gmail source shows AI summaries, kinds and finance actions", async () => {
   const { accountId, deps } = setUp()
   await syncAccount(deps, accountId)
   await aiRulesStep(fakeAi(answerFor).runner, readAiConfig({}), (line) => lines.push(line))(deps, accountId)
   const source = createAiGmailSource(config, () => NOW)
   const [person] = await source.peopleMails()
   expect(person).toMatchObject({ from: "Friend", ask: AI_SUMMARY })
-  const [sender] = await source.newSenders()
-  expect(sender).toMatchObject({ id: SHOP_SENDER, suggested: "drop" })
+  expect((await source.newSenders()).map(({ id }) => id)).toEqual([SHOP_SENDER])
+  const mails = await source.senderMails(SHOP_SENDER)
+  expect(mails.find(({ id }) => id === "receipt")).toMatchObject({ subject: "Subject receipt", summary: AI_SUMMARY })
+  expect(mails.find(({ id }) => id === "broken")).toMatchObject({ subject: "Subject broken", summary: "" })
   expect(await source.financeSummary()).toEqual({
     actions: [{ id: "receipt", from: "Sender receipt", fact: BILL_ACTION, account: FAKE_ADDRESS }],
     filed: 0,
@@ -287,8 +289,9 @@ test("without AI readings the gmail source shows the subject, not the snippet", 
   const source = createAiGmailSource(config, () => NOW)
   const [person] = await source.peopleMails()
   expect(person.ask).toBe("Workshop")
-  const [sender] = await source.newSenders()
-  expect(sender.suggested).toBeUndefined()
+  const mails = await source.senderMails(SHOP_SENDER)
+  expect(mails.length).toBeGreaterThan(0)
+  expect(mails.every(({ summary }) => summary === "")).toBe(true)
 })
 
 test("a reply is composed from the stored mail and the gist", async () => {

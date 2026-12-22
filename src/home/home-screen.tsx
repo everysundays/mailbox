@@ -1,18 +1,15 @@
 import { useState } from "react"
-import { Button } from "@/components/ui/button"
 import { COPY } from "@/home/copy"
 import { AutoHandledCard } from "@/home/empty-day"
 import { HomeHeader, SectionHeading } from "@/home/header"
 import { NewSenders } from "@/home/new-senders"
 import { PersonCard } from "@/home/person-card"
+import { useNewSenders } from "@/home/use-new-senders"
 import type { ReplyComposer } from "@/mail/compose"
 import { accountToneFor } from "@/mail/account-tone"
 import type { HomeData } from "@/mail/index"
-import type { MailSource, NewSender, PersonMail, SenderRule, SenderRuleChoice } from "@/mail/source"
-import { applyOutcomes } from "@/unsubscribe/model"
-import type { UnsubscribeRequest } from "@/unsubscribe/model"
+import type { MailSource, PersonMail } from "@/mail/source"
 import { UnsubscribeNote } from "@/unsubscribe/unsubscribe-note"
-import type { UnsubscribeNoteData } from "@/unsubscribe/unsubscribe-note"
 
 interface HomeScreenProps {
   data: HomeData
@@ -21,20 +18,8 @@ interface HomeScreenProps {
   composer: ReplyComposer
 }
 
-function initialChoices(senders: Array<NewSender>) {
-  return Object.fromEntries(senders.map((s) => [s.id, s.suggested])) as Record<string, SenderRule | undefined>
-}
-
-function chosenRules(choices: Record<string, SenderRule | undefined>): Array<SenderRuleChoice> {
-  return Object.entries(choices).flatMap(([senderId, rule]) => (rule ? [{ senderId, rule }] : []))
-}
-
 export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
   const [people, setPeople] = useState(data.people)
-  const [senders, setSenders] = useState(data.newSenders)
-  const [choices, setChoices] = useState(() => initialChoices(data.newSenders))
-  const [note, setNote] = useState<UnsubscribeNoteData>()
-
   const dropPerson = (mail: PersonMail) => setPeople((list) => list.filter((p) => p.id !== mail.id))
 
   const send = async (mail: PersonMail, body: string) => {
@@ -46,27 +31,16 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
     }
   }
 
-  const applyRules = async () => {
-    const rules = chosenRules(choices)
+  const showPeople = async (mailIds: Array<string>) => {
     try {
-      await source.saveSenderRules(rules)
-      setSenders(await source.newSenders())
+      const fresh = await source.peopleMails()
+      setPeople((list) => fresh.filter(({ id }) => mailIds.includes(id) || list.some((p) => p.id === id)))
     } catch (cause) {
-      console.error(new Error(`saving ${rules.length} sender rules failed`, { cause }))
+      console.error(new Error(`showing ${mailIds.length} mails of a new person failed`, { cause }))
     }
   }
 
-  const choose = (senderId: string, rule: SenderRule | undefined) =>
-    setChoices((current) => ({ ...current, [senderId]: rule }))
-
-  const unsubscribe = async (sender: NewSender, request: UnsubscribeRequest) => {
-    const result = await source.unsubscribe(request)
-    setSenders((list) =>
-      list.map((s) => (s.id === sender.id ? { ...s, unsubscribe: applyOutcomes(s.unsubscribe, result.outcomes) } : s))
-    )
-    if (result.dropAfter) choose(sender.id, "drop")
-    setNote({ senderName: sender.name, result })
-  }
+  const { senders, open, running, note, toggle, choose, closeNote } = useNewSenders(data.newSenders, source, showPeople)
 
   const title = people.length > 0 ? COPY.peopleTitle(people.length) : COPY.noPeopleTitle
   const remembered = data.autoHandled.deleted + data.autoHandled.kept
@@ -90,18 +64,17 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
         {senders.length > 0 && (
           <>
             <SectionHeading title={COPY.newSendersTitle(senders.length)} note={COPY.rememberedNote(remembered)} />
-            <NewSenders senders={senders} choices={choices} onChoose={choose} onUnsubscribe={unsubscribe} />
+            <NewSenders
+              senders={senders}
+              open={open}
+              running={running}
+              onToggle={(id) => void toggle(id)}
+              onChoose={(sender, choice) => void choose(sender, choice)}
+            />
           </>
         )}
       </main>
-      {senders.length > 0 && (
-        <footer className="sticky bottom-(--tab-bar-space) border-t bg-background px-4 pt-3 pb-4">
-          <Button className="h-12 w-full text-base" onClick={() => void applyRules()}>
-            {COPY.apply}
-          </Button>
-        </footer>
-      )}
-      {note && <UnsubscribeNote note={note} onClose={() => setNote(undefined)} />}
+      {note && <UnsubscribeNote note={note} onClose={closeNote} />}
     </div>
   )
 }

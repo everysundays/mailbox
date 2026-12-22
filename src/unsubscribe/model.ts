@@ -36,7 +36,6 @@ export interface SenderUnsubscribe {
 export interface UnsubscribeRequest {
   senderId: string
   accounts: Array<string>
-  dropAfter: boolean
 }
 
 export interface UnsubscribeOutcome {
@@ -47,7 +46,6 @@ export interface UnsubscribeOutcome {
 
 export interface UnsubscribeResult {
   senderId: string
-  dropAfter: boolean
   outcomes: Array<UnsubscribeOutcome>
 }
 
@@ -79,15 +77,4 @@ export function rowState(sender: SenderUnsubscribe): RowState {
   if (sender.mailboxes.some(canUnsubscribe)) return "open"
   if (sender.mailboxes.some(isUnsubscribed)) return "done"
   return "no-way"
-}
-
-export function applyOutcomes(sender: SenderUnsubscribe, outcomes: Array<UnsubscribeOutcome>): SenderUnsubscribe {
-  const byAccount = new Map(outcomes.map((o) => [o.account, o.status]))
-  return {
-    ...sender,
-    mailboxes: sender.mailboxes.map((m) => {
-      const status = byAccount.get(m.account)
-      return status ? { ...m, status } : m
-    }),
-  }
 }
