@@ -76,6 +76,18 @@ Then open the installed app on the phone, go to ตั้งค่า and tap �
 - `watcher.log` in that folder tells what was sent, without keys or addresses.
 - `MAILBOX_WATCHER_MACHINE` names another machine than `jingjork`.
 
+## Nightly copy
+
+The worker copies `data/mailbox.sqlite` to `~/.local/share/mailbox-backup` on `jingjork`, over ssh, once for every night from 3:00, and keeps the 14 newest. When `jingjork` does not answer, every round tries again until it does. Sign-in tokens are not copied. A copy arrives under its real name only when its checksum is right, and a database without accounts is not copied.
+
+```bash
+npm run backup:restore <folder>               # the newest copy, as <folder>/mailbox.sqlite, with its counts
+npm run backup:restore <folder> 2026-01-31    # the copy of that night
+```
+
+- It never writes over a database that is there. On a new disk, restore into `data` before the services start for the first time, then sign in to the accounts again.
+- Only the installed worker copies: `MAILBOX_BACKUP_MACHINE` in its launchd file names the machine. A worker started by hand does not.
+
 ## Deploy
 
 `npm run deploy` in the live folder releases the newest `main`. Both services must be installed (`npm run web:install`, `npm run service:install`).
