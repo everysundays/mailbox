@@ -22,6 +22,7 @@ import {
   uninstallArgs,
 } from "./serve-plan"
 import type { PortState, ServeStatus } from "./serve-plan"
+import { hostName } from "./tailnet"
 
 const HOME = os.homedir()
 const DEFAULT_WAIT_SECONDS = 45
@@ -42,13 +43,6 @@ function run(program: string, args: Array<string>) {
 function readStatus() {
   const text = run("tailscale", ["serve", "status", "--json"]).trim()
   return JSON.parse(text || "{}") as ServeStatus
-}
-
-function hostName() {
-  const text = run("tailscale", ["status", "--json", "--peers=false"])
-  const { Self } = JSON.parse(text) as { Self?: { DNSName?: string } }
-  if (!Self?.DNSName) throw new Error("tailscale has no name for this machine")
-  return Self.DNSName.replace(/\.$/, "")
 }
 
 function writeServe(args: Array<string>) {
