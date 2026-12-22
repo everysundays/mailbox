@@ -16,6 +16,7 @@ import {
   startJob,
   stopJob,
 } from "./launchd"
+import { fillPlist } from "./plist"
 
 const LABELS = new Map([
   ["sync", SYNC_LABEL],
@@ -36,28 +37,17 @@ function npmPath() {
   return execFileSync("which", ["npm"], { encoding: "utf8" }).trim()
 }
 
-const XML_ENTITIES = new Map([
-  ["&", "&amp;"],
-  ["<", "&lt;"],
-  [">", "&gt;"],
-  ['"', "&quot;"],
-  ["'", "&apos;"],
-])
-
-function escapeXml(value: string) {
-  return value.replace(/[&<>"']/g, (char) => XML_ENTITIES.get(char) ?? char)
-}
-
 function template(label: string) {
   return path.join(REPO, "launchd", `${label}.plist`)
 }
 
 function renderPlist(label: string) {
-  return readFileSync(template(label), "utf8")
-    .replaceAll("__NPM__", escapeXml(npmPath()))
-    .replaceAll("__REPO__", escapeXml(REPO))
-    .replaceAll("__PATH__", escapeXml(process.env.PATH ?? ""))
-    .replaceAll("__NODE_BIN__", escapeXml(nodeBin()))
+  return fillPlist(readFileSync(template(label), "utf8"), {
+    NPM: npmPath(),
+    REPO,
+    PATH: process.env.PATH ?? "",
+    NODE_BIN: nodeBin(),
+  })
 }
 
 async function install(label: string) {
