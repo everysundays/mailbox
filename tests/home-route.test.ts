@@ -13,7 +13,7 @@ test("the mail page never opens with a card that was answered before leaving it"
   await router.load()
   const [answered, ...others] = people() ?? []
   await getMailSource().sendReply(answered.id, "ok")
-  await router.navigate({ to: "/clear" })
+  await router.navigate({ to: "/settings" })
   expect(people()).toBeUndefined()
   await router.navigate({ to: "/" })
   expect(people()).toEqual(others)

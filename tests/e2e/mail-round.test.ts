@@ -171,7 +171,7 @@ test("answered mail is gone from the opened app, also when Gmail answered it, un
   expect(await mailPage()).not.toContain("ถามในแอป")
 
   const later = (id: string, threadId: string, labelIds: Array<string>) => {
-    receive(id, FRIEND, "คน", `สรุป ${id}`, labelIds)
+    receive(id, FRIEND, "คน", `สรุป-${id}`, labelIds)
     const message = gmail.messages.get(id)
     if (message) gmail.messages.set(id, { ...message, threadId, internalDate: String(Date.now()) })
   }
@@ -182,5 +182,5 @@ test("answered mail is gone from the opened app, also when Gmail answered it, un
   const page = await mailPage()
   expect(page).not.toContain("ถามในแอป")
   expect(page).not.toContain("ถามในจีเมล")
-  expect(page).toContain("สรุป asks-again")
+  expect(page).toContain("สรุป-asks-again")
 }, 60_000)
