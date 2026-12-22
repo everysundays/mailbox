@@ -1,89 +1,105 @@
+import path from "node:path"
+
 export const SERVE_PORT = 5443
-export const APP_TARGET = "http://127.0.0.1:3000"
-export const PROTECTED_PORTS = [443]
+export const APP_ORIGIN = "http://127.0.0.1:3000"
+const CADDY_CONFIG = path.join(".kitchen", "mailbox-tls", "Caddyfile")
+const NEEDS_ROOT = /must be root|access denied/i
 
-const CADDY_CONFIG = "mailbox-tls/Caddyfile"
-
-export type ServeStatus = {
-  TCP?: Record<string, Record<string, unknown>>
-  Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }>
+interface WebEntry {
+  Handlers?: Record<string, { Proxy?: string }>
 }
 
-const PORT_FLAG = /^--(?:https|http|tcp|tls-terminated-tcp)=(\d+)$/
-
-export function portsIn(args: Array<string>) {
-  return args.flatMap((arg) => {
-    const match = PORT_FLAG.exec(arg)
-    return match ? [Number(match[1])] : []
-  })
+export interface ServeStatus {
+  TCP?: Record<string, { HTTPS?: boolean }>
+  Web?: Record<string, WebEntry>
+  AllowFunnel?: Record<string, boolean>
 }
 
-function assertSafePort(args: Array<string>) {
-  const ports = portsIn(args)
-  if (
-    ports.length !== 1 ||
-    ports[0] !== SERVE_PORT ||
-    PROTECTED_PORTS.includes(ports[0])
-  )
-    throw new Error(
-      `serve args must target only port ${SERVE_PORT}: ${args.join(" ")}`
-    )
-  return args
-}
+export type PortState = "free" | "app" | "other"
 
 export function installArgs() {
-  return assertSafePort([
-    "serve",
-    "--bg",
-    "--yes",
-    `--https=${SERVE_PORT}`,
-    APP_TARGET,
-  ])
+  return ["serve", "--bg", "--yes", `--https=${SERVE_PORT}`, APP_ORIGIN]
 }
 
 export function uninstallArgs() {
-  return assertSafePort(["serve", "--yes", `--https=${SERVE_PORT}`, "off"])
-}
-
-export function statusArgs() {
-  return ["serve", "status", "--json"]
+  return ["serve", "--yes", `--https=${SERVE_PORT}`, "off"]
 }
 
 function isServePort(key: string) {
-  return key === String(SERVE_PORT) || key.endsWith(`:${SERVE_PORT}`)
+  return key.split(":").at(-1) === String(SERVE_PORT)
 }
 
-function withoutServePort<T>(entries: Record<string, T> | undefined) {
+function ownEntries<T>(entries: Record<string, T> | undefined) {
+  return Object.entries(entries ?? {}).filter(([key]) => isServePort(key))
+}
+
+export function portState(status: ServeStatus, host: string): PortState {
+  const tcp = ownEntries(status.TCP)
+  const web = ownEntries(status.Web)
+  const funnel = ownEntries(status.AllowFunnel)
+  if (tcp.length + web.length + funnel.length === 0) return "free"
+  const handlers = Object.entries(web[0]?.[1].Handlers ?? {})
+  const isApp =
+    tcp.length === 1 &&
+    tcp[0][1].HTTPS === true &&
+    web.length === 1 &&
+    web[0][0] === `${host}:${SERVE_PORT}` &&
+    handlers.length === 1 &&
+    handlers[0][0] === "/" &&
+    handlers[0][1].Proxy === APP_ORIGIN &&
+    !funnel.some(([, open]) => open)
+  return isApp ? "app" : "other"
+}
+
+function withoutOwnEntries(value: unknown) {
+  if (!value || typeof value !== "object") return value
   return Object.fromEntries(
-    Object.entries(entries ?? {}).filter(([key]) => !isServePort(key))
+    Object.entries(value).filter(([key]) => !isServePort(key))
   )
 }
 
-export function otherPorts(status: ServeStatus) {
-  return JSON.stringify({
-    TCP: withoutServePort(status.TCP),
-    Web: withoutServePort(status.Web),
+export function otherEntries(status: ServeStatus) {
+  const sections = Object.entries(status)
+    .map(([name, value]) => [name, withoutOwnEntries(value)] as const)
+    .filter(([, value]) => value && Object.keys(value).length > 0)
+  return JSON.stringify(Object.fromEntries(sections))
+}
+
+export function needsRoot(message: string) {
+  return NEEDS_ROOT.test(message)
+}
+
+export function caddyConfig(home: string) {
+  return path.join(home, CADDY_CONFIG)
+}
+
+export function caddyArgs(home: string) {
+  return ["run", "--config", caddyConfig(home), "--adapter", "caddyfile"]
+}
+
+export function isMailboxCaddy(command: string, home: string) {
+  const [program, ...args] = command.trim().split(/\s+/)
+  return (
+    path.basename(program) === "caddy" &&
+    args[0] === "run" &&
+    args[args.indexOf("--config") + 1] === caddyConfig(home)
+  )
+}
+
+export function mailboxCaddyPids(processes: string, home: string) {
+  return processes.split("\n").flatMap((line) => {
+    const match = /^\s*(\d+)\s+(.+)$/.exec(line)
+    return match && isMailboxCaddy(match[2], home) ? [Number(match[1])] : []
   })
 }
 
-export function servesApp(status: ServeStatus) {
-  const https = status.TCP?.[String(SERVE_PORT)]?.HTTPS === true
-  const web = Object.entries(status.Web ?? {}).find(([key]) => isServePort(key))
-  return https && web?.[1].Handlers?.["/"]?.Proxy === APP_TARGET
+export function lsofField(output: string, field: "p" | "n") {
+  return output
+    .split("\n")
+    .filter((line) => line.startsWith(field))
+    .map((line) => line.slice(1))
 }
 
-export function servesNothing(status: ServeStatus) {
-  return (
-    !status.TCP?.[String(SERVE_PORT)] &&
-    !Object.keys(status.Web ?? {}).some(isServePort)
-  )
-}
-
-export function isMailboxCaddy(command: string) {
-  return /(^|\/)caddy\s/.test(command) && command.includes(CADDY_CONFIG)
-}
-
-export function parsePid(text: string) {
-  const pid = Number(text.trim())
-  return Number.isInteger(pid) && pid > 1 ? pid : undefined
+export function listensElsewhere(names: Array<string>) {
+  return names.some((name) => !isServePort(name))
 }

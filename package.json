@@ -20,6 +20,8 @@
     "web:uninstall": "tsx scripts/service.ts uninstall web",
     "serve:install": "tsx scripts/serve.ts install",
     "serve:uninstall": "tsx scripts/serve.ts uninstall",
+    "serve:restore": "tsx scripts/serve.ts restore",
+    "install:all": "npm run service:install && npm run web:install && npm run serve:install",
     "icons": "tsx scripts/icons.ts"
   },
   "dependencies": {

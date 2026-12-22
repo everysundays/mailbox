@@ -30,10 +30,20 @@ Both servers listen on 127.0.0.1 port 3000 only. If the port is taken they stop 
 
 A proxy in front must forward `/mailbox/...` to `http://127.0.0.1:3000/mailbox/...` and keep the `/mailbox` prefix.
 
+## Install on the machine
+
+```bash
+npm run install:all     # mail fetching, the web app, and the link; safe to run again
+npm run serve:install   # only the link
+npm run serve:restore   # take the link off tailscale serve and start the old caddy again
+```
+
+The link is `https://<host>:5443/mailbox`, open inside the tailnet only. `tailscale serve` holds it, renews its certificate and brings it back after a restart. The first `serve:install` may ask for the sudo password; it stops the old mailbox caddy once `tailscale serve` has port 5443, and starts it again if the link does not answer. No other port is touched.
+
 ## Google sign-in
 
 Set `GOOGLE_REDIRECT_URI` in `.env` to the callback under the base path, and register the same address in the Google Cloud OAuth client:
 
 ```
-GOOGLE_REDIRECT_URI=https://<host>/mailbox/api/accounts/callback
+GOOGLE_REDIRECT_URI=https://<host>:5443/mailbox/api/accounts/callback
 ```
