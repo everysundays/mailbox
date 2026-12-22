@@ -45,10 +45,27 @@ async function storeMessages(
       deleted += 1
       continue
     }
-    store.upsertMessage(toStoredMessage(message))
+    store.saveFetched(toStoredMessage(message))
     fetched += 1
   }
   return { fetched, deleted }
+}
+
+async function fetchQueued(
+  api: GmailApi,
+  store: AccountStore
+): Promise<SyncResult> {
+  let fetched = 0
+  for (const id of store.queuedIds()) {
+    const message = await fetchMessage(api, id)
+    if (!message) {
+      store.markGone(id)
+      continue
+    }
+    store.saveQueued(toStoredMessage(message))
+    fetched += 1
+  }
+  return { kind: "full", fetched, deleted: store.finishFullFetch() }
 }
 
 export async function fullSync(
@@ -56,12 +73,11 @@ export async function fullSync(
   store: AccountStore,
   limit: number
 ): Promise<SyncResult> {
+  const replacedHistoryId = store.historyId()
   const { historyId } = await api.getProfile()
   const ids = await collectMessageIds(api, limit)
-  store.clearMessages()
-  const counts = await storeMessages(api, store, ids)
-  store.setHistoryId(historyId)
-  return { kind: "full", ...counts }
+  store.startFullFetch(replacedHistoryId, historyId, ids)
+  return fetchQueued(api, store)
 }
 
 async function collectHistory(api: GmailApi, startHistoryId: string) {
@@ -97,6 +113,19 @@ export async function incrementalSync(
   }
 }
 
+async function resumeFullSync(
+  api: GmailApi,
+  store: AccountStore,
+  recent: SyncResult
+): Promise<SyncResult> {
+  const rest = await fetchQueued(api, store)
+  return {
+    kind: rest.kind,
+    fetched: recent.fetched + rest.fetched,
+    deleted: recent.deleted + rest.deleted,
+  }
+}
+
 export async function syncMessages(
   api: GmailApi,
   store: AccountStore,
@@ -104,8 +133,10 @@ export async function syncMessages(
 ): Promise<SyncResult> {
   const startHistoryId = store.historyId()
   if (!startHistoryId) return fullSync(api, store, fullSyncLimit)
+  const interrupted = store.isFullFetchOpen()
   try {
-    return await incrementalSync(api, store, startHistoryId)
+    const recent = await incrementalSync(api, store, startHistoryId)
+    return interrupted ? await resumeFullSync(api, store, recent) : recent
   } catch (error) {
     if (!isNotFound(error)) throw error
     return fullSync(api, store, fullSyncLimit)

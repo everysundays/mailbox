@@ -1,10 +1,10 @@
-import { rmSync } from "node:fs"
+import { existsSync, rmSync } from "node:fs"
 import type { GmailApi } from "./api"
 import type { GmailConfig } from "./config"
 import { authFailureReason, causeChain } from "./errors"
 import type { OAuthClient } from "./oauth"
 import type { AccountStore } from "./store"
-import { AccountStore as Store, databaseFiles } from "./store"
+import { AccountStore as Store, removeStore } from "./store"
 import type { SyncResult } from "./sync"
 import { syncMessages } from "./sync"
 import type { StoredTokens } from "./tokens"
@@ -70,9 +70,17 @@ async function syncWithStore(
   }
 }
 
+function openConnectedStore(config: GmailConfig, accountId: string) {
+  const store = new Store(config.dataDir, accountId)
+  if (existsSync(tokenFilePath(config.accountsDir, accountId))) return store
+  store.close()
+  removeStore(config.dataDir, accountId)
+  throw new Error(`account ${accountId} was removed before its sync began`)
+}
+
 export async function syncAccount(deps: AccountDeps, accountId: string) {
   const { tokens } = loadAccountFile(deps.config.accountsDir, accountId)
-  const store = new Store(deps.config.dataDir, accountId)
+  const store = openConnectedStore(deps.config, accountId)
   try {
     return await syncWithStore(deps, store, tokens)
   } catch (error) {
@@ -87,7 +95,5 @@ export function removeAccountFiles(config: GmailConfig, accountId: string) {
     throw new Error(`No connected account ${accountId}`)
   }
   rmSync(tokenFilePath(config.accountsDir, accountId))
-  databaseFiles(config.dataDir, accountId).forEach((file) =>
-    rmSync(file, { force: true })
-  )
+  removeStore(config.dataDir, accountId)
 }

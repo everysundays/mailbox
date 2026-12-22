@@ -1,6 +1,5 @@
 import {
   closeSync,
-  existsSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -16,7 +15,7 @@ import { recordCommand } from "./commands"
 import { causeChain } from "./errors"
 import { SENT_LABEL, TRASH_LABEL, senderAddress } from "./message"
 import type { AccountStore, StoredMessage } from "./store"
-import { databasePath, withExistingStore, withStore } from "./store"
+import { hasStore, withExistingStore } from "./store"
 import { listAccountIds, loadAccountFile } from "./tokens"
 
 const LOCK_FILE = "sync.lock"
@@ -111,6 +110,7 @@ function recordRuleTrash(
   failure: Error | undefined
 ) {
   if (counts.trashed + counts.failed === 0) return
+  withExistingStore(deps.config.dataDir, accountId, () => undefined)
   recordCommand(deps.config.dataDir, accountId, (deps.now ?? Date.now)(), {
     command: "rule-trash",
     count: counts.trashed,
@@ -257,9 +257,11 @@ export function recordHeartbeat(deps: ScheduleDeps) {
   const { accountsDir, dataDir } = deps.config
   const at = (deps.now ?? Date.now)()
   for (const accountId of listAccountIds(accountsDir)) {
-    if (!existsSync(databasePath(dataDir, accountId))) continue
     try {
-      withStore(dataDir, accountId, (store) => store.setHeartbeatAt(at))
+      if (!hasStore(dataDir, accountId)) continue
+      withExistingStore(dataDir, accountId, (store) =>
+        store.setHeartbeatAt(at)
+      )
     } catch (error) {
       ;(deps.log ?? console.log)(
         `account ${accountId}: no heartbeat: ${causeChain(error)}`

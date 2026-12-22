@@ -1,20 +1,13 @@
-import { existsSync, mkdirSync } from "node:fs"
-import path from "node:path"
-import { DatabaseSync } from "node:sqlite"
+import type { DatabaseSync } from "node:sqlite"
 import type { GmailMessage } from "./api"
+import { forgetDeletedPages, inTransaction, openDatabase } from "./database"
 import type { UnsubscribeStatus } from "@/unsubscribe/model"
 
-const DATA_DIR_MODE = 0o700
-const DATABASE_EXTENSION = ".sqlite"
-const DATABASE_FILE_SUFFIXES = ["", "-wal", "-shm"]
 const HISTORY_ID_KEY = "history_id"
 const AUTH_ERROR_KEY = "auth_error"
 const SYNC_ERROR_KEY = "sync_error"
 const LAST_SYNC_KEY = "last_sync_at"
 const HEARTBEAT_KEY = "heartbeat_at"
-const BUSY_TIMEOUT_MS = 10_000
-const WAL_MODE = "wal"
-const SQLITE_BUSY = 5
 
 export interface StoredMessage {
   id: string
@@ -28,39 +21,7 @@ export interface StoredMessage {
   date: number
 }
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS messages (
-  id TEXT PRIMARY KEY,
-  thread_id TEXT NOT NULL,
-  sender TEXT NOT NULL,
-  subject TEXT NOT NULL,
-  labels TEXT NOT NULL,
-  snippet TEXT NOT NULL,
-  list_unsubscribe TEXT NOT NULL,
-  date INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS messages_date ON messages (date);
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS sender_rules (sender_id TEXT PRIMARY KEY, rule TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS unsubscribes (
-  sender_id TEXT PRIMARY KEY,
-  state TEXT NOT NULL,
-  at INTEGER NOT NULL,
-  reason TEXT
-);
-CREATE TABLE IF NOT EXISTS command_log (
-  time INTEGER NOT NULL,
-  account_id TEXT NOT NULL,
-  command TEXT NOT NULL,
-  count INTEGER NOT NULL,
-  result TEXT NOT NULL,
-  cause TEXT
-);
-`
-
-const ADDED_COLUMNS = [
-  { table: "messages", column: "list_unsubscribe_post", definition: "TEXT NOT NULL DEFAULT ''" },
-]
+export type CommandOrigin = "worker" | "page"
 
 export interface CommandEntry {
   time: number
@@ -69,15 +30,16 @@ export interface CommandEntry {
   count: number
   result: "ok" | "failed"
   cause?: string
+  orderedBy?: CommandOrigin
 }
 
 interface CommandRow {
   time: number
-  account_id: string
   command: string
   count: number
   result: CommandEntry["result"]
   cause: string | null
+  ordered_by: CommandOrigin | null
 }
 
 interface MessageRow {
@@ -135,74 +97,76 @@ function fromRow(row: MessageRow): StoredMessage {
   }
 }
 
-export function databasePath(dataDir: string, accountId: string) {
-  return path.join(dataDir, `${accountId}${DATABASE_EXTENSION}`)
+function accountRow(db: DatabaseSync, accountId: string) {
+  const row = db
+    .prepare("SELECT id FROM accounts WHERE account_id = ?")
+    .get(accountId) as { id: number } | undefined
+  return row?.id
 }
 
-export function databaseFiles(dataDir: string, accountId: string) {
-  const file = databasePath(dataDir, accountId)
-  return DATABASE_FILE_SUFFIXES.map((suffix) => `${file}${suffix}`)
+function registerAccount(db: DatabaseSync, accountId: string) {
+  db.prepare(
+    "INSERT INTO accounts (account_id) VALUES (?) ON CONFLICT DO NOTHING"
+  ).run(accountId)
+  return accountRow(db, accountId)
+}
+
+function removedError(accountId: string) {
+  return new Error(`account ${accountId} is not in the database: it was removed`)
 }
 
 export class AccountStore {
   private readonly db: DatabaseSync
+  private readonly accountId: string
+  private readonly account: number
 
-  constructor(dataDir: string, accountId: string) {
-    mkdirSync(dataDir, { recursive: true, mode: DATA_DIR_MODE })
-    this.db = new DatabaseSync(databasePath(dataDir, accountId), {
-      timeout: BUSY_TIMEOUT_MS,
-    })
-    this.useWriteAheadLog()
-    this.prepareSchema()
-  }
-
-  private prepareSchema() {
-    this.db.exec("BEGIN IMMEDIATE")
-    try {
-      this.db.exec(SCHEMA)
-      this.addMissingColumns()
-      this.db.exec("COMMIT")
-    } catch (error) {
-      this.db.exec("ROLLBACK")
-      throw error
+  constructor(
+    dataDir: string,
+    accountId: string,
+    whenMissing: "create" | "refuse" = "create"
+  ) {
+    this.db = openDatabase(dataDir)
+    this.accountId = accountId
+    const account =
+      accountRow(this.db, accountId) ??
+      (whenMissing === "create" ? registerAccount(this.db, accountId) : undefined)
+    if (account === undefined) {
+      this.db.close()
+      throw removedError(accountId)
     }
-  }
-
-  private useWriteAheadLog() {
-    const { journal_mode } = this.db.prepare("PRAGMA journal_mode").get() as {
-      journal_mode: string
-    }
-    if (journal_mode === WAL_MODE) return
-    try {
-      this.db.exec(`PRAGMA journal_mode = ${WAL_MODE}`)
-    } catch (error) {
-      if ((error as { errcode?: number }).errcode !== SQLITE_BUSY) throw error
-    }
-  }
-
-  private addMissingColumns() {
-    ADDED_COLUMNS.forEach(({ table, column, definition }) => {
-      const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as unknown as Array<{ name: string }>
-      if (columns.some((c) => c.name === column)) return
-      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
-    })
+    this.account = account
   }
 
   close() {
     this.db.close()
   }
 
+  private write<T>(work: () => T) {
+    return inTransaction(this.db, () => {
+      const present = this.db
+        .prepare("SELECT 1 FROM accounts WHERE id = ?")
+        .get(this.account)
+      if (!present) throw removedError(this.accountId)
+      return work()
+    })
+  }
+
   upsertMessage(message: StoredMessage) {
+    this.write(() => this.putMessage(message))
+  }
+
+  private putMessage(message: StoredMessage) {
     this.db
       .prepare(
-        `INSERT INTO messages (id, thread_id, sender, subject, labels, snippet, list_unsubscribe, list_unsubscribe_post, date)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET thread_id = excluded.thread_id, sender = excluded.sender,
+        `INSERT INTO messages (account, id, thread_id, sender, subject, labels, snippet, list_unsubscribe, list_unsubscribe_post, date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(account, id) DO UPDATE SET thread_id = excluded.thread_id, sender = excluded.sender,
            subject = excluded.subject, labels = excluded.labels, snippet = excluded.snippet,
            list_unsubscribe = excluded.list_unsubscribe,
            list_unsubscribe_post = excluded.list_unsubscribe_post, date = excluded.date`
       )
       .run(
+        this.account,
         message.id,
         message.threadId,
         message.sender,
@@ -216,43 +180,135 @@ export class AccountStore {
   }
 
   deleteMessage(id: string) {
-    this.db.prepare("DELETE FROM messages WHERE id = ?").run(id)
+    this.write(() =>
+      this.db
+        .prepare("DELETE FROM messages WHERE account = ? AND id = ?")
+        .run(this.account, id)
+    )
   }
 
-  clearMessages() {
-    this.db.exec("DELETE FROM messages")
+  startFullFetch(
+    replacedHistoryId: string | undefined,
+    historyId: string,
+    listedIds: string[]
+  ) {
+    this.write(() => {
+      if (this.historyId() !== replacedHistoryId) return
+      this.db.prepare("DELETE FROM fetch_queue WHERE account = ?").run(this.account)
+      const add = this.db.prepare(
+        "INSERT INTO fetch_queue (account, message_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
+      )
+      listedIds.forEach((id) => add.run(this.account, id))
+      this.db
+        .prepare(
+          `INSERT INTO fetch_queue (account, message_id)
+           SELECT account, id FROM messages WHERE account = ? ORDER BY date DESC
+           ON CONFLICT DO NOTHING`
+        )
+        .run(this.account)
+      this.putMeta(HISTORY_ID_KEY, historyId)
+    })
+  }
+
+  isFullFetchOpen() {
+    const row = this.db
+      .prepare("SELECT 1 FROM fetch_queue WHERE account = ? LIMIT 1")
+      .get(this.account)
+    return row !== undefined
+  }
+
+  queuedIds(): string[] {
+    const rows = this.db
+      .prepare(
+        "SELECT message_id FROM fetch_queue WHERE account = ? AND gone = 0 ORDER BY position"
+      )
+      .all(this.account) as unknown as Array<{ message_id: string }>
+    return rows.map((row) => row.message_id)
+  }
+
+  saveFetched(message: StoredMessage) {
+    this.write(() => {
+      this.leaveQueue(message.id)
+      this.putMessage(message)
+    })
+  }
+
+  saveQueued(message: StoredMessage) {
+    this.write(() => {
+      if (this.leaveQueue(message.id)) this.putMessage(message)
+    })
+  }
+
+  private leaveQueue(id: string) {
+    const { changes } = this.db
+      .prepare(
+        "DELETE FROM fetch_queue WHERE account = ? AND message_id = ? AND gone = 0"
+      )
+      .run(this.account, id)
+    return Number(changes) > 0
+  }
+
+  markGone(id: string) {
+    this.write(() =>
+      this.db
+        .prepare(
+          "UPDATE fetch_queue SET gone = 1 WHERE account = ? AND message_id = ?"
+        )
+        .run(this.account, id)
+    )
+  }
+
+  finishFullFetch() {
+    return this.write(() => {
+      if (this.queuedIds().length > 0) return 0
+      const { changes } = this.db
+        .prepare(
+          `DELETE FROM messages WHERE account = ?1
+             AND id IN (SELECT message_id FROM fetch_queue WHERE account = ?1)`
+        )
+        .run(this.account)
+      this.db.prepare("DELETE FROM fetch_queue WHERE account = ?").run(this.account)
+      return Number(changes)
+    })
   }
 
   messagesSince(since: number): StoredMessage[] {
     const rows = this.db
-      .prepare("SELECT * FROM messages WHERE date >= ? ORDER BY date DESC")
-      .all(since) as unknown as MessageRow[]
+      .prepare("SELECT * FROM messages WHERE account = ? AND date >= ? ORDER BY date DESC")
+      .all(this.account, since) as unknown as MessageRow[]
     return rows.map(fromRow)
   }
 
   senderRules(): Map<string, string> {
     const rows = this.db
-      .prepare("SELECT sender_id, rule FROM sender_rules")
-      .all() as unknown as Array<{ sender_id: string; rule: string }>
+      .prepare("SELECT sender_id, rule FROM sender_rules WHERE account = ?")
+      .all(this.account) as unknown as Array<{ sender_id: string; rule: string }>
     return new Map(rows.map((row) => [row.sender_id, row.rule]))
   }
 
   deleteSenderRule(senderId: string) {
-    this.db.prepare("DELETE FROM sender_rules WHERE sender_id = ?").run(senderId)
+    this.write(() =>
+      this.db
+        .prepare("DELETE FROM sender_rules WHERE account = ? AND sender_id = ?")
+        .run(this.account, senderId)
+    )
   }
 
   setSenderRule(senderId: string, rule: string) {
-    this.db
-      .prepare(
-        "INSERT INTO sender_rules (sender_id, rule) VALUES (?, ?) ON CONFLICT(sender_id) DO UPDATE SET rule = excluded.rule"
-      )
-      .run(senderId, rule)
+    this.write(() =>
+      this.db
+        .prepare(
+          `INSERT INTO sender_rules (account, sender_id, rule) VALUES (?, ?, ?)
+           ON CONFLICT(account, sender_id) DO UPDATE SET rule = excluded.rule`
+        )
+        .run(this.account, senderId, rule)
+    )
   }
 
   unsubscribeStatuses(): Map<string, UnsubscribeStatus> {
     const rows = this.db
-      .prepare("SELECT sender_id, state, at, reason FROM unsubscribes")
-      .all() as unknown as Array<UnsubscribeRow>
+      .prepare("SELECT sender_id, state, at, reason FROM unsubscribes WHERE account = ?")
+      .all(this.account) as unknown as Array<UnsubscribeRow>
     return new Map(
       rows.map((row) => [
         row.sender_id,
@@ -262,18 +318,20 @@ export class AccountStore {
   }
 
   setUnsubscribeStatus(senderId: string, status: UnsubscribeStatus) {
-    this.db
-      .prepare(
-        `INSERT INTO unsubscribes (sender_id, state, at, reason) VALUES (?, ?, ?, ?)
-         ON CONFLICT(sender_id) DO UPDATE SET state = excluded.state, at = excluded.at, reason = excluded.reason`
-      )
-      .run(senderId, status.state, status.at, status.reason ?? null)
+    this.write(() =>
+      this.db
+        .prepare(
+          `INSERT INTO unsubscribes (account, sender_id, state, at, reason) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(account, sender_id) DO UPDATE SET state = excluded.state, at = excluded.at, reason = excluded.reason`
+        )
+        .run(this.account, senderId, status.state, status.at, status.reason ?? null)
+    )
   }
 
   newestMessageDate(): number | undefined {
     const row = this.db
-      .prepare("SELECT MAX(date) AS newest FROM messages")
-      .get() as {
+      .prepare("SELECT MAX(date) AS newest FROM messages WHERE account = ?")
+      .get(this.account) as {
       newest: number | null
     }
     return row.newest ?? undefined
@@ -281,64 +339,77 @@ export class AccountStore {
 
   messageById(id: string): StoredMessage | undefined {
     const row = this.db
-      .prepare("SELECT * FROM messages WHERE id = ?")
-      .get(id) as unknown as MessageRow | undefined
+      .prepare("SELECT * FROM messages WHERE account = ? AND id = ?")
+      .get(this.account, id) as unknown as MessageRow | undefined
     return row ? fromRow(row) : undefined
   }
 
   logCommand(entry: CommandEntry) {
-    this.db
-      .prepare(
-        "INSERT INTO command_log (time, account_id, command, count, result, cause) VALUES (?, ?, ?, ?, ?, ?)"
-      )
-      .run(
-        entry.time,
-        entry.accountId,
-        entry.command,
-        entry.count,
-        entry.result,
-        entry.cause ?? null
-      )
+    this.write(() =>
+      this.db
+        .prepare(
+          "INSERT INTO command_log (account, time, command, count, result, cause, ordered_by) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        )
+        .run(
+          this.account,
+          entry.time,
+          entry.command,
+          entry.count,
+          entry.result,
+          entry.cause ?? null,
+          entry.orderedBy ?? null
+        )
+    )
   }
 
   commandLog(): CommandEntry[] {
     const rows = this.db
-      .prepare("SELECT * FROM command_log ORDER BY rowid")
-      .all() as unknown as CommandRow[]
+      .prepare("SELECT * FROM command_log WHERE account = ? ORDER BY id")
+      .all(this.account) as unknown as CommandRow[]
     return rows.map((row) => ({
       time: row.time,
-      accountId: row.account_id,
+      accountId: this.accountId,
       command: row.command,
       count: row.count,
       result: row.result,
       ...(row.cause === null ? {} : { cause: row.cause }),
+      ...(row.ordered_by === null ? {} : { orderedBy: row.ordered_by }),
     }))
   }
 
   metaByPrefix(prefix: string): Map<string, string> {
     const rows = this.db
-      .prepare("SELECT key, value FROM meta WHERE substr(key, 1, length(?)) = ?")
-      .all(prefix, prefix) as unknown as Array<{ key: string; value: string }>
+      .prepare(
+        "SELECT key, value FROM meta WHERE account = ? AND substr(key, 1, length(?)) = ?"
+      )
+      .all(this.account, prefix, prefix) as unknown as Array<{ key: string; value: string }>
     return new Map(rows.map((row) => [row.key.slice(prefix.length), row.value]))
   }
 
   private readMeta(key: string) {
     const row = this.db
-      .prepare("SELECT value FROM meta WHERE key = ?")
-      .get(key) as { value: string } | undefined
+      .prepare("SELECT value FROM meta WHERE account = ? AND key = ?")
+      .get(this.account, key) as { value: string } | undefined
     return row?.value
   }
 
   writeMeta(key: string, value: string | undefined) {
+    this.write(() => this.putMeta(key, value))
+  }
+
+  private putMeta(key: string, value: string | undefined) {
     if (value === undefined) {
-      this.db.prepare("DELETE FROM meta WHERE key = ?").run(key)
+      this.db
+        .prepare("DELETE FROM meta WHERE account = ? AND key = ?")
+        .run(this.account, key)
       return
     }
     this.db
       .prepare(
-        "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+        `INSERT INTO meta (account, key, value) VALUES (?, ?, ?)
+         ON CONFLICT(account, key) DO UPDATE SET value = excluded.value`
       )
-      .run(key, value)
+      .run(this.account, key, value)
   }
 
   historyId() {
@@ -384,12 +455,7 @@ export class AccountStore {
   }
 }
 
-export function withStore<T>(
-  dataDir: string,
-  accountId: string,
-  use: (store: AccountStore) => T
-) {
-  const store = new AccountStore(dataDir, accountId)
+function useAndClose<T>(store: AccountStore, use: (store: AccountStore) => T) {
   try {
     return use(store)
   } finally {
@@ -397,14 +463,39 @@ export function withStore<T>(
   }
 }
 
+export function withStore<T>(
+  dataDir: string,
+  accountId: string,
+  use: (store: AccountStore) => T
+) {
+  return useAndClose(new AccountStore(dataDir, accountId), use)
+}
+
 export function withExistingStore<T>(
   dataDir: string,
   accountId: string,
   use: (store: AccountStore) => T
 ) {
-  if (!existsSync(databasePath(dataDir, accountId)))
-    throw new Error(`account ${accountId} has no database: it was removed`)
-  return withStore(dataDir, accountId, use)
+  return useAndClose(new AccountStore(dataDir, accountId, "refuse"), use)
+}
+
+export function hasStore(dataDir: string, accountId: string) {
+  const db = openDatabase(dataDir)
+  try {
+    return accountRow(db, accountId) !== undefined
+  } finally {
+    db.close()
+  }
+}
+
+export function removeStore(dataDir: string, accountId: string) {
+  const db = openDatabase(dataDir)
+  try {
+    db.prepare("DELETE FROM accounts WHERE account_id = ?").run(accountId)
+    forgetDeletedPages(db)
+  } finally {
+    db.close()
+  }
 }
 
 export function recentMessages(

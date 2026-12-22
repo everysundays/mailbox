@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
@@ -13,7 +13,7 @@ import { removeAccountFiles, syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import { runRound } from "@/gmail/schedule"
-import { databasePath, withStore } from "@/gmail/store"
+import { hasStore, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { exampleComposer } from "@/mail/compose"
 import { getComposer } from "@/mail/index"
@@ -97,11 +97,11 @@ test("the scheduler step reads new mail with AI and the drop rule follows its ki
 })
 
 test.each(["getMessage", "Say in Thai", "Sort this email", "Suggest a rule"])(
-  "an account removed at the step %s leaves no database behind",
+  "an account removed at the step %s leaves nothing of it in the database",
   async (step) => {
     const { accountId, gmail, deps } = setUp()
     const remove = () => {
-      if (existsSync(databasePath(config.dataDir, accountId))) removeAccountFiles(config, accountId)
+      if (hasStore(config.dataDir, accountId)) removeAccountFiles(config, accountId)
     }
     const getMessage = gmail.getMessage.bind(gmail)
     gmail.getMessage = async (id) => {
@@ -114,7 +114,7 @@ test.each(["getMessage", "Say in Thai", "Sort this email", "Suggest a rule"])(
     })
     const log = (line: string) => lines.push(line)
     await runRound({ ...deps, log, applyRules: aiRulesStep(ai.runner, readAiConfig({}), log) })
-    expect(existsSync(databasePath(config.dataDir, accountId))).toBe(false)
+    expect(hasStore(config.dataDir, accountId)).toBe(false)
     expect(gmail.calls).not.toContain("trashMessage")
     if (step === "Say in Thai") expect(gmail.calls.filter((call) => call === "getMessageBody")).toHaveLength(1)
   }
