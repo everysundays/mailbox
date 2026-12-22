@@ -43,7 +43,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-function put(id: string, hoursAgo: number, { threadId = THREAD, labelIds = ["INBOX"] } = {}) {
+function put(id: string, hoursAgo: number, { threadId = THREAD, labelIds = ["INBOX"], from = "friend@example.test" } = {}) {
   gmail.messages.set(
     id,
     fakeMessage(id, {
@@ -51,7 +51,7 @@ function put(id: string, hoursAgo: number, { threadId = THREAD, labelIds = ["INB
       labelIds,
       internalDate: String(NOW - hoursAgo * HOUR),
       headers: [
-        { name: "From", value: "Friend <friend@example.test>" },
+        { name: "From", value: `Friend <${from}>` },
         { name: "Subject", value: id },
       ],
     })
@@ -108,6 +108,14 @@ test("a mail that came before the page reply but was not on the page yet is stil
   gmail.messages.set("sent-0", { ...(await gmail.getMessage("sent-0")), internalDate: String(NOW) })
   await nextRound(["unseen", "sent-0"])
   expect(await shown()).toEqual(["other", "unseen"])
+})
+
+test("a page reply to one person of a thread leaves the mail of another person", async () => {
+  put("from-bob", 4, { from: "bob@example.test" })
+  await nextRound(["from-bob"])
+  await reopened().sendReply("from-bob", "ok")
+  await nextRound(["sent-0"])
+  expect(await shown()).toEqual(["asked", "other"])
 })
 
 test("a mail to oneself is not its own answer", async () => {

@@ -3,7 +3,7 @@ import { rememberReply } from "./answered"
 import { recordCommand, writeCommand } from "./commands"
 import { senderAddress } from "./message"
 import { headerOf, replyMessage, toRaw } from "./reply-message"
-import { movedAccounts, withExistingStore, withStore } from "./store"
+import { movedAccounts, toStoredMessage, withExistingStore, withStore } from "./store"
 import { listAccountIds, loadAccountFile } from "./tokens"
 
 function accountHolding(deps: AccountDeps, mailId: string, time: number) {
@@ -33,7 +33,7 @@ async function sendFrom(deps: AccountDeps, accountId: string, mailId: string, bo
     body,
   })
   const sentId = await api.sendMessage(toRaw(message), original.threadId)
-  return { sentId, answered: { threadId: original.threadId, date: Number(original.internalDate) } }
+  return { sentId, answered: toStoredMessage(original) }
 }
 
 type SentReply = Awaited<ReturnType<typeof sendFrom>>
