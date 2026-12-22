@@ -12,6 +12,8 @@ export const COPY = {
   reply: "ตอบ",
   send: "ส่งร่างนี้",
   later: "ไว้ทีหลัง",
+  pickReturnDay: "เลือกวันที่ต้องการกลับมาดู",
+  cancel: "ยกเลิก",
   openInGmail: "ดูใน Gmail",
   newSendersTitle: (n: number) => `ผู้ส่งใหม่ ${n}`,
   rememberedNote: (n: number) => `ผู้ส่งที่จำไว้ จัดให้เองแล้ว ${n} ฉบับ`,

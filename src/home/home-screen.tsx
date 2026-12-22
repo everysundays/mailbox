@@ -5,8 +5,10 @@ import { AutoHandledCard } from "@/home/empty-day"
 import { HomeHeader, SectionHeading } from "@/home/header"
 import { NewSenders } from "@/home/new-senders"
 import { PersonCard } from "@/home/person-card"
+import { SnoozeSheet } from "@/home/snooze-sheet"
 import type { ReplyComposer } from "@/mail/compose"
 import { accountToneFor } from "@/mail/account-tone"
+import { thaiDay } from "@/mail/day"
 import type { HomeData } from "@/mail/index"
 import type { MailSource, NewSender, PersonMail, SenderRule, SenderRuleChoice } from "@/mail/source"
 import { applyOutcomes } from "@/unsubscribe/model"
@@ -29,20 +31,42 @@ function chosenRules(choices: Record<string, SenderRule | undefined>): Array<Sen
   return Object.entries(choices).flatMap(([senderId, rule]) => (rule ? [{ senderId, rule }] : []))
 }
 
+interface Snoozing {
+  mail: PersonMail
+  open: boolean
+}
+
 export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
-  const [people, setPeople] = useState(data.people)
+  const [answered, setAnswered] = useState<Array<string>>([])
+  const [returnDays, setReturnDays] = useState<Record<string, string | undefined>>({})
+  const [snoozing, setSnoozing] = useState<Snoozing>()
   const [senders, setSenders] = useState(data.newSenders)
   const [choices, setChoices] = useState(() => initialChoices(data.newSenders))
   const [note, setNote] = useState<UnsubscribeNoteData>()
 
-  const dropPerson = (mail: PersonMail) => setPeople((list) => list.filter((p) => p.id !== mail.id))
+  const isAway = (mail: PersonMail) => (returnDays[mail.id] ?? "") > thaiDay(Date.now())
+  const people = data.people.filter((p) => !answered.includes(p.id) && !isAway(p))
+  const setReturnDay = (mail: PersonMail, returnDay?: string) =>
+    setReturnDays((days) => ({ ...days, [mail.id]: returnDay }))
+  const closeCalendar = () => setSnoozing((current) => current && { ...current, open: false })
 
   const send = async (mail: PersonMail, body: string) => {
     try {
       await source.sendReply(mail.id, body)
-      dropPerson(mail)
+      setAnswered((ids) => [...ids, mail.id])
     } catch (cause) {
       console.error(new Error(`sending reply to mail ${mail.id} failed`, { cause }))
+    }
+  }
+
+  const snooze = async (mail: PersonMail, returnDay: string) => {
+    closeCalendar()
+    setReturnDay(mail, returnDay)
+    try {
+      await source.snooze(mail.id, returnDay)
+    } catch (cause) {
+      setReturnDay(mail)
+      console.error(new Error(`putting mail ${mail.id} off to ${returnDay} failed`, { cause }))
     }
   }
 
@@ -83,7 +107,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
             tone={accountToneFor(data.accounts, p.account)}
             composer={composer}
             onSend={(m, b) => void send(m, b)}
-            onLater={dropPerson}
+            onLater={(m) => setSnoozing({ mail: m, open: true })}
           />
         ))}
         {isEmptyDay && <AutoHandledCard auto={data.autoHandled} />}
@@ -100,6 +124,14 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
             {COPY.apply}
           </Button>
         </footer>
+      )}
+      {snoozing && (
+        <SnoozeSheet
+          open={snoozing.open}
+          senderName={snoozing.mail.from}
+          onPick={(returnDay) => void snooze(snoozing.mail, returnDay)}
+          onClose={closeCalendar}
+        />
       )}
       {note && <UnsubscribeNote note={note} onClose={() => setNote(undefined)} />}
     </div>

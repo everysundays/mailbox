@@ -5,6 +5,7 @@ import { sendCopy } from "@/backup/machine"
 import { nightOf, nightlyCopy } from "@/backup/nightly"
 import { countRows } from "@/backup/snapshot"
 import { databasePath, openDatabase } from "@/gmail/database"
+import { rememberReturnDay, returnDays } from "@/gmail/snoozed"
 import { saveSenderRules, withStore } from "@/gmail/store"
 import { makeBackupMachine } from "./backup-machine"
 
@@ -134,6 +135,15 @@ test("the newest copy restored into a test folder has the same rules, also those
   const older = machine.at("older")
   await machine.restore(older, "2026-01-20")
   expect(countRows(older).shared_rules).toBe(3)
+}, 30_000)
+
+test("the days mail comes back are in the copy and in what is restored from it", async () => {
+  withStore(machine.dataDir, "example-account", (store) => rememberReturnDay(store, "put-off", "2026-02-03"))
+  await worker()()
+  const target = machine.at("restored")
+  await machine.restore(target)
+  const restored = withStore(target, "example-account", returnDays)
+  expect(restored).toEqual(new Map([["put-off", "2026-02-03"]]))
 }, 30_000)
 
 test("restoring never writes over a database, and says when there is no copy", async () => {
