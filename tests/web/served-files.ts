@@ -1,12 +1,18 @@
+import { spawn } from "node:child_process"
+import type { ChildProcess } from "node:child_process"
 import { readFileSync } from "node:fs"
 import http from "node:http"
 import net from "node:net"
 import { BASE_PATH } from "@/base-path"
 
-export const ENV_FILE = { file: ".env.example", content: "GOOGLE_CLIENT_ID=" }
+export const VITE_BIN = "node_modules/vite/bin/vite.js"
+const START_TIMEOUT_MS = 30_000
+
+const UNREADABLE_CONTENT = new Map([[".env.example", "GOOGLE_CLIENT_ID="]])
 
 export const REPO_FILES = [
   "README.md",
+  ".env.example",
   "package.json",
   "package-lock.json",
   "tsconfig.json",
@@ -32,11 +38,11 @@ function longestLine(file: string) {
     .reduce((longest, line) => (line.length > longest.length ? line : longest))
 }
 
-export function withContent(files: string[]) {
-  return files.map((file) => ({ file, content: longestLine(file) }))
+export function contentOf(file: string) {
+  return UNREADABLE_CONTENT.get(file) ?? longestLine(file)
 }
 
-export function freePort() {
+function freePort() {
   return new Promise<number>((resolve, reject) => {
     const probe = net.createServer()
     probe.once("error", reject)
@@ -67,8 +73,8 @@ export function getRaw(port: number, requestPath: string) {
   })
 }
 
-export async function waitForServer(port: number, timeoutMs: number) {
-  const deadline = Date.now() + timeoutMs
+async function waitForServer(port: number) {
+  const deadline = Date.now() + START_TIMEOUT_MS
   while (Date.now() < deadline) {
     try {
       return await getRaw(port, `${BASE_PATH}/`)
@@ -76,5 +82,18 @@ export async function waitForServer(port: number, timeoutMs: number) {
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
   }
-  throw new Error(`no server on port ${port} after ${timeoutMs} ms`)
+  throw new Error(`no server on port ${port} after ${START_TIMEOUT_MS} ms`)
+}
+
+export async function startServer(
+  args: (port: number) => string[],
+  env: NodeJS.ProcessEnv
+) {
+  const port = await freePort()
+  const server: ChildProcess = spawn(process.execPath, args(port), {
+    env: { ...process.env, ...env, PORT: String(port) },
+    stdio: "ignore",
+  })
+  await waitForServer(port)
+  return { port, stop: () => server.kill() }
 }
