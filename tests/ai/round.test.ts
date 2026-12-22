@@ -116,11 +116,23 @@ test.each(["getMessage", "Say in Thai", "Sort this email", "Suggest a rule"])(
     await runRound({ ...deps, log, applyRules: aiRulesStep(ai.runner, readAiConfig({}), log) })
     expect(existsSync(databasePath(config.dataDir, accountId))).toBe(false)
     expect(gmail.calls).not.toContain("trashMessage")
+    if (step === "Say in Thai") expect(gmail.calls.filter((call) => call === "getMessageBody")).toHaveLength(1)
   }
 )
 
 test("the heartbeat stays younger than 20 minutes through a round of slow AI calls", async () => {
-  const { accountId, deps } = setUp()
+  const { accountId, gmail, deps } = setUp()
+  Array.from({ length: 8 }, (_, index) => `sender-${index}`).forEach((id) =>
+    gmail.messages.set(
+      id,
+      fakeMessage(id, {
+        headers: [
+          { name: "From", value: `${id}@example.test` },
+          { name: "List-Unsubscribe", value: "<https://example.test/u>" },
+        ],
+      })
+    )
+  )
   const minute = 60_000
   let clock = NOW
   const ages: Array<number> = []

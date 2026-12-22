@@ -90,6 +90,7 @@ export async function readNewMail(
   await eachSafely(
     mails,
     async (message) => {
+      withExistingStore(dataDir, accountId, () => undefined)
       const mail = toAiMail(message, await api.getMessageBody(message.id))
       const insight = {
         summary: await summarize(runner, mail),
