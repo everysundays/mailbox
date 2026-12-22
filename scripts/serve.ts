@@ -1,6 +1,8 @@
 import { execFileSync, spawn } from "node:child_process"
-import { existsSync } from "node:fs"
+import { X509Certificate } from "node:crypto"
+import { existsSync, readFileSync } from "node:fs"
 import os from "node:os"
+import path from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { appPath } from "../src/base-path"
 import { positiveNumber } from "../src/gmail/config"
@@ -9,6 +11,7 @@ import {
   SERVE_PORT,
   caddyArgs,
   caddyConfig,
+  certificateFile,
   installArgs,
   listensElsewhere,
   lsofField,
@@ -53,6 +56,11 @@ function writeServe(args: Array<string>) {
     run("tailscale", args)
   } catch (error) {
     if (!needsRoot(String((error as { stderr?: unknown }).stderr))) throw error
+    if (!process.stdin.isTTY)
+      throw new Error(
+        `sudo is needed for "tailscale ${args.join(" ")}" and there is no terminal to ask in, so ${SERVE_PORT} was left as it is: run this again in a terminal`,
+        { cause: error }
+      )
     console.log("tailscale asks for root, running it again with sudo")
     const tailscale = run("which", ["tailscale"]).trim()
     execFileSync("sudo", [tailscale, ...args], { stdio: "inherit" })
@@ -146,63 +154,124 @@ function linkOf(host: string) {
   return `https://${host}:${SERVE_PORT}${appPath("/")}`
 }
 
-async function bringCaddyBack(host: string) {
-  if (portState(readStatus(), host) === "app")
-    changeServe(uninstallArgs(), host, "free")
-  if (runningCaddies().length === 0)
-    spawn("caddy", caddyArgs(HOME), {
-      detached: true,
-      stdio: "ignore",
-      cwd: HOME,
-    })
-      .on("error", (error) => console.error(error.message))
-      .unref()
-  if (!(await until(() => answers(linkOf(host)), WAIT_MS)))
-    throw new Error(`caddy is back but ${linkOf(host)} does not answer`)
-  console.log(`mailbox caddy serves ${linkOf(host)} again`)
+function linkAnswers(host: string) {
+  return until(() => answers(linkOf(host)), WAIT_MS)
 }
 
-function byHand() {
+function stateNow(host: string) {
+  const served = portState(readStatus(), host) === "app"
+  const caddy = runningCaddies().length > 0
   return [
-    `sudo tailscale ${uninstallArgs().join(" ")}`,
-    `nohup caddy ${caddyArgs(HOME).join(" ")} >/dev/null 2>&1 &`,
-  ].join("\n")
+    `tailscale serve ${served ? "has" : "does not have"} ${SERVE_PORT}`,
+    `the mailbox caddy is ${caddy ? "running" : "stopped"}`,
+    `${linkOf(host)} ${answers(linkOf(host)) ? "answers" : "does not answer"}`,
+  ].join(", ")
 }
 
-async function switchOver(host: string, caddies: Array<number>) {
+function succeeds(program: string, args: Array<string>) {
+  try {
+    run(program, args)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function caddyProblem(host: string) {
+  const config = caddyConfig(HOME)
+  if (!succeeds("which", ["caddy"])) return "caddy is not installed"
+  if (!existsSync(config)) return `${config} is missing`
+  if (!succeeds("caddy", caddyArgs("validate", HOME)))
+    return `caddy does not accept ${config}`
+  const file = certificateFile(readFileSync(config, "utf8"))
+  if (!file) return `${config} names no certificate`
+  const certificate = new X509Certificate(
+    readFileSync(path.resolve(HOME, file))
+  )
+  if (new Date(certificate.validTo).getTime() <= Date.now())
+    return `the certificate of the caddy expired on ${certificate.validTo}`
+  if (!certificate.checkHost(host))
+    return `the certificate of the caddy is not for ${host}`
+  return undefined
+}
+
+async function caddyServes(host: string) {
+  if (runningCaddies().length > 0) return linkAnswers(host)
+  const caddy = spawn("caddy", caddyArgs("run", HOME), {
+    detached: true,
+    stdio: "ignore",
+    cwd: HOME,
+  })
+  caddy.on("error", (error) => console.error(error.message)).unref()
+  if (await linkAnswers(host)) return true
+  if (caddy.pid) await stopCaddies([caddy.pid])
+  return false
+}
+
+async function stopAndCheck(host: string, caddies: Array<number>) {
   if (caddies.length > 0) await stopCaddies(caddies)
-  if (!(await until(() => answers(linkOf(host)), WAIT_MS)))
+  if (!(await linkAnswers(host)))
     throw new Error(`${linkOf(host)} does not answer through tailscale serve`)
 }
 
-async function install() {
+function takeOffServe(host: string) {
+  if (portState(readStatus(), host) !== "app") return false
+  changeServe(uninstallArgs(), host, "free")
+  return true
+}
+
+function tryTakeOffServe(host: string) {
+  try {
+    return takeOffServe(host)
+  } catch (error) {
+    console.error(String(error))
+    return false
+  }
+}
+
+async function undoSwitch(host: string) {
+  const problem = caddyProblem(host)
+  if (problem) return console.error(`the caddy cannot come back: ${problem}`)
+  const removed = tryTakeOffServe(host)
+  if (await caddyServes(host)) return
+  if (removed) changeServe(installArgs(), host, "app")
+  const byHand = [
+    `sudo tailscale ${uninstallArgs().join(" ")}`,
+    `nohup caddy ${caddyArgs("run", HOME).join(" ")} >/dev/null 2>&1 &`,
+  ]
+  console.error(`to go back by hand:\n${byHand.join("\n")}`)
+}
+
+async function putOnServe(replaceCaddy: boolean) {
   const host = hostName()
   const state = portState(readStatus(), host)
   refuseForeignEntry(state)
   const caddies = findCaddies()
+  if (caddies.length > 0 && !replaceCaddy)
+    return console.log(
+      `the mailbox caddy still holds ${SERVE_PORT}, nothing was changed there: npm run serve:install moves it to tailscale serve`
+    )
   if (!(await until(() => answers(`${APP_ORIGIN}${appPath("/")}`), WAIT_MS)))
     throw new Error(
       `the app does not answer on ${APP_ORIGIN}, nothing was changed`
     )
   if (state === "free") changeServe(installArgs(), host, "app")
   try {
-    await switchOver(host, caddies)
-  } catch (error) {
-    if (caddies.length === 0) throw error
-    console.error(`putting the mailbox caddy back: ${String(error)}`)
-    await bringCaddyBack(host).catch((cause: unknown) => {
-      throw new Error(`put it back by hand:\n${byHand()}`, { cause })
-    })
-    throw error
+    await stopAndCheck(host, caddies)
+  } catch (cause) {
+    if (caddies.length > 0)
+      await undoSwitch(host).catch((error: unknown) =>
+        console.error(String(error))
+      )
+    throw new Error(`not switched: ${stateNow(host)}`, { cause })
   }
   console.log(`tailscale serve answers on ${linkOf(host)}`)
 }
 
 async function uninstall() {
   const host = hostName()
-  const state = portState(readStatus(), host)
-  refuseForeignEntry(state)
-  if (state === "app") changeServe(uninstallArgs(), host, "free")
+  refuseForeignEntry(portState(readStatus(), host))
+  takeOffServe(host)
   console.log(`tailscale serve has nothing on ${SERVE_PORT}`)
 }
 
@@ -210,16 +279,27 @@ async function restore() {
   const host = hostName()
   refuseForeignEntry(portState(readStatus(), host))
   findCaddies()
-  if (!existsSync(caddyConfig(HOME)))
-    throw new Error(`${caddyConfig(HOME)} is missing, nothing was changed`)
-  await bringCaddyBack(host)
+  const problem = caddyProblem(host)
+  if (problem) throw new Error(`${problem}, nothing was changed`)
+  const removed = takeOffServe(host)
+  if (await caddyServes(host))
+    return console.log(`the mailbox caddy serves ${linkOf(host)} again`)
+  try {
+    if (removed) changeServe(installArgs(), host, "app")
+    await linkAnswers(host)
+  } catch (error) {
+    console.error(String(error))
+  }
+  throw new Error(`the caddy did not serve the link: ${stateNow(host)}`)
 }
 
 const ACTIONS = new Map([
-  ["install", install],
+  ["install", () => putOnServe(true)],
+  ["ensure", () => putOnServe(false)],
   ["uninstall", uninstall],
   ["restore", restore],
 ])
 const action = ACTIONS.get(process.argv[2] ?? "")
-if (!action) throw new Error("Use: serve.ts install | uninstall | restore")
+if (!action)
+  throw new Error("Use: serve.ts install | ensure | uninstall | restore")
 await action()

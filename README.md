@@ -34,11 +34,16 @@ A proxy in front must forward `/mailbox/...` to `http://127.0.0.1:3000/mailbox/.
 
 ```bash
 npm run install:all     # mail fetching, the web app, and the link; safe to run again
-npm run serve:install   # only the link
-npm run serve:restore   # take the link off tailscale serve and start the old caddy again
+npm run serve:install   # only the link, and moves it from the old caddy to tailscale serve
+npm run serve:restore   # moves the link back to the old caddy
 ```
 
-The link is `https://<host>:5443/mailbox`, open inside the tailnet only. `tailscale serve` holds it, renews its certificate and brings it back after a restart. The first `serve:install` may ask for the sudo password; it stops the old mailbox caddy once `tailscale serve` has port 5443, and starts it again if the link does not answer. No other port is touched.
+The link is `https://<host>:5443/mailbox`, open inside the tailnet only. `tailscale serve` holds it, renews its certificate and brings it back after a restart. No other port is touched.
+
+- `install:all` changes nothing on 5443 when the link is already served, and leaves a running mailbox caddy alone.
+- `serve:install` stops the caddy once `tailscale serve` has 5443, and starts it again if the link does not answer.
+- A change on 5443 may ask for the sudo password. Without a terminal it stops with a message.
+- `serve:restore` changes nothing when the caddy cannot take over, for example when its certificate has expired.
 
 ## Google sign-in
 

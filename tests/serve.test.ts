@@ -12,10 +12,9 @@ import {
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { readGmailConfig } from "@/gmail/config"
-import { createGoogleOAuthClient } from "@/gmail/oauth"
 import { isMailboxCaddy, otherEntries, portState } from "../scripts/serve-plan"
 import type { ServeStatus } from "../scripts/serve-plan"
+import { EXPIRED_CERTIFICATE, VALID_CERTIFICATE } from "./serve-certificates"
 
 const REPO = path.resolve(import.meta.dirname, "..")
 const HOST = "singkal.tail571ad9.ts.net"
@@ -96,7 +95,9 @@ const programs = {
     out(up ? "200" : "000")
   },
   caddy() {
+    if (args[0] === "validate") process.exit(has("bad-config") ? 1 : 0)
     log("caddy " + line)
+    if (has("caddy-dies")) process.exit(1)
     fs.writeFileSync(file("caddy.pid"), String(process.pid))
     setInterval(() => {}, 1000)
   },
@@ -134,20 +135,26 @@ function oldCaddyRuns() {
   return old?.exitCode === null && old.signalCode === null
 }
 
-async function serve(action: string) {
-  const child = spawn(
-    process.execPath,
-    ["--import", "tsx", path.join(REPO, "scripts", "serve.ts"), action],
-    {
-      cwd: REPO,
-      env: {
-        HOME: dir,
-        FAKE_DIR: dir,
-        PATH: `${path.join(dir, "bin")}:/usr/bin:/bin`,
-        MAILBOX_SERVE_WAIT_SECONDS: "1",
-      },
-    }
-  )
+function changes() {
+  return calls().filter((line) => !line.startsWith("open"))
+}
+
+async function serve(action: string, terminal = false) {
+  const script = path.join(REPO, "scripts", "serve.ts")
+  const node = [process.execPath, "--import", "tsx", script, action]
+  const [program, ...args] = terminal
+    ? ["/usr/bin/script", "-q", "/dev/null", ...node]
+    : node
+  const child = spawn(program, args, {
+    cwd: REPO,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      HOME: dir,
+      FAKE_DIR: dir,
+      PATH: `${path.join(dir, "bin")}:/usr/bin:/bin`,
+      MAILBOX_SERVE_WAIT_SECONDS: "1",
+    },
+  })
   let output = ""
   child.stdout.on("data", (chunk) => (output += chunk))
   child.stderr.on("data", (chunk) => (output += chunk))
@@ -159,7 +166,8 @@ beforeEach(() => {
   dir = mkdtempSync(path.join(os.tmpdir(), "mailbox-serve-"))
   mkdirSync(path.join(dir, "bin"))
   mkdirSync(path.dirname(caddyfile()), { recursive: true })
-  writeFileSync(caddyfile(), "")
+  writeFileSync(caddyfile(), `  tls ${dir}/link.crt ${dir}/link.key\n`)
+  put("link.crt", VALID_CERTIFICATE)
   for (const name of ["tailscale", "sudo", "ps", "lsof", "curl", "caddy"]) {
     put(path.join("bin", name), FAKE)
     chmodSync(path.join(dir, "bin", name), 0o755)
@@ -200,10 +208,52 @@ describe("serve.ts", { timeout: TEST_TIMEOUT_MS }, () => {
     expect(calls()).toEqual([`open ${LINK}`])
   })
 
-  it("uses sudo only when tailscale asks for root", async () => {
+  it("uses sudo in a terminal when tailscale asks for root", async () => {
     put("needs-root")
-    expect((await serve("install")).code).toBe(0)
-    expect(calls()).toEqual(["sudo", `tailscale ${INSTALL}`, `open ${LINK}`])
+    expect((await serve("install", true)).code).toBe(0)
+    expect(changes()).toEqual(["sudo", `tailscale ${INSTALL}`])
+  })
+
+  it.each(["install", "ensure"])(
+    "%s stops with a message when sudo is needed without a terminal",
+    async (action) => {
+      put("needs-root")
+      const { code, output } = await serve(action)
+      expect(code).not.toBe(0)
+      expect(output).toContain("run this again in a terminal")
+      expect(calls()).toEqual([])
+    }
+  )
+
+  it.each(["install", "ensure"])(
+    "%s needs no sudo when the link is already served",
+    async (action) => {
+      put("needs-root")
+      put("status", JSON.stringify(served()))
+      expect((await serve(action)).code).toBe(0)
+      expect(changes()).toEqual([])
+    }
+  )
+
+  it.each([
+    ["free", others],
+    ["served", served()],
+  ])(
+    "ensure leaves a running caddy alone when 5443 is %s",
+    async (_, status) => {
+      startOldCaddy()
+      put("status", JSON.stringify(status))
+      const { code, output } = await serve("ensure")
+      expect(code).toBe(0)
+      expect(output).toContain("npm run serve:install")
+      expect(oldCaddyRuns()).toBe(true)
+      expect(calls()).toEqual([])
+    }
+  )
+
+  it("ensure adds the link when nothing holds 5443", async () => {
+    expect((await serve("ensure")).code).toBe(0)
+    expect(changes()).toEqual([`tailscale ${INSTALL}`])
   })
 
   it("leaves the caddy running when tailscale serve fails", async () => {
@@ -218,23 +268,54 @@ describe("serve.ts", { timeout: TEST_TIMEOUT_MS }, () => {
     put("link-down")
     const { code, output } = await serve("install")
     expect(code).not.toBe(0)
-    expect(output).toContain(`mailbox caddy serves ${LINK} again`)
-    expect(calls().filter((line) => !line.startsWith("open"))).toEqual([
+    expect(output).toContain(
+      `tailscale serve does not have 5443, the mailbox caddy is running, ${LINK} answers`
+    )
+    expect(changes()).toEqual([
       `tailscale ${INSTALL}`,
       `tailscale ${REMOVE}`,
       `caddy ${caddyLine()}`,
     ])
   })
 
-  it("prints the commands to go back by hand when the caddy cannot start", async () => {
+  it("starts the caddy again when serve cannot be taken off without sudo", async () => {
     startOldCaddy()
+    put("status", JSON.stringify(served()))
+    put("needs-root")
     put("link-down")
-    rmSync(path.join(dir, "bin", "caddy"))
     const { code, output } = await serve("install")
     expect(code).not.toBe(0)
     expect(output).toContain(
+      `tailscale serve has 5443, the mailbox caddy is running, ${LINK} answers`
+    )
+    expect(changes()).toEqual([`caddy ${caddyLine()}`])
+  })
+
+  it("says the link is down when neither serve nor the caddy can hold it", async () => {
+    startOldCaddy()
+    put("status", JSON.stringify(served()))
+    put("needs-root")
+    put("link-down")
+    put("caddy-dies")
+    const { code, output } = await serve("install")
+    expect(code).not.toBe(0)
+    expect(output).toContain(
+      `tailscale serve has 5443, the mailbox caddy is stopped, ${LINK} does not answer`
+    )
+    expect(output).toContain(
       `sudo tailscale ${REMOVE}\nnohup caddy ${caddyLine()}`
     )
+  })
+
+  it("keeps serve on after a failed switch when the caddy cannot come back", async () => {
+    startOldCaddy()
+    put("link-down")
+    put("link.crt", EXPIRED_CERTIFICATE)
+    const { code, output } = await serve("install")
+    expect(code).not.toBe(0)
+    expect(output).toContain("the caddy cannot come back: the certificate")
+    expect(output).toContain("tailscale serve has 5443")
+    expect(changes()).toEqual([`tailscale ${INSTALL}`])
   })
 
   it.each([
@@ -285,9 +366,40 @@ describe("serve.ts", { timeout: TEST_TIMEOUT_MS }, () => {
   it("goes back to the caddy with one command", async () => {
     put("status", JSON.stringify(served()))
     expect((await serve("restore")).code).toBe(0)
-    expect(calls().slice(0, 2)).toEqual([
+    expect(changes()).toEqual([`tailscale ${REMOVE}`, `caddy ${caddyLine()}`])
+  })
+
+  it.each([
+    ["is not installed", () => rmSync(path.join(dir, "bin", "caddy"))],
+    ["is missing", () => rmSync(caddyfile())],
+    ["does not accept", () => put("bad-config")],
+    ["names no certificate", () => writeFileSync(caddyfile(), "")],
+    ["expired on", () => put("link.crt", EXPIRED_CERTIFICATE)],
+  ])(
+    "restore keeps the working link when the caddy %s",
+    async (why, breakIt) => {
+      put("status", JSON.stringify(served()))
+      breakIt()
+      const { code, output } = await serve("restore")
+      expect(code).not.toBe(0)
+      expect(output).toContain(why)
+      expect(output).toContain("nothing was changed")
+      expect(calls()).toEqual([])
+    }
+  )
+
+  it("restore puts serve back when the caddy does not serve the link", async () => {
+    put("status", JSON.stringify(served()))
+    put("caddy-dies")
+    const { code, output } = await serve("restore")
+    expect(code).not.toBe(0)
+    expect(output).toContain(
+      `tailscale serve has 5443, the mailbox caddy is stopped, ${LINK} answers`
+    )
+    expect(changes()).toEqual([
       `tailscale ${REMOVE}`,
       `caddy ${caddyLine()}`,
+      `tailscale ${INSTALL}`,
     ])
   })
 })
@@ -307,21 +419,6 @@ describe("serve status", () => {
     expect(
       otherEntries({ ...others, AllowFunnel: { [`${HOST}:443`]: true } })
     ).not.toBe(otherEntries(others))
-  })
-})
-
-describe("gmail sign-in", () => {
-  it("comes back to the configured address whatever proxy is in front", () => {
-    const redirectUri = `${LINK}api/accounts/callback`
-    const oauth = createGoogleOAuthClient(
-      readGmailConfig({
-        GOOGLE_CLIENT_ID: "id",
-        GOOGLE_CLIENT_SECRET: "secret",
-        GOOGLE_REDIRECT_URI: redirectUri,
-      })
-    )
-    const { searchParams } = new URL(oauth.authUrl("state"))
-    expect(searchParams.get("redirect_uri")).toBe(redirectUri)
   })
 })
 

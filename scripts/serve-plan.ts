@@ -73,8 +73,12 @@ export function caddyConfig(home: string) {
   return path.join(home, CADDY_CONFIG)
 }
 
-export function caddyArgs(home: string) {
-  return ["run", "--config", caddyConfig(home), "--adapter", "caddyfile"]
+export function caddyArgs(action: "run" | "validate", home: string) {
+  return [action, "--config", caddyConfig(home), "--adapter", "caddyfile"]
+}
+
+export function certificateFile(caddyfile: string) {
+  return /^\s*tls\s+(\S+)\s+\S+\s*$/m.exec(caddyfile)?.[1]
 }
 
 export function isMailboxCaddy(command: string, home: string) {
