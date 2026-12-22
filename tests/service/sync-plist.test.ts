@@ -22,7 +22,7 @@ function renderedSync() {
 
 interface SyncPlist {
   ProgramArguments: Array<string>
-  EnvironmentVariables: { PATH: string }
+  EnvironmentVariables: { PATH: string; MAILBOX_BACKUP_MACHINE: string }
   WorkingDirectory: string
   RunAtLoad: boolean
   KeepAlive: boolean
@@ -38,6 +38,7 @@ test("the sync agent starts at login, comes back when it stops, and finds node w
   expect(args).toEqual(["run", "sync:loop"])
   const nodeBin = path.dirname(npm)
   expect(plist.EnvironmentVariables.PATH.split(":")[0]).toBe(nodeBin)
+  expect(plist.EnvironmentVariables.MAILBOX_BACKUP_MACHINE).toBe("jingjork")
   ;[npm, path.join(nodeBin, "node")].forEach((file) =>
     accessSync(file, constants.X_OK)
   )

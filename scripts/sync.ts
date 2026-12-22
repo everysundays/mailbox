@@ -9,8 +9,14 @@ import path from "node:path"
 import { readAiConfig } from "../src/ai/config"
 import { aiReadingStep, aiRulesStep } from "../src/ai/round"
 import { claudeRunner } from "../src/ai/runner"
+import { startNightlyCopies } from "../src/backup/nightly"
 import { googleAccountDeps } from "../src/gmail/google"
-import { releaseLock, runRound, startSchedule } from "../src/gmail/schedule"
+import {
+  intervalMs,
+  releaseLock,
+  runRound,
+  startSchedule,
+} from "../src/gmail/schedule"
 import { causeChain } from "../src/gmail/errors"
 
 const ONCE_FLAG = "--once"
@@ -21,6 +27,7 @@ const ROTATED_SUFFIX = ".1"
 const MAX_LOG_BYTES = 1024 * 1024
 const STOP_SIGNALS = ["SIGTERM", "SIGINT"] as const
 
+const backupMachine = process.env.MAILBOX_BACKUP_MACHINE
 const aiConfig = readAiConfig()
 const runner = claudeRunner(aiConfig)
 const deps = {
@@ -56,6 +63,11 @@ async function main() {
   if (!process.argv.includes(ONCE_FLAG)) {
     stamp(`sync every ${deps.config.syncIntervalMinutes} minutes`)
     startSchedule(deps)
+    if (backupMachine)
+      startNightlyCopies(
+        { machine: backupMachine, dataDir: deps.config.dataDir, log: stamp },
+        intervalMs(deps)
+      )
     return
   }
   const result = await runRound(deps)
