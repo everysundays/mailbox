@@ -58,6 +58,24 @@ The link is `https://<host>:5443/mailbox`, open inside the tailnet only. `tailsc
 - `healthy`: the age is at most 30 minutes. A round starts every 15 minutes and is skipped while the one before still runs, and `claude` reads the mail of one account before the next account is fetched. So when a round takes much longer than the one before, an account can wait past 30 minutes, and the answer is 503 until it is fetched. One account takes at most 80 `claude` calls a round with the default settings, or 80 minutes when all of them time out.
 - `summarising`: `failing` when every `claude` call of an account's last round that had calls failed, `unknown` before the first call. It does not change `healthy`.
 
+## Alerts
+
+A second machine, `jingjork`, checks the health address every 5 minutes and sends the phone one alert when mailbox stops and one when it is back.
+
+```bash
+npm run watcher:install     # on this machine, in the live folder; needs ssh to jingjork; safe to run again
+npm run watcher:uninstall   # stops it and removes its folder, its key and the address of the phone
+```
+
+Then open the installed app on the phone, go to ตั้งค่า and tap เปิด. The next check on `jingjork` copies the address of the phone.
+
+- `watcher:install` builds one file, copies it to `~/.local/share/mailbox-watcher` on `jingjork` and starts it there with launchd. A release does not update it: run the command again after a change in `watcher/`.
+- The private key and the state stay in that folder, readable by its owner only. This machine keeps the public key and the address of the phone in the data folder.
+- A bad answer counts only when it is still bad a minute later, and no answer counts only while `jingjork` itself is on the tailnet. While `jingjork` sleeps nothing is checked.
+- An alert that could not be sent is tried again at the next check. One phone gets the alerts: the last one that turned them on.
+- `watcher.log` in that folder tells what was sent, without keys or addresses.
+- `MAILBOX_WATCHER_MACHINE` names another machine than `jingjork`.
+
 ## Deploy
 
 `npm run deploy` in the live folder releases the newest `main`. Both services must be installed (`npm run web:install`, `npm run service:install`).

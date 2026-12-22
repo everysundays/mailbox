@@ -18,6 +18,7 @@ import { Route as MoneyIndexRouteImport } from './routes/money.index'
 import { Route as MoneyKindRouteImport } from './routes/money.$kind'
 import { Route as ApiAccountsCallbackRouteImport } from './routes/api/accounts/callback'
 import { Route as ApiAccountsConnectRouteImport } from './routes/api/accounts/connect'
+import { Route as ApiAlertsSubscriptionRouteImport } from './routes/api/alerts/subscription'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -64,6 +65,11 @@ const ApiAccountsConnectRoute = ApiAccountsConnectRouteImport.update({
   path: '/api/accounts/connect',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAlertsSubscriptionRoute = ApiAlertsSubscriptionRouteImport.update({
+  id: '/api/alerts/subscription',
+  path: '/api/alerts/subscription',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -75,6 +81,7 @@ export interface FileRoutesByFullPath {
   '/money/': typeof MoneyIndexRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
   '/api/accounts/connect': typeof ApiAccountsConnectRoute
+  '/api/alerts/subscription': typeof ApiAlertsSubscriptionRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -86,6 +93,7 @@ export interface FileRoutesByTo {
   '/money': typeof MoneyIndexRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
   '/api/accounts/connect': typeof ApiAccountsConnectRoute
+  '/api/alerts/subscription': typeof ApiAlertsSubscriptionRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -98,6 +106,7 @@ export interface FileRoutesById {
   '/money/': typeof MoneyIndexRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
   '/api/accounts/connect': typeof ApiAccountsConnectRoute
+  '/api/alerts/subscription': typeof ApiAlertsSubscriptionRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -111,6 +120,7 @@ export interface FileRouteTypes {
     | '/money/'
     | '/api/accounts/callback'
     | '/api/accounts/connect'
+    | '/api/alerts/subscription'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -122,6 +132,7 @@ export interface FileRouteTypes {
     | '/money'
     | '/api/accounts/callback'
     | '/api/accounts/connect'
+    | '/api/alerts/subscription'
   id:
     | '__root__'
     | '/'
@@ -133,6 +144,7 @@ export interface FileRouteTypes {
     | '/money/'
     | '/api/accounts/callback'
     | '/api/accounts/connect'
+    | '/api/alerts/subscription'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -145,6 +157,7 @@ export interface RootRouteChildren {
   MoneyIndexRoute: typeof MoneyIndexRoute
   ApiAccountsCallbackRoute: typeof ApiAccountsCallbackRoute
   ApiAccountsConnectRoute: typeof ApiAccountsConnectRoute
+  ApiAlertsSubscriptionRoute: typeof ApiAlertsSubscriptionRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -212,6 +225,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAccountsConnectRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/alerts/subscription': {
+      id: '/api/alerts/subscription'
+      path: '/api/alerts/subscription'
+      fullPath: '/api/alerts/subscription'
+      preLoaderRoute: typeof ApiAlertsSubscriptionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -225,6 +245,7 @@ const rootRouteChildren: RootRouteChildren = {
   MoneyIndexRoute: MoneyIndexRoute,
   ApiAccountsCallbackRoute: ApiAccountsCallbackRoute,
   ApiAccountsConnectRoute: ApiAccountsConnectRoute,
+  ApiAlertsSubscriptionRoute: ApiAlertsSubscriptionRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

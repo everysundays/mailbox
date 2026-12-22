@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react"
 import { LoaderCircle, Plus } from "lucide-react"
+import { AlertsRow } from "@/alerts/alerts-row"
+import { createAlertDevice } from "@/alerts/device"
+import type { AlertDevice } from "@/alerts/device"
 import { appPath } from "@/base-path"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -13,6 +16,7 @@ import { SETTINGS_COPY } from "@/settings/copy"
 
 const CONNECT_PATH = "/api/accounts/connect"
 export const SYNC_POLL_MS = 3000
+const THIS_DEVICE = createAlertDevice()
 
 function AccountSign({ account, tone }: { account: Account; tone: AccountTone }) {
   if (account.syncing) {
@@ -96,7 +100,13 @@ function RemoveDrawer({ account, running, onClose, onConfirm }: RemoveDrawerProp
   )
 }
 
-export function SettingsScreen({ initial, source }: { initial: Array<Account>; source: MailSource }) {
+interface SettingsScreenProps {
+  initial: Array<Account>
+  source: MailSource
+  alerts?: AlertDevice
+}
+
+export function SettingsScreen({ initial, source, alerts = THIS_DEVICE }: SettingsScreenProps) {
   const [accounts, setAccounts] = useState(initial)
   const [asking, setAsking] = useState<Account>()
   const [running, setRunning] = useState(false)
@@ -153,6 +163,7 @@ export function SettingsScreen({ initial, source }: { initial: Array<Account>; s
           </Card>
         </main>
       )}
+      <AlertsRow device={alerts} />
       <RemoveDrawer
         account={asking}
         running={running}
