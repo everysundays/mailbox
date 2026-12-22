@@ -19,6 +19,7 @@ npm ci
 npm run dev        # http://127.0.0.1:3000/mailbox/
 npm run build
 npm start          # serves the build on http://127.0.0.1:3000/mailbox/
+npm run demo       # example mail on http://127.0.0.1:3100/mailbox/, no account and no settings file
 npm run typecheck
 npm test
 ```

@@ -113,10 +113,12 @@ async function waitForServer(port: number) {
 export async function startServer(
   command: string,
   args: (port: number) => string[],
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  cwd = REPO
 ) {
   const port = await freePort()
   const server: ChildProcess = spawn(command, args(port), {
+    cwd,
     env: { ...process.env, ...env, PORT: String(port) },
     stdio: "ignore",
     detached: true,

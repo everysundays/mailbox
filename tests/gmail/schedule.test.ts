@@ -16,7 +16,7 @@ import type { KindOf, ScheduleDeps } from "@/gmail/schedule"
 import { intervalMs, runRound, senderRulesStep } from "@/gmail/schedule"
 import { PROTECTED_KINDS } from "@/mail/archive"
 import { withStore } from "@/gmail/store"
-import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
+import { accountIdFor, listAccountIds, saveAccountFile } from "@/gmail/tokens"
 import { FakeGmail, fakeMessage } from "./fake-gmail"
 
 const SHOP_SENDER = "news@shop.example.test"
@@ -122,6 +122,55 @@ test("a lock older than the max round time is taken over", async () => {
     Date.now() - (config.maxRoundMinutes + 1) * MS_PER_MINUTE
   )
   expect((await runRound(deps())).state).toBe("done")
+})
+
+test("blank folder settings mean the default folders, not the app folder", () => {
+  const blank = readGmailConfig({ MAILBOX_ACCOUNTS_DIR: "", MAILBOX_DATA_DIR: "" })
+  expect(blank.accountsDir).toBe(path.resolve("accounts"))
+  expect(blank.dataDir).toBe(path.resolve("data"))
+})
+
+test("every finished round leaves a heartbeat for each account, a broken one included", async () => {
+  const broken = connect(BROKEN, { ...TOKENS, access_token: BROKEN_TOKEN })
+  const working = connect(WORKING)
+  const roundAt = Date.UTC(2026, 11, 22, 3)
+  const failing = new FakeGmail()
+  failing.failWith = new Error("Gmail is down")
+  await runRound(
+    deps({
+      now: () => roundAt,
+      apiFor: (tokens) =>
+        tokens.access_token === BROKEN_TOKEN ? failing : new FakeGmail(),
+    })
+  )
+  const heartbeats = [broken, working].map((accountId) =>
+    withStore(config.dataDir, accountId, (store) => store.heartbeatAt())
+  )
+  expect(heartbeats).toEqual([roundAt, roundAt])
+})
+
+test("the heartbeat of an account does not wait for the accounts after it", async () => {
+  connect(WORKING)
+  connect(BROKEN)
+  const [first] = listAccountIds(config.accountsDir)
+  const seen: Array<number | undefined> = []
+  await runRound(
+    deps({
+      now: () => 5,
+      syncOne: async () => {
+        seen.push(withStore(config.dataDir, first, (store) => store.heartbeatAt()))
+        return undefined
+      },
+    })
+  )
+  expect(seen).toEqual([undefined, 5])
+})
+
+test("a skipped round leaves no heartbeat", async () => {
+  const working = connect(WORKING)
+  writeLock(process.pid, Date.now())
+  await runRound(deps())
+  expect(withStore(config.dataDir, working, (store) => store.heartbeatAt())).toBeUndefined()
 })
 
 test("a broken account is skipped, recorded, and the others still sync", async () => {

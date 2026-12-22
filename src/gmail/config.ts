@@ -41,8 +41,8 @@ export function readGmailConfig(env: Env = process.env): GmailConfig {
     clientId: env.GOOGLE_CLIENT_ID ?? "",
     clientSecret: env.GOOGLE_CLIENT_SECRET ?? "",
     redirectUri: env.GOOGLE_REDIRECT_URI ?? "",
-    accountsDir: path.resolve(env.MAILBOX_ACCOUNTS_DIR ?? DEFAULT_ACCOUNTS_DIR),
-    dataDir: path.resolve(env.MAILBOX_DATA_DIR ?? DEFAULT_DATA_DIR),
+    accountsDir: path.resolve(env.MAILBOX_ACCOUNTS_DIR || DEFAULT_ACCOUNTS_DIR),
+    dataDir: path.resolve(env.MAILBOX_DATA_DIR || DEFAULT_DATA_DIR),
     quietDays: positiveNumber(env.MAILBOX_QUIET_DAYS, DEFAULT_QUIET_DAYS),
     recentDays: positiveNumber(env.MAILBOX_RECENT_DAYS, DEFAULT_RECENT_DAYS),
     fullSyncLimit: positiveNumber(

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
@@ -9,10 +9,11 @@ import { aiRulesStep } from "@/ai/round"
 import { readAiConfig } from "@/ai/config"
 import { GIST_MAX_CHARS } from "@/config"
 import type { AccountDeps } from "@/gmail/accounts"
-import { syncAccount } from "@/gmail/accounts"
+import { removeAccountFiles, syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
-import { withStore } from "@/gmail/store"
+import { runRound } from "@/gmail/schedule"
+import { databasePath, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { exampleComposer } from "@/mail/compose"
 import { getComposer } from "@/mail/index"
@@ -93,6 +94,58 @@ test("the scheduler step reads new mail with AI and the drop rule follows its ki
   const insights = withStore(config.dataDir, accountId, readInsights)
   expect(insights.get("bait")?.suspicious).toBe(true)
   expect(insights.has("broken")).toBe(false)
+})
+
+test.each(["getMessage", "Say in Thai", "Sort this email", "Suggest a rule"])(
+  "an account removed at the step %s leaves no database behind",
+  async (step) => {
+    const { accountId, gmail, deps } = setUp()
+    const remove = () => {
+      if (existsSync(databasePath(config.dataDir, accountId))) removeAccountFiles(config, accountId)
+    }
+    const getMessage = gmail.getMessage.bind(gmail)
+    gmail.getMessage = async (id) => {
+      if (step === "getMessage") remove()
+      return getMessage(id)
+    }
+    const ai = fakeAi((prompt) => {
+      if (prompt.includes(step)) remove()
+      return answerFor(prompt)
+    })
+    const log = (line: string) => lines.push(line)
+    await runRound({ ...deps, log, applyRules: aiRulesStep(ai.runner, readAiConfig({}), log) })
+    expect(existsSync(databasePath(config.dataDir, accountId))).toBe(false)
+    expect(gmail.calls).not.toContain("trashMessage")
+    if (step === "Say in Thai") expect(gmail.calls.filter((call) => call === "getMessageBody")).toHaveLength(1)
+  }
+)
+
+test("the heartbeat stays younger than 20 minutes through a round of slow AI calls", async () => {
+  const { accountId, gmail, deps } = setUp()
+  Array.from({ length: 8 }, (_, index) => `sender-${index}`).forEach((id) =>
+    gmail.messages.set(
+      id,
+      fakeMessage(id, {
+        headers: [
+          { name: "From", value: `${id}@example.test` },
+          { name: "List-Unsubscribe", value: "<https://example.test/u>" },
+        ],
+      })
+    )
+  )
+  const minute = 60_000
+  let clock = NOW
+  const ages: Array<number> = []
+  const ai = fakeAi((prompt) => {
+    const beat = withStore(config.dataDir, accountId, (store) => store.heartbeatAt())
+    ages.push((clock - (beat ?? NOW)) / minute)
+    clock += 4 * minute
+    return answerFor(prompt)
+  })
+  const log = (line: string) => lines.push(line)
+  await runRound({ ...deps, now: () => clock, log, applyRules: aiRulesStep(ai.runner, readAiConfig({}), log) })
+  expect((clock - NOW) / minute).toBeGreaterThan(20)
+  expect(Math.max(...ages)).toBeLessThan(20)
 })
 
 test("each mail is read by AI only once", async () => {
