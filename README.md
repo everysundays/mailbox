@@ -72,6 +72,8 @@ A deploy that was cut off, or that ended with 2, is put back by the next `npm ru
 
 The installed launchd files are not changed: after a change in `launchd/`, run the two install commands again. Putting back restores code, not data.
 
+The first start of the version with the one database, `data/mailbox.sqlite`, copies every old `data/<account>.sqlite` into it while the other service waits (`npm run deploy` stops both during the swap), and leaves the old files unchanged until their account is removed. An older version put back after that goes on from those old files, without anything saved since the copy, and the next release does not copy them again: to keep what the older version saved, stop both services and move `data/mailbox.sqlite*` out of `data/` before that release.
+
 ## Google sign-in
 
 Set `GOOGLE_REDIRECT_URI` in `.env` to the callback under the base path, and register the same address in the Google Cloud OAuth client:

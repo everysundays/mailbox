@@ -1,8 +1,9 @@
 import type { GmailConfig } from "./config"
 import { listAccountIds } from "./tokens"
 import type { AccountStore } from "./store"
-import { withStore } from "./store"
+import { movedAccounts, withStore } from "./store"
 
+const UNREADABLE_REASON = "Its stored mail cannot be read"
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export type AccountState = "ok" | "quiet" | "needs_login"
@@ -45,7 +46,9 @@ export function accountStatus(
   config: GmailConfig,
   accountId: string,
   now = Date.now()
-) {
+): AccountStatus {
+  if (movedAccounts(config.dataDir, [accountId]).length === 0)
+    return { accountId, state: "quiet", reason: UNREADABLE_REASON, syncing: false }
   return withStore(config.dataDir, accountId, (store) =>
     statusFromStore(accountId, store, config.quietDays, now)
   )

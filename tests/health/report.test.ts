@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, rmSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -8,11 +8,13 @@ import { aiRulesStep } from "@/ai/round"
 import type { AiRunner } from "@/ai/runner"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
+import { databasePath } from "@/gmail/database"
 import { runRound } from "@/gmail/schedule"
-import { databasePath, withStore } from "@/gmail/store"
+import { withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { healthReport, healthResponse } from "@/health/report"
 import { FakeGmail, fakeMessage } from "../gmail/fake-gmail"
+import { legacyBytes, writeLegacyFile } from "../gmail/legacy-files"
 
 const NOW = Date.UTC(2026, 11, 2)
 const MINUTE = 60_000
@@ -115,7 +117,7 @@ test("an account that waits while claude is slow on another one shows, although 
 test("a held write lock neither delays nor changes the answer", () => {
   const accountId = connect(FIRST)
   fetched(accountId, 1)
-  const writer = new DatabaseSync(databasePath(config.dataDir, accountId))
+  const writer = new DatabaseSync(databasePath(config.dataDir))
   writer.exec("BEGIN IMMEDIATE")
   const startedAt = Date.now()
   const answer = report()
@@ -139,6 +141,18 @@ test("no account, no round yet and unreadable accounts are the same unhealthy an
   expect(report()).toEqual(nothing)
   vi.spyOn(console, "error").mockImplementation(() => undefined)
   expect(healthReport({ ...config, accountsDir: path.join(root, "accounts", `${accountIdFor(FIRST)}.json`) }, COMMIT, NOW)).toEqual(nothing)
+})
+
+test("old files that no start has moved yet are the same unhealthy answer, and asking moves nothing", () => {
+  const logged = vi.spyOn(console, "error")
+  writeLegacyFile(config.dataDir, connect(FIRST))
+  const before = legacyBytes(config.dataDir)
+  expect(report()).toMatchObject({ healthy: false, lastRoundAgeSeconds: null, summarising: "unknown" })
+  expect(readdirSync(config.dataDir)).toEqual(Object.keys(before))
+  expect(legacyBytes(config.dataDir)).toEqual(before)
+  new DatabaseSync(databasePath(config.dataDir)).close()
+  expect(report()).toMatchObject({ healthy: false, lastRoundAgeSeconds: null, summarising: "unknown" })
+  expect(logged).not.toHaveBeenCalled()
 })
 
 test("the answer has the same four fields whatever the accounts are", async () => {

@@ -1,11 +1,11 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { composeStoredReply, createAiGmailSource } from "@/ai/gmail"
-import { INSIGHT_VERSION, readInsights, saveInsight } from "@/ai/insights"
+import { INSIGHT_VERSION, readAiState, readInsights, saveInsight } from "@/ai/insights"
 import { aiRemoteComposer, validateCompose } from "@/ai/remote"
-import { aiRulesStep } from "@/ai/round"
+import { aiReadingStep, aiRulesStep } from "@/ai/round"
 import { readAiConfig } from "@/ai/config"
 import { GIST_MAX_CHARS } from "@/config"
 import type { AccountDeps } from "@/gmail/accounts"
@@ -13,7 +13,7 @@ import { removeAccountFiles, syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import { runRound } from "@/gmail/schedule"
-import { databasePath, withStore } from "@/gmail/store"
+import { hasStore, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { AUTOMATED_KINDS } from "@/mail/archive"
 import { exampleComposer } from "@/mail/compose"
@@ -98,11 +98,11 @@ test("the scheduler step reads new mail with AI and the drop rule follows its ki
 })
 
 test.each(["getMessage", "Say in Thai", "Sort this email", "Suggest a rule"])(
-  "an account removed at the step %s leaves no database behind",
+  "an account removed at the step %s leaves nothing of it in the database",
   async (step) => {
     const { accountId, gmail, deps } = setUp()
     const remove = () => {
-      if (existsSync(databasePath(config.dataDir, accountId))) removeAccountFiles(config, accountId)
+      if (hasStore(config.dataDir, accountId)) removeAccountFiles(config, accountId)
     }
     const getMessage = gmail.getMessage.bind(gmail)
     gmail.getMessage = async (id) => {
@@ -115,11 +115,38 @@ test.each(["getMessage", "Say in Thai", "Sort this email", "Suggest a rule"])(
     })
     const log = (line: string) => lines.push(line)
     await runRound({ ...deps, log, applyRules: aiRulesStep(ai.runner, readAiConfig({}), log) })
-    expect(existsSync(databasePath(config.dataDir, accountId))).toBe(false)
+    expect(hasStore(config.dataDir, accountId)).toBe(false)
     expect(gmail.calls).not.toContain("trashMessage")
     if (step === "Say in Thai") expect(gmail.calls.filter((call) => call === "getMessageBody")).toHaveLength(1)
   }
 )
+
+function roundOf(deps: AccountDeps) {
+  const log = (line: string) => lines.push(line)
+  const { runner } = fakeAi(answerFor)
+  const steps = [runner, readAiConfig({}), log] as const
+  return runRound({ ...deps, log, applyRules: aiRulesStep(...steps), readStored: aiReadingStep(...steps) })
+}
+
+test.each([
+  ["stops on quota", 429, "failed"],
+  ["passes over a mail", 500, "synced"],
+])("a round that %s summarises the stored mail and trashes nothing", async (_, status, state) => {
+  const { accountId, gmail, deps } = setUp()
+  withStore(config.dataDir, accountId, (store) => store.setSenderRule(SHOP_SENDER, "drop"))
+  const getMessage = gmail.getMessage.bind(gmail)
+  gmail.getMessage = async (id) => {
+    if (id === "friend") throw Object.assign(new Error("refused"), { status })
+    return getMessage(id)
+  }
+  expect(await roundOf(deps)).toEqual({ state: "done", accounts: [{ accountId, state }] })
+  expect(withStore(config.dataDir, accountId, readInsights).get("plain")?.summary).toBe(AI_SUMMARY)
+  expect(withStore(config.dataDir, accountId, readAiState)).toBe("ok")
+  expect(gmail.calls).not.toContain("trashMessage")
+  gmail.getMessage = getMessage
+  await roundOf(deps)
+  expect(gmail.calls).toContain("trashMessage")
+})
 
 test("the heartbeat stays younger than 20 minutes through a round of slow AI calls", async () => {
   const { accountId, gmail, deps } = setUp()

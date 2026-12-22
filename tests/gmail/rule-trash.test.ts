@@ -12,12 +12,13 @@ import { readGmailConfig } from "@/gmail/config"
 import { onlySender, senderAddress } from "@/gmail/message"
 import type { ScheduleDeps } from "@/gmail/schedule"
 import { runRound } from "@/gmail/schedule"
-import { databasePath, withStore } from "@/gmail/store"
+import { withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { AUTOMATED_KINDS, GOVERNMENT_KIND, PROTECTED_KINDS, UNKNOWN_KIND } from "@/mail/archive"
 import { PLAIN_INSIGHTS, createGmailSource } from "@/mail/gmail-source"
 import { fakeAi } from "../ai/fake-ai"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
+import { legacyPath } from "./legacy-files"
 
 const NOW = Date.UTC(2026, 11, 2)
 const SHOP = "news@shop.example.test"
@@ -337,15 +338,16 @@ test.each(["trashMessage", "threadLabels"] as const)(
 
 test("a database from before the log said who ordered still opens, reads and takes new lines", () => {
   const old = "0123456789abcdef"
-  mkdirSync(config.dataDir, { recursive: true })
-  const db = new DatabaseSync(databasePath(config.dataDir, old))
+  const dataDir = path.join(root, "before")
+  mkdirSync(dataDir)
+  const db = new DatabaseSync(legacyPath(dataDir, old))
   db.exec(MAIN_COMMAND_LOG)
   db.close()
   const added = { time: 3, accountId: old, command: "trash", count: 1, result: "ok", orderedBy: "page" } as const
-  withStore(config.dataDir, old, (store) => store.logCommand(added))
-  expect(withStore(config.dataDir, old, (store) => store.commandLog())).toEqual([
-    { time: 1, accountId: "old", command: "rule-trash", count: 2, result: "ok" },
-    { time: 2, accountId: "old", command: "trash", count: 0, result: "failed", cause: "quota" },
+  withStore(dataDir, old, (store) => store.logCommand(added))
+  expect(withStore(dataDir, old, (store) => store.commandLog())).toEqual([
+    { time: 1, accountId: old, command: "rule-trash", count: 2, result: "ok" },
+    { time: 2, accountId: old, command: "trash", count: 0, result: "failed", cause: "quota" },
     added,
   ])
 })

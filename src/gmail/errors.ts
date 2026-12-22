@@ -65,6 +65,15 @@ export function authFailureReason(error: unknown): string | undefined {
   return undefined
 }
 
+export function refusesEveryMessage(error: unknown) {
+  const status = statusOf(error)
+  return (
+    status === HTTP_FORBIDDEN ||
+    status === HTTP_TOO_MANY_REQUESTS ||
+    authFailureReason(error) !== undefined
+  )
+}
+
 const ADDRESS_PATTERN = /[^\s<>"'@]+@[^\s<>"'@]+\.[^\s<>"'@]+/g
 const TOKEN_PATTERN = /\b(?:ya29\.|1\/\/)[\w.-]+/g
 

@@ -7,7 +7,7 @@ import {
 } from "node:fs"
 import path from "node:path"
 import { readAiConfig } from "../src/ai/config"
-import { aiRulesStep } from "../src/ai/round"
+import { aiReadingStep, aiRulesStep } from "../src/ai/round"
 import { claudeRunner } from "../src/ai/runner"
 import { googleAccountDeps } from "../src/gmail/google"
 import { releaseLock, runRound, startSchedule } from "../src/gmail/schedule"
@@ -22,10 +22,12 @@ const MAX_LOG_BYTES = 1024 * 1024
 const STOP_SIGNALS = ["SIGTERM", "SIGINT"] as const
 
 const aiConfig = readAiConfig()
+const runner = claudeRunner(aiConfig)
 const deps = {
   ...googleAccountDeps(),
   log: stamp,
-  applyRules: aiRulesStep(claudeRunner(aiConfig), aiConfig, stamp),
+  applyRules: aiRulesStep(runner, aiConfig, stamp),
+  readStored: aiReadingStep(runner, aiConfig, stamp),
 }
 const logFile = path.join(deps.config.dataDir, LOG_FILE)
 
