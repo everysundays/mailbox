@@ -22,6 +22,7 @@ const CLAUDE_ARGS = [
   "--no-session-persistence",
   ...ISOLATION_ARGS,
 ]
+const GOOGLE_SETTINGS = "GOOGLE_"
 const KILL_SIGNAL = "SIGKILL"
 const STDERR_PREVIEW_CHARS = 300
 
@@ -35,10 +36,17 @@ function claudeArgs(config: AiConfig) {
   return [...CLAUDE_ARGS, "--model", config.model]
 }
 
+function envWithoutGoogle() {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith(GOOGLE_SETTINGS))
+  )
+}
+
 function runClaude(config: AiConfig, prompt: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(config.claudePath, claudeArgs(config), {
       cwd: os.tmpdir(),
+      env: envWithoutGoogle(),
       stdio: ["pipe", "pipe", "pipe"],
     })
     const stdout: Array<Buffer> = []

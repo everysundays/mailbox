@@ -2,9 +2,9 @@ import type { AccountDeps } from "@/gmail/accounts"
 import { causeChain } from "@/gmail/errors"
 import { SENT_LABEL, TRASH_LABEL, senderAddress } from "@/gmail/message"
 import type { KindOf, RulesStep } from "@/gmail/schedule"
-import { senderRulesStep } from "@/gmail/schedule"
+import { recordHeartbeat, senderRulesStep } from "@/gmail/schedule"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
-import { withStore } from "@/gmail/store"
+import { withExistingStore } from "@/gmail/store"
 import { loadAccountFile } from "@/gmail/tokens"
 import { DAY_MS, senderName } from "@/mail/gmail-source"
 import type { AiConfig } from "./config"
@@ -61,7 +61,8 @@ async function eachSafely<T>(
   items: Array<T>,
   work: (item: T) => Promise<void>,
   describe: (item: T) => string,
-  log: Log
+  log: Log,
+  beat: () => void
 ) {
   for (const item of items) {
     try {
@@ -69,6 +70,7 @@ async function eachSafely<T>(
     } catch (cause) {
       log(causeChain(new Error(describe(item), { cause })))
     }
+    beat()
   }
 }
 
@@ -80,7 +82,7 @@ export async function readNewMail(
   log: Log
 ) {
   const { dataDir } = deps.config
-  const mails = withStore(dataDir, accountId, (store) =>
+  const mails = withExistingStore(dataDir, accountId, (store) =>
     unreadMail(store, recentSince(deps), limit)
   )
   if (mails.length === 0) return
@@ -94,10 +96,11 @@ export async function readNewMail(
         ...(await classify(runner, mail)),
         version: INSIGHT_VERSION,
       }
-      withStore(dataDir, accountId, (store) => saveInsight(store, message.id, insight))
+      withExistingStore(dataDir, accountId, (store) => saveInsight(store, message.id, insight))
     },
     (message) => `AI could not read message ${message.id} of account ${accountId}`,
-    log
+    log,
+    () => recordHeartbeat({ ...deps, log })
   )
 }
 
@@ -109,17 +112,18 @@ export async function suggestNewSenderRules(
   log: Log
 ) {
   const { dataDir } = deps.config
-  const senders = withStore(dataDir, accountId, (store) =>
+  const senders = withExistingStore(dataDir, accountId, (store) =>
     unsuggestedSenders(store, recentSince(deps), limit)
   )
   await eachSafely(
     senders,
     async (sender) => {
       const rule = await suggestRule(runner, sender)
-      withStore(dataDir, accountId, (store) => saveSuggestion(store, sender.id, rule))
+      withExistingStore(dataDir, accountId, (store) => saveSuggestion(store, sender.id, rule))
     },
     (sender) => `AI could not suggest a rule for sender ${sender.id} of account ${accountId}`,
-    log
+    log,
+    () => recordHeartbeat({ ...deps, log })
   )
 }
 

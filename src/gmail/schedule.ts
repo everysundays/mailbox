@@ -1,5 +1,6 @@
 import {
   closeSync,
+  existsSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -15,7 +16,7 @@ import { recordCommand } from "./commands"
 import { causeChain } from "./errors"
 import { SENT_LABEL, TRASH_LABEL, senderAddress } from "./message"
 import type { AccountStore, StoredMessage } from "./store"
-import { withStore } from "./store"
+import { databasePath, withExistingStore, withStore } from "./store"
 import { listAccountIds, loadAccountFile } from "./tokens"
 
 const LOCK_FILE = "sync.lock"
@@ -125,7 +126,7 @@ export function senderRulesStep(
     const { tokens } = loadAccountFile(deps.config.accountsDir, accountId)
     const api = deps.apiFor(tokens)
     const counts: RuleCounts = { trashed: 0, kept: 0, failed: 0 }
-    const candidates = withStore(deps.config.dataDir, accountId, (store) =>
+    const candidates = withExistingStore(deps.config.dataDir, accountId, (store) =>
       dropCandidates(store, kindOf)
     )
     let firstFailure: Error | undefined
@@ -146,7 +147,7 @@ export function senderRulesStep(
         counts.failed += 1
         continue
       }
-      withStore(deps.config.dataDir, accountId, (store) =>
+      withExistingStore(deps.config.dataDir, accountId, (store) =>
         store.upsertMessage({
           ...message,
           labels: [...message.labels, TRASH_LABEL],
@@ -252,17 +253,18 @@ async function runAccount(
   }
 }
 
-function recordHeartbeat(deps: ScheduleDeps, accountId: string) {
+export function recordHeartbeat(deps: ScheduleDeps) {
   const { accountsDir, dataDir } = deps.config
-  if (!listAccountIds(accountsDir).includes(accountId)) return
-  try {
-    withStore(dataDir, accountId, (store) =>
-      store.setHeartbeatAt((deps.now ?? Date.now)())
-    )
-  } catch (error) {
-    ;(deps.log ?? console.log)(
-      `account ${accountId}: no heartbeat: ${causeChain(error)}`
-    )
+  const at = (deps.now ?? Date.now)()
+  for (const accountId of listAccountIds(accountsDir)) {
+    if (!existsSync(databasePath(dataDir, accountId))) continue
+    try {
+      withStore(dataDir, accountId, (store) => store.setHeartbeatAt(at))
+    } catch (error) {
+      ;(deps.log ?? console.log)(
+        `account ${accountId}: no heartbeat: ${causeChain(error)}`
+      )
+    }
   }
 }
 
@@ -283,7 +285,7 @@ export async function runRound(deps: ScheduleDeps): Promise<RoundResult> {
       const accounts: AccountOutcome[] = []
       for (const accountId of listAccountIds(deps.config.accountsDir)) {
         accounts.push(await runAccount(deps, accountId))
-        recordHeartbeat(deps, accountId)
+        recordHeartbeat(deps)
       }
       return { state: "done", accounts }
     } finally {

@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs"
+import { existsSync, mkdirSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import type { GmailMessage } from "./api"
@@ -395,6 +395,16 @@ export function withStore<T>(
   } finally {
     store.close()
   }
+}
+
+export function withExistingStore<T>(
+  dataDir: string,
+  accountId: string,
+  use: (store: AccountStore) => T
+) {
+  if (!existsSync(databasePath(dataDir, accountId)))
+    throw new Error(`account ${accountId} has no database: it was removed`)
+  return withStore(dataDir, accountId, use)
 }
 
 export function recentMessages(

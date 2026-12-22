@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import { readAiConfig } from "@/ai/config"
 import { kindOfInsight } from "@/ai/insights"
 import { classify, composeReply, suggestRule, summarize } from "@/ai/mail-ai"
@@ -187,6 +187,21 @@ test("claude runs without the machine's CLAUDE.md, settings, hooks, plugins and 
   expect(args).toEqual(expect.arrayContaining(ISOLATION_ARGS))
   expect(args[args.indexOf("--setting-sources") + 1]).toBe("")
   expect(args).toEqual(expect.arrayContaining(["--safe-mode", "--strict-mcp-config", "--disable-slash-commands"]))
+})
+
+test("claude is started without the Google settings of the app", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "mailbox-claude-"))
+  const binary = path.join(dir, "claude")
+  const echoNames =
+    "process.stdin.resume();process.stdin.on('end',()=>console.log(JSON.stringify({result:Object.keys(process.env).join(' ')})))"
+  writeFileSync(binary, `#!${process.execPath}\n${echoNames}\n`)
+  chmodSync(binary, 0o755)
+  vi.stubEnv("GOOGLE_CLIENT_SECRET", "fake-secret")
+  const names = await claudeRunner({ ...readAiConfig({}), claudePath: binary })("prompt")
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+  expect(names).toContain("PATH")
+  expect(names).not.toContain("GOOGLE_")
 })
 
 test("an answer outside the choices is reported without its text", async () => {

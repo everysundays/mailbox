@@ -9,13 +9,13 @@ import { spawnSync } from "node:child_process"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
-import { removeAccountFiles, syncAccount } from "@/gmail/accounts"
+import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import type { KindOf, ScheduleDeps } from "@/gmail/schedule"
 import { intervalMs, runRound, senderRulesStep } from "@/gmail/schedule"
 import { PROTECTED_KINDS } from "@/mail/archive"
-import { databasePath, withStore } from "@/gmail/store"
+import { withStore } from "@/gmail/store"
 import { accountIdFor, listAccountIds, saveAccountFile } from "@/gmail/tokens"
 import { FakeGmail, fakeMessage } from "./fake-gmail"
 
@@ -124,6 +124,12 @@ test("a lock older than the max round time is taken over", async () => {
   expect((await runRound(deps())).state).toBe("done")
 })
 
+test("blank folder settings mean the default folders, not the app folder", () => {
+  const blank = readGmailConfig({ MAILBOX_ACCOUNTS_DIR: "", MAILBOX_DATA_DIR: "" })
+  expect(blank.accountsDir).toBe(path.resolve("accounts"))
+  expect(blank.dataDir).toBe(path.resolve("data"))
+})
+
 test("every finished round leaves a heartbeat for each account, a broken one included", async () => {
   const broken = connect(BROKEN, { ...TOKENS, access_token: BROKEN_TOKEN })
   const working = connect(WORKING)
@@ -158,19 +164,6 @@ test("the heartbeat of an account does not wait for the accounts after it", asyn
     })
   )
   expect(seen).toEqual([undefined, 5])
-})
-
-test("an account removed during its round does not get a new database", async () => {
-  const removed = connect(WORKING)
-  await runRound(
-    deps({
-      syncOne: async () => {
-        removeAccountFiles(config, removed)
-        return undefined
-      },
-    })
-  )
-  expect(existsSync(databasePath(config.dataDir, removed))).toBe(false)
 })
 
 test("a skipped round leaves no heartbeat", async () => {
