@@ -15,7 +15,12 @@ export const INSIGHT_VERSION = 3
 
 const INSIGHT_PREFIX = "ai_insight:"
 const SUGGESTION_PREFIX = "ai_rule:"
+const AI_STATE_PREFIX = "ai_state:"
+const LAST_ROUND = "last_round"
+const AI_STATES = ["ok", "failing"] as const
 const UNSURE = ""
+
+export type AiState = (typeof AI_STATES)[number]
 
 export function toAiMail(message: StoredMessage, body = ""): AiMail {
   return {
@@ -64,6 +69,15 @@ export function readSuggestions(store: AccountStore): Map<string, SenderRule | u
       SENDER_RULES.find((rule) => rule === value),
     ])
   )
+}
+
+export function saveAiState(store: AccountStore, state: AiState) {
+  store.writeMeta(`${AI_STATE_PREFIX}${LAST_ROUND}`, state)
+}
+
+export function readAiState(store: AccountStore): AiState | undefined {
+  const value = store.metaByPrefix(AI_STATE_PREFIX).get(LAST_ROUND)
+  return AI_STATES.find((state) => state === value)
 }
 
 export function readAllAccounts<T>(
