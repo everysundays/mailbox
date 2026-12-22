@@ -7,7 +7,7 @@ import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import { runRound, senderRulesStep } from "@/gmail/schedule"
 import type { StoredMessage } from "@/gmail/store"
-import { senderRules, withStore } from "@/gmail/store"
+import { saveSenderRules, senderRules, withStore } from "@/gmail/store"
 import type { StoredTokens } from "@/gmail/tokens"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { SUSPICIOUS_KIND, UNKNOWN_KIND } from "@/mail/archive"
@@ -323,6 +323,38 @@ test("mail Gmail refuses to trash at once is trashed by the next round", async (
   gmail.failWith = undefined
   await round()
   expect(trashedIn(HOME)).toEqual(["advert"])
+})
+
+test("a mail Gmail answered 404 for does not hold up the rest of a dropped sender", async () => {
+  put(HOME, "missing")
+  put(HOME, "advert")
+  await sync()
+  const gmail = gmails.get(HOME)!
+  gmail.messages.delete("missing")
+  gmail.history = [{ historyId: String(Date.now()), changedIds: ["missing"], deletedIds: [] }]
+  await sync()
+  const { source } = openSource()
+  await source.dropSender(NEWS)
+  await vi.waitFor(() => expect(trashedIn(HOME)).toEqual(["advert"]))
+})
+
+test("a mail that answers 404 while a dropped sender is being trashed is left alone", async () => {
+  put(HOME, "missing")
+  await sync()
+  const gmail = gmails.get(HOME)!
+  saveSenderRules(config.dataDir, [[NEWS, "drop"]])
+  const threadLabels = gmail.threadLabels.bind(gmail)
+  gmail.threadLabels = async (threadId) => {
+    withStore(config.dataDir, accountIdFor(HOME), (store) => store.markGone("missing"))
+    return threadLabels(threadId)
+  }
+  expect(await senderRulesStep(kindOf, () => {})({ config, apiFor }, accountIdFor(HOME))).toEqual({
+    trashed: 0,
+    kept: 0,
+    failed: 0,
+  })
+  expect(gmail.calls).toContain("threadLabels")
+  expect(gmail.calls).not.toContain("trashMessage")
 })
 
 test("choices and sender ids from the client are validated", () => {

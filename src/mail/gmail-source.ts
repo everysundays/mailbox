@@ -416,7 +416,7 @@ export function createGmailSource(
   }
 
   const isUpToDate = (accountId: string) =>
-    withStore(config.dataDir, accountId, (store) => !store.authError() && !store.isFullFetchOpen())
+    withStore(config.dataDir, accountId, (store) => !store.authError() && store.queuedIds().length === 0)
 
   const trashDropped = async (senderId: string) => {
     const step = senderRulesStep(readKindOf, console.error, { orderedBy: "page", senderId })

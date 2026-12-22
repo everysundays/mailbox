@@ -142,6 +142,7 @@ function stillDropped(store: AccountStore, id: string) {
   const message = store.messageById(id)
   if (!message || message.labels.includes(TRASH_LABEL)) return undefined
   if (trashedOnce(store).has(id)) return undefined
+  if (store.goneIds().includes(id)) return undefined
   return isDropped(store.senderRules(), message) ? message : undefined
 }
 
