@@ -5,8 +5,6 @@ import { afterEach, beforeEach, expect, test } from "vitest"
 import { composeStoredReply, createAiGmailSource } from "@/ai/gmail"
 import { INSIGHT_VERSION, readAiState, readInsights, saveInsight } from "@/ai/insights"
 import { aiRemoteComposer, validateCompose } from "@/ai/remote"
-import { aiReadingStep, aiRulesStep } from "@/ai/round"
-import { readAiConfig } from "@/ai/config"
 import { GIST_MAX_CHARS } from "@/config"
 import type { AccountDeps } from "@/gmail/accounts"
 import { removeAccountFiles, syncAccount } from "@/gmail/accounts"
@@ -19,7 +17,7 @@ import { AUTOMATED_KINDS } from "@/mail/archive"
 import { exampleComposer } from "@/mail/compose"
 import { getComposer } from "@/mail/index"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
-import { fakeAi } from "./fake-ai"
+import { aiSteps, fakeAi, readThenRules } from "./fake-ai"
 
 const NOW = Date.UTC(2026, 11, 2)
 const SHOP_SENDER = "news@shop.example.test"
@@ -83,7 +81,7 @@ test("the scheduler step reads new mail with AI and the drop rule follows its ki
   await syncAccount(deps, accountId)
   saveSenderRules(config.dataDir, [[SHOP_SENDER, "drop"]])
   const ai = fakeAi(answerFor)
-  const counts = await aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))(deps, accountId)
+  const counts = await readThenRules(ai.runner, (line) => lines.push(line))(deps, accountId)
   const trashed = (id: string) => gmail.messages.get(id)?.labelIds.includes("TRASH")
   expect(trashed("plain")).toBe(true)
   expect(trashed("receipt")).toBe(false)
@@ -114,7 +112,7 @@ test.each(["getMessage", "Say in Thai", "Sort this email", "Suggest a rule"])(
       return answerFor(prompt)
     })
     const log = (line: string) => lines.push(line)
-    await runRound({ ...deps, log, applyRules: aiRulesStep(ai.runner, readAiConfig({}), log) })
+    await runRound({ ...deps, log, ...aiSteps(ai.runner, log) })
     expect(hasStore(config.dataDir, accountId)).toBe(false)
     expect(gmail.calls).not.toContain("trashMessage")
     if (step === "Say in Thai") expect(gmail.calls.filter((call) => call === "getMessageBody")).toHaveLength(1)
@@ -124,8 +122,7 @@ test.each(["getMessage", "Say in Thai", "Sort this email", "Suggest a rule"])(
 function roundOf(deps: AccountDeps) {
   const log = (line: string) => lines.push(line)
   const { runner } = fakeAi(answerFor)
-  const steps = [runner, readAiConfig({}), log] as const
-  return runRound({ ...deps, log, applyRules: aiRulesStep(...steps), readStored: aiReadingStep(...steps) })
+  return runRound({ ...deps, log, ...aiSteps(runner, log) })
 }
 
 test.each([
@@ -171,7 +168,8 @@ test("the heartbeat stays younger than 20 minutes through a round of slow AI cal
     return answerFor(prompt)
   })
   const log = (line: string) => lines.push(line)
-  await runRound({ ...deps, now: () => clock, log, applyRules: aiRulesStep(ai.runner, readAiConfig({}), log) })
+  const longRound = { ...config, syncIntervalMinutes: 60 }
+  await runRound({ ...deps, config: longRound, now: () => clock, log, ...aiSteps(ai.runner, log) })
   expect((clock - NOW) / minute).toBeGreaterThan(20)
   expect(Math.max(...ages)).toBeLessThan(20)
 })
@@ -180,7 +178,7 @@ test("each mail is read by AI only once", async () => {
   const { accountId, deps } = setUp()
   await syncAccount(deps, accountId)
   const ai = fakeAi(answerFor)
-  const step = aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))
+  const step = readThenRules(ai.runner, (line) => lines.push(line))
   await step(deps, accountId)
   const first = ai.prompts.length
   await step(deps, accountId)
@@ -190,7 +188,7 @@ test("each mail is read by AI only once", async () => {
 test("the gmail source shows AI summaries, kinds, suggestions and finance actions", async () => {
   const { accountId, deps } = setUp()
   await syncAccount(deps, accountId)
-  await aiRulesStep(fakeAi(answerFor).runner, readAiConfig({}), (line) => lines.push(line))(deps, accountId)
+  await readThenRules(fakeAi(answerFor).runner, (line) => lines.push(line))(deps, accountId)
   const source = createAiGmailSource(config, () => NOW)
   const [person] = await source.peopleMails()
   expect(person).toMatchObject({ from: "Friend", ask: AI_SUMMARY })
@@ -234,7 +232,7 @@ test("the summarizer reads the body of the mail, not the snippet", async () => {
   gmail.bodies.set("friend", FRIEND_BODY)
   await syncAccount(deps, accountId)
   const ai = fakeAi(answerFor)
-  await aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))(deps, accountId)
+  await readThenRules(ai.runner, (line) => lines.push(line))(deps, accountId)
   const summaryPrompt = ai.prompts.find((prompt) => prompt.includes("Say in Thai") && prompt.includes("Workshop"))
   expect(summaryPrompt).toContain(FRIEND_BODY)
   expect(summaryPrompt).not.toContain("snippet friend")
@@ -245,7 +243,7 @@ test("a mail with no text body is summarized from its snippet", async () => {
   const { accountId, deps } = setUp()
   await syncAccount(deps, accountId)
   const ai = fakeAi(answerFor)
-  await aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))(deps, accountId)
+  await readThenRules(ai.runner, (line) => lines.push(line))(deps, accountId)
   const summaryPrompt = ai.prompts.find((prompt) => prompt.includes("Say in Thai") && prompt.includes("Workshop"))
   expect(summaryPrompt).toContain("snippet friend")
 })
@@ -258,7 +256,7 @@ test("a recent mail once summarized from the snippet is summarized again from th
     saveInsight(store, "friend", { summary: "snippet summary", kind: "คน", action: "", suspicious: false })
   )
   const ai = fakeAi(answerFor)
-  const step = aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))
+  const step = readThenRules(ai.runner, (line) => lines.push(line))
   await step(deps, accountId)
   expect(ai.prompts.some((prompt) => prompt.includes("Say in Thai") && prompt.includes(FRIEND_BODY))).toBe(true)
   expect(withStore(config.dataDir, accountId, readInsights).get("friend")?.summary).toBe(AI_SUMMARY)
@@ -273,7 +271,7 @@ test("a mail whose summary stays too long is saved with its subject and not read
   const tooLong = (prompt: string) =>
     prompt.includes("Say in Thai") && prompt.includes("Workshop") ? { summary: "ก".repeat(201) } : answerFor(prompt)
   const ai = fakeAi(tooLong)
-  const step = aiRulesStep(ai.runner, readAiConfig({}), (line) => lines.push(line))
+  const step = readThenRules(ai.runner, (line) => lines.push(line))
   await step(deps, accountId)
   expect(withStore(config.dataDir, accountId, readInsights).get("friend")?.summary).toBe("Workshop")
   const before = ai.prompts.length

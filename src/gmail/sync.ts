@@ -75,29 +75,35 @@ function storeMessages(api: GmailApi, store: AccountStore, ids: string[]) {
     store,
     new Set(ids),
     (message) => store.saveFetched(message),
-    (id) => store.deleteMessage(id)
+    (id) => store.markGone(id)
   )
 }
 
 async function fetchQueued(
   api: GmailApi,
-  store: AccountStore
+  store: AccountStore,
+  goneBeforeRound: string[] = []
 ): Promise<SyncResult> {
-  const ask = (ids: Array<string>) =>
-    fetchEach(
-      api,
-      store,
-      ids,
-      (message) => store.saveQueued(message),
-      (id) => store.markGone(id)
-    )
-  const first = await ask(store.queuedIds())
-  const again = await ask(first.passedOver > 0 ? [] : store.goneIds())
+  const stillGone = new Set(store.goneIds())
+  const again = await fetchEach(
+    api,
+    store,
+    goneBeforeRound.filter((id) => stillGone.has(id)),
+    (message) => store.saveQueued(message),
+    (id) => store.deleteGone(id)
+  )
+  const first = await fetchEach(
+    api,
+    store,
+    store.queuedIds(),
+    (message) => store.saveQueued(message),
+    (id) => store.markGone(id)
+  )
   return {
     kind: "full",
-    fetched: first.fetched + again.fetched,
-    deleted: store.finishFullFetch(),
-    ...ifAny(first.passedOver + again.passedOver),
+    fetched: again.fetched + first.fetched,
+    deleted: again.missing,
+    ...ifAny(first.passedOver),
   }
 }
 
@@ -142,7 +148,7 @@ export async function incrementalSync(
   return {
     kind: "incremental",
     fetched: counts.fetched,
-    deleted: deleted.size + counts.missing,
+    deleted: deleted.size,
     ...ifAny(counts.passedOver),
   }
 }
@@ -150,9 +156,10 @@ export async function incrementalSync(
 async function resumeFullSync(
   api: GmailApi,
   store: AccountStore,
+  goneBeforeRound: string[],
   recent: SyncResult
 ): Promise<SyncResult> {
-  const rest = await fetchQueued(api, store)
+  const rest = await fetchQueued(api, store, goneBeforeRound)
   return {
     ...rest,
     fetched: recent.fetched + rest.fetched,
@@ -168,9 +175,12 @@ export async function syncMessages(
   const startHistoryId = store.historyId()
   if (!startHistoryId) return fullSync(api, store, fullSyncLimit)
   const interrupted = store.isFullFetchOpen()
+  const goneBeforeRound = store.goneIds()
   try {
     const recent = await incrementalSync(api, store, startHistoryId)
-    return interrupted ? await resumeFullSync(api, store, recent) : recent
+    return interrupted
+      ? await resumeFullSync(api, store, goneBeforeRound, recent)
+      : recent
   } catch (error) {
     if (!isNotFound(error)) throw error
     return fullSync(api, store, fullSyncLimit)

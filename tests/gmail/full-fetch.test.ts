@@ -156,15 +156,17 @@ test("a fetch killed with its process goes on from the mail it stopped at", asyn
   expect(storedIds()).toEqual(IDS)
 }, 60_000)
 
-test("mail deleted in Gmail leaves the database after the complete refetch, never after a stopped one", async () => {
+test("mail deleted in Gmail leaves the database when two rounds got 404, never after a stopped refetch", async () => {
   await syncAccount(deps, accountId)
   gmail.messages.delete("a")
   gmail.messages.delete("e")
   await interruptedFullFetch(4)
   expect(storedIds()).toEqual(IDS)
-  const result = await syncAccount(deps, accountId)
-  expect(result?.deleted).toBe(2)
+  expect((await syncAccount(deps, accountId))?.deleted).toBe(1)
+  expect(storedIds()).toHaveLength(4)
+  expect((await syncAccount(deps, accountId))?.deleted).toBe(1)
   expect(storedIds()).toEqual(["b", "c", "d"])
+  expect(stored((store) => store.isFullFetchOpen())).toBe(false)
 })
 
 test("mail that arrives, changes or is deleted while the refetch is stopped is right after the next round", async () => {
@@ -210,6 +212,8 @@ test("a history position that expires while the refetch is stopped starts a new 
   gmail.historyFailure = EXPIRED
   gmail.historyId = "900"
   await syncAccount(deps, accountId)
+  gmail.historyFailure = undefined
+  await syncAccount(deps, accountId)
   expect(storedIds()).toEqual(["a", "c", "d", "e", "new"])
   expect(labelsOf("a")).toEqual(["TRASH"])
   expect(stored((store) => store.historyId())).toBe("900")
@@ -221,6 +225,9 @@ test("a refetch cut by the listing limit keeps older mail that Gmail still has a
   gmail.messages.delete("e")
   expireHistory()
   await syncAccount({ ...deps, config: { ...config, fullSyncLimit: 2 } }, accountId)
+  expect(storedIds()).toEqual(IDS)
+  gmail.historyFailure = undefined
+  await syncAccount(deps, accountId)
   expect(storedIds()).toEqual(["a", "b", "c", "d"])
 })
 
@@ -240,7 +247,7 @@ test("a listing that another process has already replaced changes neither the po
   })
 })
 
-test("a mail that cannot be fetched is passed over, keeps the refetch open and is tried again", async () => {
+test("a mail that cannot be fetched is passed over, keeps the refetch open, is tried again and does not keep a deleted one", async () => {
   await syncAccount(deps, accountId)
   gmail.messages.delete("e")
   expireHistory()
@@ -248,10 +255,10 @@ test("a mail that cannot be fetched is passed over, keeps the refetch open and i
   expect(await syncAccount(deps, accountId)).toEqual({ kind: "full", fetched: 3, deleted: 0, passedOver: 1 })
   expect(storedIds()).toEqual(IDS)
   gmail.historyFailure = undefined
-  expect((await syncAccount(deps, accountId))?.passedOver).toBe(1)
+  expect(await syncAccount(deps, accountId)).toEqual({ kind: "full", fetched: 0, deleted: 1, passedOver: 1 })
   expect(stored((store) => store.isFullFetchOpen())).toBe(true)
   repair()
-  expect(await syncAccount(deps, accountId)).toEqual({ kind: "full", fetched: 1, deleted: 1 })
+  expect(await syncAccount(deps, accountId)).toEqual({ kind: "full", fetched: 1, deleted: 0 })
   expect(storedIds()).toEqual(["a", "b", "c", "d"])
 })
 
@@ -322,7 +329,7 @@ test("a mail that answers 404 once and comes back through history is kept", asyn
   expect(stored((store) => store.isFullFetchOpen())).toBe(false)
 })
 
-test("a mail that answers 404 once is asked for again before the refetch ends", async () => {
+test("a mail that answers 404 once in a refetch is asked for again in the next round", async () => {
   await syncAccount(deps, accountId)
   expireHistory()
   const working = gmail.getMessage.bind(gmail)
@@ -331,6 +338,9 @@ test("a mail that answers 404 once is asked for again before the refetch ends", 
     if (refused.delete(id)) throw EXPIRED
     return working(id)
   }
+  await syncAccount(deps, accountId)
+  expect(stored((store) => store.goneIds())).toEqual(["b"])
+  gmail.historyFailure = undefined
   await syncAccount(deps, accountId)
   expect(storedIds()).toEqual(IDS)
   expect(stored((store) => store.isFullFetchOpen())).toBe(false)
@@ -366,12 +376,17 @@ test("a slower process does not put back an old copy of a queued mail that histo
   expect(labelsOf("changed")).toEqual(["TRASH"])
 })
 
-test("a process that ends its queue first does not finish the refetch of a slower one", () => {
+test("a 404 of a slower process does not delete a mail that waits again or came back", () => {
   stored((store) => {
-    store.upsertMessage(toStoredMessage(fakeMessage("waiting")))
-    store.startFullFetch(undefined, "5", ["waiting"])
-    expect(store.finishFullFetch()).toBe(0)
+    const mails = ["waiting", "back", "gone"].map((id) => toStoredMessage(fakeMessage(id)))
+    mails.forEach((mail) => {
+      store.upsertMessage(mail)
+      store.markGone(mail.id)
+    })
+    store.queueLast("waiting")
+    store.saveFetched(mails[1])
+    mails.forEach(({ id }) => store.deleteGone(id))
     expect(store.queuedIds()).toEqual(["waiting"])
   })
-  expect(storedIds()).toEqual(["waiting"])
+  expect(storedIds()).toEqual(["back", "waiting"])
 })

@@ -33,7 +33,7 @@ const runner = claudeRunner(aiConfig)
 const deps = {
   ...googleAccountDeps(),
   log: stamp,
-  applyRules: aiRulesStep(runner, aiConfig, stamp),
+  applyRules: aiRulesStep(stamp),
   readStored: aiReadingStep(runner, aiConfig, stamp),
 }
 const logFile = path.join(deps.config.dataDir, LOG_FILE)
