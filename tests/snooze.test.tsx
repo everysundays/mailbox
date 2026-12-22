@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
-import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { HomeScreen } from "@/home/home-screen"
-import { useNewDay } from "@/home/use-new-day"
 import { exampleComposer } from "@/mail/compose"
 import { thaiDay } from "@/mail/day"
 import { createFixtureSource } from "@/mail/fixtures"
@@ -129,19 +128,6 @@ test("a card that was put off is back on its day in a page that stayed open, and
   rerender(await page())
   expect(cardNames()).toEqual(["คุณนิด", "คุณต้น"])
   expect(screen.getByPlaceholderText<HTMLTextAreaElement>("พิมพ์แค่ใจความ").value).toBe("ได้")
-})
-
-test("a page that was left is loaded again when it is opened on another Thai day, not on the same one", () => {
-  const onNewDay = vi.fn()
-  renderHook(() => useNewDay("2026-12-20", onNewDay))
-  const openAgainAt = (time: string) => {
-    vi.setSystemTime(Date.parse(time))
-    document.dispatchEvent(new Event("visibilitychange"))
-  }
-  openAgainAt("2026-12-20T23:59:59+07:00")
-  expect(onNewDay).not.toHaveBeenCalled()
-  openAgainAt("2026-12-21T00:00:00+07:00")
-  expect(onNewDay).toHaveBeenCalledOnce()
 })
 
 test("on a phone set to another time zone today is still the day in Thailand", async () => {

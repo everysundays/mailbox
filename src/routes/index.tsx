@@ -1,5 +1,5 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router"
-import { useNewDay } from "@/home/use-new-day"
+import { createFileRoute } from "@tanstack/react-router"
+import { useFreshPage } from "@/home/use-fresh-page"
 import { MailScreen } from "@/home/mail-screen"
 import { formatDay } from "@/home/format"
 import { thaiDay } from "@/mail/day"
@@ -17,27 +17,27 @@ export function validateHomeSearch(
   return search.day === "empty" ? { day: "empty" } : {}
 }
 
+async function loadPage(day: FixtureDay = "normal") {
+  const sourceName = await configuredSourceName()
+  return {
+    home: await loadHome(getMailSource({ day }, sourceName)),
+    dayLabel: formatDay(new Date()),
+    loadedDay: thaiDay(Date.now()),
+    sourceName,
+  }
+}
+
 export const Route = createFileRoute("/")({
   validateSearch: validateHomeSearch,
   gcTime: 0,
   loaderDeps: ({ search }) => ({ day: search.day ?? "normal" }),
-  loader: async ({ deps }) => {
-    const sourceName = await configuredSourceName()
-    return {
-      home: await loadHome(getMailSource({ day: deps.day }, sourceName)),
-      dayLabel: formatDay(new Date()),
-      loadedDay: thaiDay(Date.now()),
-      sourceName,
-    }
-  },
+  loader: ({ deps }) => loadPage(deps.day),
   component: HomeRoute,
 })
 
 function HomeRoute() {
-  const { home, dayLabel, loadedDay, sourceName } = Route.useLoaderData()
   const { day } = Route.useSearch()
-  const router = useRouter()
-  useNewDay(loadedDay, () => void router.invalidate())
+  const { home, dayLabel, sourceName } = useFreshPage(Route.useLoaderData(), () => loadPage(day))
   return (
     <MailScreen
       key={day ?? "normal"}
