@@ -551,6 +551,7 @@ export function removeStore(dataDir: string, accountId: string) {
   const db = openDatabase(dataDir)
   try {
     db.prepare("DELETE FROM accounts WHERE account_id = ?").run(accountId)
+    db.prepare("DELETE FROM unmoved_files WHERE account_id = ?").run(accountId)
     forgetDeletedPages(db)
   } finally {
     db.close()

@@ -58,8 +58,15 @@ test("a rule chosen on the page is saved for the accounts that can be read", asy
   expect(rule).toBe("drop")
 })
 
-test("the account whose old file cannot be read can be removed from the page", async () => {
+test("the account whose old file cannot be read can be removed from the page and connected again", async () => {
   await source.accounts()
   await source.removeAccount(WORK)
   expect((await source.accounts()).map(({ id }) => id)).toEqual([HOME])
+  saveAccountFile(config.accountsDir, {
+    accountId: WORK,
+    emailAddress: "work@example.com",
+    tokens: { access_token: "fake-access" },
+  })
+  const again = (await source.accounts()).find(({ id }) => id === WORK)
+  expect(again?.reason).toBe("Not synced yet")
 })
