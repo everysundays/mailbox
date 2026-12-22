@@ -4,6 +4,7 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite"
 import viteReact from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
 import { BASE_PATH } from "./src/base-path.ts"
+import { devFileGuard } from "./server/dev-file-guard.ts"
 
 const HOST = "127.0.0.1"
 const PORT = 3000
@@ -33,5 +34,11 @@ export default defineConfig({
   server: fixedAddress,
   preview: fixedAddress,
   resolve: { tsconfigPaths: true },
-  plugins: [bareBaseRedirect(), tailwindcss(), tanstackStart(), viteReact()],
+  plugins: [
+    devFileGuard(),
+    bareBaseRedirect(),
+    tailwindcss(),
+    tanstackStart(),
+    viteReact(),
+  ],
 })

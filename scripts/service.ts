@@ -4,11 +4,12 @@ import os from "node:os"
 import path from "node:path"
 import { causeChain } from "../src/gmail/errors"
 
-const LABEL = "co.everysundays.mailbox.sync"
+const LABELS = new Map([
+  ["sync", "co.everysundays.mailbox.sync"],
+  ["web", "co.everysundays.mailbox.web"],
+])
 const REPO = path.resolve(import.meta.dirname, "..")
-const TEMPLATE = path.join(REPO, "launchd", `${LABEL}.plist`)
 const AGENTS_DIR = path.join(os.homedir(), "Library", "LaunchAgents")
-const TARGET = path.join(AGENTS_DIR, `${LABEL}.plist`)
 const DOMAIN = `gui/${process.getuid?.() ?? ""}`
 const DATA_DIR = path.join(REPO, "data")
 
@@ -28,34 +29,42 @@ function escapeXml(value: string) {
   return value.replace(/[&<>"']/g, (char) => XML_ENTITIES.get(char) ?? char)
 }
 
-function renderPlist() {
-  return readFileSync(TEMPLATE, "utf8")
+function template(label: string) {
+  return path.join(REPO, "launchd", `${label}.plist`)
+}
+
+function target(label: string) {
+  return path.join(AGENTS_DIR, `${label}.plist`)
+}
+
+function renderPlist(label: string) {
+  return readFileSync(template(label), "utf8")
     .replaceAll("__NPM__", escapeXml(npmPath()))
     .replaceAll("__REPO__", escapeXml(REPO))
     .replaceAll("__PATH__", escapeXml(process.env.PATH ?? ""))
 }
 
-function bootout() {
+function bootout(label: string) {
   try {
-    execFileSync("launchctl", ["bootout", `${DOMAIN}/${LABEL}`])
+    execFileSync("launchctl", ["bootout", `${DOMAIN}/${label}`])
   } catch (error) {
-    console.log(`no running ${LABEL} to stop: ${causeChain(error)}`)
+    console.log(`no running ${label} to stop: ${causeChain(error)}`)
   }
 }
 
-function install() {
+function install(label: string) {
   mkdirSync(AGENTS_DIR, { recursive: true })
   mkdirSync(DATA_DIR, { recursive: true })
-  writeFileSync(TARGET, renderPlist())
-  bootout()
-  execFileSync("launchctl", ["bootstrap", DOMAIN, TARGET])
-  console.log(`installed ${LABEL}`)
+  writeFileSync(target(label), renderPlist(label))
+  bootout(label)
+  execFileSync("launchctl", ["bootstrap", DOMAIN, target(label)])
+  console.log(`installed ${label}`)
 }
 
-function uninstall() {
-  bootout()
-  rmSync(TARGET, { force: true })
-  console.log(`removed ${LABEL}`)
+function uninstall(label: string) {
+  bootout(label)
+  rmSync(target(label), { force: true })
+  console.log(`removed ${label}`)
 }
 
 const ACTIONS = new Map([
@@ -63,5 +72,7 @@ const ACTIONS = new Map([
   ["uninstall", uninstall],
 ])
 const action = ACTIONS.get(process.argv[2] ?? "")
-if (!action) throw new Error("Use: service.ts install | uninstall")
-action()
+const label = LABELS.get(process.argv[3] ?? "sync")
+if (!action || !label)
+  throw new Error("Use: service.ts install | uninstall [sync | web]")
+action(label)

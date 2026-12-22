@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "start": "vite preview",
+    "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.production --env-file-if-exists=.env.production.local server/start.ts",
     "typecheck": "tsr generate && tsc --noEmit",
     "test": "vitest run",
     "lint": "eslint",
@@ -15,6 +15,8 @@
     "sync:once": "tsx scripts/sync.ts --once",
     "service:install": "tsx scripts/service.ts install",
     "service:uninstall": "tsx scripts/service.ts uninstall",
+    "web:install": "tsx scripts/service.ts install web",
+    "web:uninstall": "tsx scripts/service.ts uninstall web",
     "icons": "tsx scripts/icons.ts"
   },
   "dependencies": {
@@ -31,6 +33,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "shadcn": "^4.24.1",
+    "srvx": "^1.0.11",
     "tailwindcss": "^4",
     "tsx": "^4.23.16",
     "tw-animate-css": "^1.5.0",
