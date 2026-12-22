@@ -20,13 +20,21 @@ import {
 import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
+import { rememberReturnDay, returnDays } from "@/gmail/snoozed"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
-import { movedAccounts, saveSenderRules as storeRules, senderRules, withStore } from "@/gmail/store"
+import {
+  movedAccounts,
+  saveSenderRules as storeRules,
+  senderRules,
+  withExistingStore,
+  withStore,
+} from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 import { saveTrashed } from "@/gmail/trashed"
 import { shortenAsk } from "@/mail/text"
 import { FINANCE_KINDS, findFinanceDocuments, isFinanceKind } from "@/mail/finance"
 import { gmailThreadUrl } from "@/mail/gmail-link"
+import { checkReturnDay, isOnPage } from "@/mail/snooze"
 import type {
   Account,
   FinanceDocument,
@@ -124,17 +132,28 @@ export function createGmailSource(
   const recentMail = () =>
     allMail().filter((mail) => mail.message.date >= recentSince())
 
-  const unansweredMail = (): Array<AccountMail> =>
+  const mailOnPage = (): Array<AccountMail> =>
     accountIds().flatMap((accountId) => {
       const address = addressOf(accountId)
       return withStore(config.dataDir, accountId, (store) => {
-        const messages = store.messagesSince(recentSince())
+        const messages = store.messagesSince(0)
         const isAnswered = answeredCheck(store, messages)
+        const days = returnDays(store)
         return messages
+          .filter(({ id, date }) => isOnPage(date, days.get(id), recentSince(), now()))
           .filter((message) => !isAnswered(message))
           .map((message) => ({ accountId, address, message }))
       })
     })
+
+  const snooze = async (mailId: string, returnDay: string) => {
+    checkReturnDay(returnDay, now())
+    const holder = accountIds().find((accountId) =>
+      withStore(config.dataDir, accountId, (store) => store.messageById(mailId) !== undefined)
+    )
+    if (!holder) throw new Error(`mail ${mailId} is not in any connected account`)
+    withExistingStore(config.dataDir, holder, (store) => rememberReturnDay(store, mailId, returnDay))
+  }
 
   const toAccount = (accountId: string): Account => {
     const status = accountStatus(config, accountId, now())
@@ -438,7 +457,7 @@ export function createGmailSource(
     accounts: async () => connectedIds().map(toAccount),
     removeAccount: async (accountId) => removeAccountFiles(config, accountId),
     peopleMails: async () =>
-      unansweredMail()
+      mailOnPage()
         .filter((mail) => isInbox(mail.message) && isPersonal(mail.message))
         .map(toPerson),
     financeSummary: async () => financeSummary(),
@@ -454,5 +473,6 @@ export function createGmailSource(
       ).length,
     saveSenderRules,
     sendReply: (mailId, body) => sendReply({ config, apiFor, now }, mailId, body),
+    snooze,
   }
 }

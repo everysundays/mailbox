@@ -89,6 +89,7 @@ export interface MailSource {
   archiveBacklog: () => Promise<number>
   saveSenderRules: (rules: Array<SenderRuleChoice>) => Promise<void>
   sendReply: (mailId: string, body: string) => Promise<void>
+  snooze: (mailId: string, returnDay: string) => Promise<void>
   archiveSenders: () => Promise<ArchiveSummary>
   trashSender: (senderId: string, options?: TrashOptions) => Promise<TrashBatch>
   undoTrash: (batch: TrashBatch) => Promise<void>

@@ -13,6 +13,7 @@ import { ALWAYS_DROP, isGuardedSender, restorableIds, summarizeArchive, trashabl
 import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { findFinanceDocuments } from "@/mail/finance"
 import { gmailThreadUrl } from "@/mail/gmail-link"
+import { checkReturnDay, isOnPage } from "@/mail/snooze"
 import { ONE_CLICK_BODY, parseListUnsubscribe } from "@/unsubscribe/headers"
 import { senderMailbox } from "@/unsubscribe/model"
 import type { SenderMailbox, SenderUnsubscribe, UnsubscribeOutcome, UnsubscribeStatus } from "@/unsubscribe/model"
@@ -212,6 +213,7 @@ export interface SentReply {
 
 export interface FixtureMailSource extends MailSource {
   sent: Array<SentReply>
+  snoozed: Map<string, string>
   rules: Array<SenderRuleChoice>
   trash: Array<string>
   unsubscribes: Map<string, UnsubscribeStatus>
@@ -246,6 +248,7 @@ export function createFixtureSource(
   const accounts = [...data.accounts]
   const rules: Array<SenderRuleChoice> = []
   const sent: Array<SentReply> = []
+  const snoozed = new Map<string, string>()
   const trash: Array<string> = []
   const unsubscribes = new Map<string, UnsubscribeStatus>()
   const mailboxesOf = (senderId: string): Array<SenderMailbox> =>
@@ -272,6 +275,7 @@ export function createFixtureSource(
   return {
     rules,
     sent,
+    snoozed,
     trash,
     unsubscribes,
     accounts: async () => [...accounts],
@@ -280,7 +284,12 @@ export function createFixtureSource(
       if (index < 0) throw new Error(`No connected account ${accountId}`)
       accounts.splice(index, 1)
     },
-    peopleMails: async () => data.people.filter((p) => !sent.some((s) => s.mailId === p.id)),
+    peopleMails: async () => {
+      const now = Date.now()
+      return data.people
+        .filter((p) => !sent.some((s) => s.mailId === p.id))
+        .filter((p) => isOnPage(now, snoozed.get(p.id), now, now))
+    },
     financeSummary: async () => data.finance,
     financeDocuments: async (query) => findFinanceDocuments(FINANCE_DOCUMENTS, query),
     newSenders: async () =>
@@ -292,6 +301,10 @@ export function createFixtureSource(
     },
     sendReply: async (mailId, body) => {
       sent.push({ mailId, body })
+    },
+    snooze: async (mailId, returnDay) => {
+      checkReturnDay(returnDay, Date.now())
+      snoozed.set(mailId, returnDay)
     },
     archiveSenders: async () => summarizeArchive(archive(), unsubscribeOf),
     trashSender: async (senderId, { alwaysDrop }: TrashOptions = ALWAYS_DROP): Promise<TrashBatch> => {
