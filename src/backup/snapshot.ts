@@ -12,6 +12,8 @@ export function takeSnapshot(dataDir: string) {
   const file = path.join(folder, "mailbox.sqlite")
   const db = openReadOnlyDatabase(dataDir)
   try {
+    if (!db.prepare("SELECT 1 FROM accounts LIMIT 1").get())
+      throw new Error("the database has no accounts")
     rmSync(folder, { recursive: true, force: true })
     mkdirSync(folder, { mode: OWNER_ONLY_FOLDER })
     db.prepare("VACUUM INTO ?").run(file)

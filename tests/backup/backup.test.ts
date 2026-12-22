@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { sendCopy } from "@/backup/machine"
 import { nightOf, nightlyCopy } from "@/backup/nightly"
 import { countRows } from "@/backup/snapshot"
 import { databasePath, openDatabase } from "@/gmail/database"
@@ -146,3 +147,42 @@ test("restoring never writes over a database, and says when there is no copy", a
   expect((await machine.restore(empty)).code).not.toBe(0)
   expect(existsSync(databasePath(empty))).toBe(false)
 }, 30_000)
+
+test("two copies sent at once do not mix, whichever is cut off", async () => {
+  const bytes = Buffer.alloc(3_000_000, 1)
+  const whole = sendCopy("jingjork", "2026-01-20", bytes)
+  machine.cuts(true)
+  const cut = sendCopy("jingjork", "2026-01-20", Buffer.alloc(3_000_000, 2))
+  const [first, second] = await Promise.allSettled([whole, cut])
+  expect(second.status).toBe("rejected")
+  if (first.status === "fulfilled")
+    expect(readFileSync(path.join(machine.folder, copies()[0])).equals(bytes)).toBe(true)
+  else expect(copies()).toEqual([])
+  expect(machine.files().filter((name) => name.endsWith(".part"))).toEqual([])
+})
+
+test("the copy just made stays, also when the clock went back", async () => {
+  now = new Date(2030, 0, 1, 4).getTime()
+  for (let night = 0; night < 14; night += 1) {
+    await worker()()
+    now += DAY_MS
+  }
+  now = FIRST_NIGHT
+  await worker()()
+  expect(copies()).toContain("mailbox-2026-01-20.sqlite")
+}, 30_000)
+
+test("an empty database is never copied", async () => {
+  machine.remove()
+  machine = makeBackupMachine()
+  vi.stubEnv("PATH", machine.env.PATH)
+  vi.stubEnv("FAKE_ROOT", machine.at())
+  mkdirSync(machine.dataDir)
+  writeFileSync(databasePath(machine.dataDir), "")
+  await worker()()
+  openDatabase(machine.dataDir).close()
+  await worker()()
+  expect(copies()).toEqual([])
+  expect(lines).toHaveLength(2)
+  expect(lines[1]).toContain("no accounts")
+})

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { once } from "node:events"
 import path from "node:path"
 import { afterEach, expect, test, vi } from "vitest"
-import { saveSenderRules } from "@/gmail/store"
+import { withStore } from "@/gmail/store"
 import { makeBackupMachine } from "../backup/backup-machine"
 import { launchdEnv, makeAppFolder } from "./app-folder"
 
@@ -34,7 +34,7 @@ async function workerUntil(env: Record<string, string>, ready: (output: string) 
 }
 
 test("the running worker copies the database only when a machine is named for it", async () => {
-  saveSenderRules(path.join(folder.root, "data"), [["news@shop.example.test", "drop"]])
+  withStore(path.join(folder.root, "data"), "example-account", () => undefined)
   await workerUntil({}, (output) => expect(output).toContain("sync every"))
   expect(machine.calls()).toEqual([])
   await workerUntil({ MAILBOX_BACKUP_MACHINE: "jingjork" }, (output) =>

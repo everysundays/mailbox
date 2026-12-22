@@ -78,7 +78,7 @@ Then open the installed app on the phone, go to ตั้งค่า and tap �
 
 ## Nightly copy
 
-The worker copies `data/mailbox.sqlite` to `~/.local/share/mailbox-backup` on `jingjork`, over ssh, once for every night from 3:00, and keeps the 14 newest. When `jingjork` does not answer, every round tries again until it does. Sign-in tokens are not copied. A copy arrives under its real name only when its checksum is right.
+The worker copies `data/mailbox.sqlite` to `~/.local/share/mailbox-backup` on `jingjork`, over ssh, once for every night from 3:00, and keeps the 14 newest. When `jingjork` does not answer, every round tries again until it does. Sign-in tokens are not copied. A copy arrives under its real name only when its checksum is right, and a database without accounts is not copied.
 
 ```bash
 npm run backup:restore <folder>               # the newest copy, as <folder>/mailbox.sqlite, with its counts

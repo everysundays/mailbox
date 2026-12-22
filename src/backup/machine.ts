@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 
 const FOLDER = '"$HOME/.local/share/mailbox-backup"'
-const INCOMING = "incoming.part"
 const ANY_COPY = `mailbox-${["9999", "99", "99"].join("-").replaceAll("9", "[0-9]")}.sqlite`
 const NIGHT = /^\d{4}-\d{2}-\d{2}$/
 const COPIES_KEPT = 14
+const LEFT_OVER_AFTER_MINUTES = 60
 const LONGEST_COPY_MS = 10 * 60_000
 const NEWLINE = 10
 const SSH_OPTIONS = [
@@ -58,19 +58,22 @@ export async function hasCopy(machine: string, night: string) {
 }
 
 export async function sendCopy(machine: string, night: string, bytes: Buffer) {
+  const incoming = `incoming-${randomUUID()}.part`
+  const copy = copyOf(night)
   const kept = await onMachine(
     machine,
     [
       `mkdir -p ${FOLDER}`,
       `chmod 700 ${FOLDER}`,
       `cd ${FOLDER}`,
-      `cat > ${INCOMING}`,
-      `if [ "${sha256On(INCOMING)}" != ${sha256(bytes)} ]; then`,
-      `rm -f ${INCOMING}; echo "the copy was cut off" >&2; exit 1`,
+      `find . -maxdepth 1 -type f -name "incoming-*.part" -mmin +${LEFT_OVER_AFTER_MINUTES} -delete`,
+      `cat > ${incoming}`,
+      `if [ "${sha256On(incoming)}" != ${sha256(bytes)} ]; then`,
+      `rm -f ${incoming}; echo "the copy was cut off" >&2; exit 1`,
       "fi",
-      `mv ${INCOMING} ${copyOf(night)}`,
+      `mv ${incoming} ${copy}`,
       `ls -d ${ANY_COPY} | sort -r | tail -n +${COPIES_KEPT + 1} |`,
-      'while read -r old; do rm -f "$old"; done || true',
+      `while read -r old; do [ "$old" = ${copy} ] || rm -f "$old"; done || true`,
       `ls -d ${ANY_COPY} | wc -l`,
     ],
     bytes
