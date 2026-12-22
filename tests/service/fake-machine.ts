@@ -1,0 +1,207 @@
+import { execFile, execFileSync } from "node:child_process"
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import net from "node:net"
+import type { AddressInfo } from "node:net"
+import os from "node:os"
+import path from "node:path"
+import { REPO } from "../web/served-files"
+
+export const SYNC = "co.everysundays.mailbox.sync"
+export const WEB = "co.everysundays.mailbox.web"
+export const PRIVATE_FILES = ["accounts/one.json", "data/one.sqlite", ".env", ".env.local"]
+export const SECRET = "secret-content"
+
+const EXECUTABLE = 0o755
+const REAL_LAUNCHCTL_DIR = "/bin"
+const IGNORED = "node_modules\ndist\n/data/\n/accounts/\n.env*\n"
+const POLLS_UNTIL_GONE = 2
+
+const FAKE_HEADER = `#!${process.execPath}
+const { spawn, execFileSync } = require("node:child_process")
+const fs = require("node:fs")
+const path = require("node:path")
+const { FAKE_ROOT: root, PORT } = process.env
+const live = path.join(root, "live")
+const read = (file) => fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "none"
+const stateOf = (label) => path.join(root, "jobs", label)
+const files = () => [read(path.join(live, "node_modules", "version")), read(path.join(live, "dist", "version"))].join("+")
+const running = () => fs.readdirSync(path.join(root, "jobs")).map((label) => label.split(".").pop()).join("+") || "nothing"
+const log = (line) => fs.appendFileSync(path.join(root, "log"), line + " | files " + files() + " | running " + running() + "\\n")
+const setting = (name) => read(path.join(root, name))
+`
+
+const FAKE_LAUNCHCTL = `${FAKE_HEADER}
+const [verb, first, plist] = process.argv.slice(2)
+const label = verb === "bootstrap" ? path.basename(plist, ".plist") : first.split("/").pop()
+const job = label.split(".").pop()
+const file = stateOf(label)
+const fail = (status, text) => { console.error(text); process.exit(status) }
+const save = (state) => fs.writeFileSync(file, JSON.stringify(state))
+const load = () => JSON.parse(fs.readFileSync(file, "utf8"))
+if (verb === "print") {
+  if (!fs.existsSync(file)) fail(113, 'Could not find service "' + label + '"')
+  const state = load()
+  if (state.closing === 1) { fs.rmSync(file); log("gone " + job) }
+  else if (state.closing) save({ ...state, closing: state.closing - 1 })
+}
+if (verb === "bootout") {
+  if (!fs.existsSync(file)) fail(3, "Boot-out failed: 3: No such process")
+  log("stop " + job)
+  const { pid } = load()
+  try { if (pid) process.kill(pid) } catch (error) { log("already dead " + job) }
+  save({ closing: ${POLLS_UNTIL_GONE} })
+}
+if (verb === "bootstrap") {
+  const refusals = Number(setting("refuse-" + job)) || 0
+  if (refusals) fs.writeFileSync(path.join(root, "refuse-" + job), String(refusals - 1))
+  if (refusals || fs.existsSync(file)) { log("refused " + job); fail(5, "Bootstrap failed: 5: Input/output error") }
+  const web = job === "web" && spawn(process.execPath, [path.join(root, "web.cjs")], { cwd: live, detached: true, stdio: "ignore" })
+  if (web) web.unref()
+  save({ pid: web ? web.pid : 0 })
+  log("start " + job)
+}
+`
+
+const FAKE_NPM = `${FAKE_HEADER}
+const step = process.argv.slice(2).join(" ")
+log(step)
+if (step.startsWith(setting("npm-fails"))) process.exit(1)
+const folder = path.join(process.cwd(), step.startsWith("ci") ? "node_modules" : "dist")
+fs.mkdirSync(folder)
+fs.writeFileSync(path.join(folder, "version"), read(path.join(process.cwd(), "version")))
+if (!step.startsWith("ci")) fs.writeFileSync(path.join(folder, "commit"), execFileSync("git", ["rev-parse", "HEAD"]))
+`
+
+const FAKE_WEB = `
+const fs = require("node:fs")
+const commit = fs.readFileSync("dist/commit", "utf8").trim()
+if (fs.readFileSync("dist/version", "utf8").trim() === "broken") process.exit(1)
+require("node:http").createServer((request, response) => {
+  response.statusCode = request.url === "/mailbox/api/health" ? 503 : 200
+  response.end(JSON.stringify({ commit, healthy: false }))
+}).listen(Number(process.env.PORT), "127.0.0.1")
+`
+
+function freePort() {
+  return new Promise<number>((resolve) => {
+    const probe = net.createServer()
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo
+      probe.close(() => resolve(port))
+    })
+  })
+}
+
+export interface Outcome {
+  code: number
+  output: string
+}
+
+export async function makeMachine() {
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "mailbox-machine-")))
+  const at = (...parts: Array<string>) => path.join(root, ...parts)
+  const live = at("live")
+  const seed = at("seed")
+  const env = {
+    HOME: at("home"),
+    PATH: [
+      at("bin"),
+      ...(process.env.PATH ?? "").split(path.delimiter).filter((dir) => dir !== REAL_LAUNCHCTL_DIR),
+    ].join(path.delimiter),
+    PORT: String(await freePort()),
+    FAKE_ROOT: root,
+    MAILBOX_DEPLOY_WAIT_MS: "1500",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@example.test",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@example.test",
+  }
+
+  const git = (cwd: string, ...args: Array<string>) =>
+    execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
+  const executable = (name: string, content: string) => {
+    writeFileSync(at("bin", name), content)
+    chmodSync(at("bin", name), EXECUTABLE)
+  }
+  const launchctl = (...args: Array<string>) => execFileSync("launchctl", args, { env, stdio: "ignore" })
+  const run = (file: string, args: Array<string>) =>
+    new Promise<Outcome>((resolve) => {
+      execFile(process.execPath, [file, ...args], { env, cwd: root }, (error, stdout, stderr) =>
+        resolve({ code: error ? Number(error.code) : 0, output: stdout + stderr })
+      )
+    })
+
+  ;["bin", "home/Library/LaunchAgents", "jobs", "seed"].forEach((dir) => mkdirSync(at(dir), { recursive: true }))
+  executable("launchctl", FAKE_LAUNCHCTL)
+  executable("npm", FAKE_NPM)
+  writeFileSync(at("web.cjs"), FAKE_WEB)
+  ;[SYNC, WEB].forEach((label) => writeFileSync(at("home/Library/LaunchAgents", `${label}.plist`), ""))
+
+  const publish = (version: string, extra: Record<string, string> = {}) => {
+    Object.entries({ version, ...extra }).forEach(([name, content]) => {
+      mkdirSync(path.dirname(path.join(seed, name)), { recursive: true })
+      writeFileSync(path.join(seed, name), content)
+    })
+    git(seed, "add", "--force", ".")
+    git(seed, "commit", "-q", "-m", version)
+    git(seed, "push", "-q", "origin", "main")
+    return git(seed, "rev-parse", "HEAD")
+  }
+
+  git(root, "init", "-q", "--bare", "-b", "main", "origin.git")
+  git(seed, "init", "-q", "-b", "main")
+  git(seed, "remote", "add", "origin", at("origin.git"))
+  const first = publish("old", { ".gitignore": IGNORED })
+  git(root, "clone", "-q", at("origin.git"), "live")
+  ;["node_modules", "dist"].forEach((name) => {
+    mkdirSync(path.join(live, name))
+    writeFileSync(path.join(live, name, "version"), "old")
+  })
+  writeFileSync(path.join(live, "dist", "commit"), first)
+  PRIVATE_FILES.forEach((name) => {
+    mkdirSync(path.dirname(path.join(live, name)), { recursive: true })
+    writeFileSync(path.join(live, name), `${SECRET} ${name}`)
+  })
+  ;[WEB, SYNC].forEach((label) => launchctl("bootstrap", "gui/0", `${label}.plist`))
+  rmSync(at("log"))
+
+  return {
+    live,
+    first,
+    git,
+    publish,
+    set: (name: string, value: string) => writeFileSync(at(name), value),
+    log: () => (existsSync(at("log")) ? readFileSync(at("log"), "utf8").trim().split("\n") : []),
+    liveFile: (name: string) => readFileSync(path.join(live, name), "utf8"),
+    leftovers: () => ["next", "previous", "deploy.pid"].filter((name) => existsSync(at("live.release", name))),
+    deploy: () => run(path.join(REPO, "scripts", "deploy.ts"), [live]),
+    installService: (name: string) => {
+      const app = at("app")
+      ;["scripts", "launchd", "src", "package.json"].forEach((entry) =>
+        cpSync(path.join(REPO, entry), path.join(app, entry), { recursive: true })
+      )
+      symlinkSync(path.join(REPO, "node_modules"), path.join(app, "node_modules"))
+      return run(path.join(REPO, "node_modules/tsx/dist/cli.mjs"), [path.join(app, "scripts/service.ts"), "install", name])
+    },
+    runningCommit: async () => {
+      const response = await fetch(`http://127.0.0.1:${env.PORT}/mailbox/api/health`)
+      return ((await response.json()) as { commit: string }).commit
+    },
+    remove: () => {
+      ;[WEB, SYNC].filter((label) => existsSync(at("jobs", label))).forEach((label) => launchctl("bootout", `gui/0/${label}`))
+      rmSync(root, { recursive: true, force: true })
+    },
+  }
+}

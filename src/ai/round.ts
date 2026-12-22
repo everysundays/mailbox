@@ -15,6 +15,7 @@ import {
   readAllAccounts,
   readInsights,
   readSuggestions,
+  saveAiState,
   saveInsight,
   saveSuggestion,
   toAiMail,
@@ -133,10 +134,30 @@ export function storedKindOf(dataDir: string, accountIds: Array<string>): KindOf
   return (message) => kindOfInsight(insights.get(message.id))
 }
 
+function countCalls(runner: AiRunner) {
+  const calls = { answered: 0, failed: 0 }
+  const counted: AiRunner = async (prompt) => {
+    try {
+      const text = await runner(prompt)
+      calls.answered += 1
+      return text
+    } catch (error) {
+      calls.failed += 1
+      throw error
+    }
+  }
+  return { calls, counted }
+}
+
 export function aiRulesStep(runner: AiRunner, config: AiConfig, log: Log): RulesStep {
   return async (deps, accountId) => {
-    await readNewMail(runner, deps, accountId, config.mailsPerRound, log)
-    await suggestNewSenderRules(runner, deps, accountId, config.mailsPerRound, log)
+    const { calls, counted } = countCalls(runner)
+    await readNewMail(counted, deps, accountId, config.mailsPerRound, log)
+    await suggestNewSenderRules(counted, deps, accountId, config.mailsPerRound, log)
+    const allFailed = calls.failed > 0 && calls.answered === 0
+    withExistingStore(deps.config.dataDir, accountId, (store) =>
+      saveAiState(store, allFailed ? "failing" : "ok")
+    )
     const kindOf = storedKindOf(deps.config.dataDir, [accountId])
     return senderRulesStep(kindOf, log)(deps, accountId)
   }
