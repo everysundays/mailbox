@@ -13,6 +13,7 @@ const WAYS: Record<UnsubscribeWay, string> = {
 
 const REASONS: Record<FailReason, string> = {
   guarded: "ผู้ส่งในกลุ่มที่กันไว้",
+  "unknown-kind": "ยังไม่รู้ว่าเป็นเมลชนิดไหน",
   "no-way": "ผู้ส่งไม่มีทางให้ยกเลิก",
   "unsafe-url": "ลิงก์ยกเลิกไม่ปลอดภัย",
   "blocked-host": "ลิงก์ยกเลิกไม่ปลอดภัย",
@@ -33,5 +34,7 @@ export const UNSUBSCRIBE_COPY = {
   failed: (name: string) => `ยกเลิกการรับ ${name} ไม่สำเร็จ`,
   partly: (name: string, done: number, all: number) => `ยกเลิกการรับ ${name} ได้ ${done} จาก ${all} บัญชี`,
   reasonLine: (account: string, reason: string) => `${account}: ${reason}`,
+  allDone: (name: string) => `ยกเลิกการรับ ${name} แล้ว`,
+  mailsKept: (n: string) => `เมลที่กันไว้หรือยังไม่ได้อ่าน ${n} ฉบับ ไม่ได้ลบ`,
   stillDropped: "เมลที่ยังส่งมาจะลงถังขยะเอง",
 } as const

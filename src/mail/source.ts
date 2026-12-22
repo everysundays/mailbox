@@ -62,6 +62,11 @@ export type SenderRule = (typeof SENDER_RULES)[number]
 
 export type SenderChoice = Exclude<SenderRule, "look">
 
+export interface DroppedSender {
+  outcomes: Array<UnsubscribeOutcome>
+  kept: number
+}
+
 export interface NewSender {
   id: string
   name: string
@@ -98,7 +103,7 @@ export interface MailSource {
   autoHandled: () => Promise<AutoHandled>
   archiveBacklog: () => Promise<number>
   saveSenderRules: (rules: Array<SenderRuleChoice>) => Promise<void>
-  dropSender: (senderId: string) => Promise<Array<UnsubscribeOutcome>>
+  dropSender: (senderId: string) => Promise<DroppedSender>
   sendReply: (mailId: string, body: string) => Promise<void>
   archiveSenders: () => Promise<ArchiveSummary>
   trashSender: (senderId: string, options?: TrashOptions) => Promise<TrashBatch>

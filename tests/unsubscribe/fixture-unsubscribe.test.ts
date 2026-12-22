@@ -44,7 +44,8 @@ test("only the chosen accounts are unsubscribed and each status is recorded", as
 
 test("dropping a new sender sets the rule, trashes its mail and unsubscribes every account it reaches", async () => {
   const { source, fake } = sourceWithFakePost()
-  const outcomes = await source.dropSender("n1")
+  const { outcomes, kept } = await source.dropSender("n1")
+  expect(kept).toBe(0)
   expect(outcomes.map((o) => [o.account, o.status.state])).toEqual([
     ["me@example.com", "unsubscribed"],
     ["studio@example.com", "unsubscribed"],

@@ -4,6 +4,7 @@ export type UnsubscribeState = "unsubscribed" | "waiting" | "failed"
 
 export type FailReason =
   | "guarded"
+  | "unknown-kind"
   | "no-way"
   | "unsafe-url"
   | "blocked-host"

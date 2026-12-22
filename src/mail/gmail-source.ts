@@ -8,7 +8,7 @@ import { recordCommand } from "@/gmail/commands"
 import { googleAccountDeps } from "@/gmail/google"
 import { INBOX_LABEL, SENT_LABEL, TRASH_LABEL, UNREAD_LABEL, senderAddress } from "@/gmail/message"
 import { sendReply } from "@/gmail/reply"
-import { senderRulesStep } from "@/gmail/schedule"
+import { dropCandidates, senderRulesStep } from "@/gmail/schedule"
 import {
   ALWAYS_DROP,
   SUSPICIOUS_KIND,
@@ -31,6 +31,7 @@ import { FINANCE_KINDS, findFinanceDocuments, isFinanceKind } from "@/mail/finan
 import { gmailThreadUrl } from "@/mail/gmail-link"
 import type {
   Account,
+  DroppedSender,
   FinanceDocument,
   FinanceQuery,
   FinanceSummary,
@@ -353,30 +354,41 @@ export function createGmailSource(
 
   const readKindOf = (message: StoredMessage) => (insights.isCurrent(message.id) ? kindOf(message) : UNKNOWN_KIND)
 
-  const heldBack = (mails: Array<AccountMail>) => {
-    if (mails.some(({ message }) => kindOf(message) === SUSPICIOUS_KIND)) return mails
-    const kept = toArchiveMails(mails).map((mail, i) => isGuarded({ ...mail, kind: readKindOf(mails[i].message) }))
-    return mails.filter((_, i) => kept[i])
+  const mailToTrash = (senderId: string) =>
+    new Set(
+      accountIds().flatMap((accountId) =>
+        withStore(config.dataDir, accountId, (store) =>
+          dropCandidates(store, readKindOf, senderId)
+            .filter(({ guarded }) => !guarded)
+            .map(({ message }) => message.id)
+        )
+      )
+    )
+
+  const refusal = (mails: Array<AccountMail>, mailbox: SenderMailbox): UnsubscribeOutcome => {
+    const isUnknown = mails
+      .filter(({ address, message }) => address === mailbox.account && isLive(message))
+      .every(({ message }) => readKindOf(message) === UNKNOWN_KIND)
+    return {
+      account: mailbox.account,
+      way: mailbox.way,
+      status: { state: "failed", at: now(), reason: isUnknown ? "unknown-kind" : "guarded" },
+    }
   }
 
-  const unsubscribeDropped = async (senderId: string) => {
-    const mails = mailFrom(senderId)
-    const held = new Set(heldBack(mails))
-    const free = mailboxLookup(mails.filter((mail) => !held.has(mail)))(senderId)
-    const rest = mailboxLookup(mails)(senderId).filter(({ account }) => !free.some((mailbox) => mailbox.account === account))
-    const run = (mailboxes: Array<SenderMailbox>, guarded: boolean) =>
-      runUnsubscribe(
-        { guarded, mailboxes },
-        { senderId, accounts: mailboxes.map(({ account }) => account) },
-        post,
-        now()
-      )
-    const outcomes = await Promise.all([
-      run([...free, ...rest.filter(isUnsubscribed)], false),
-      run(rest.filter((mailbox) => !isUnsubscribed(mailbox)), true),
-    ])
-    recordUnsubscribe(senderId, outcomes.flat())
-    return outcomes.flat()
+  const unsubscribeDropped = async (senderId: string, mails: Array<AccountMail>, toTrash: Set<string>) => {
+    const isSuspicious = mails.some(({ message }) => kindOf(message) === SUSPICIOUS_KIND)
+    const free = isSuspicious ? [] : mails.filter(({ message }) => toTrash.has(message.id))
+    const usable = new Map(mailboxLookup(free)(senderId).map((mailbox) => [mailbox.account, mailbox]))
+    const mailboxes = mailboxLookup(mails)(senderId).map((mailbox) => usable.get(mailbox.account) ?? mailbox)
+    const isOpen = (mailbox: SenderMailbox) => usable.has(mailbox.account) || isUnsubscribed(mailbox)
+    const open = mailboxes.filter(isOpen)
+    const accounts = open.map(({ account }) => account)
+    const ran = await runUnsubscribe({ guarded: false, mailboxes: open }, { senderId, accounts }, post, now())
+    const refused = mailboxes.filter((mailbox) => !isOpen(mailbox)).map((mailbox) => refusal(mails, mailbox))
+    const outcomes = [...ran, ...refused]
+    recordUnsubscribe(senderId, outcomes)
+    return outcomes
   }
 
   const isUpToDate = (accountId: string) =>
@@ -387,12 +399,15 @@ export function createGmailSource(
     for (const accountId of accountIds().filter(isUpToDate)) await step({ config, apiFor, now }, accountId)
   }
 
-  const dropSender = async (senderId: string) => {
+  const dropSender = async (senderId: string): Promise<DroppedSender> => {
     await saveSenderRules([{ senderId, rule: "drop" }])
+    const mails = mailFrom(senderId)
+    const toTrash = mailToTrash(senderId)
+    const kept = mails.filter(({ message }) => isLive(message) && !toTrash.has(message.id)).length
     void trashDropped(senderId).catch((cause: unknown) =>
       console.error(new Error("dropped mail waits for the next round", { cause }))
     )
-    return unsubscribeDropped(senderId)
+    return { outcomes: await unsubscribeDropped(senderId, mails, toTrash), kept }
   }
 
   type Move = (api: ReturnType<GmailApiFactory>, id: string) => Promise<void>

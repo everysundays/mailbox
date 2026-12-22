@@ -11,6 +11,12 @@ export function formatDate(date: Date): string {
   return partOf(date, { day: "numeric", month: "short" })
 }
 
+export function formatMailDate(date: Date, today = new Date()): string {
+  const year = { year: "2-digit" } as const
+  if (partOf(date, year) === partOf(today, year)) return formatDate(date)
+  return partOf(date, { day: "numeric", month: "short", ...year })
+}
+
 export function formatDay(date: Date): string {
   const weekday = partOf(date, { weekday: "narrow" })
   return `${weekday}${WEEKDAY_MARK} ${formatDate(date)}`

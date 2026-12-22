@@ -1,7 +1,6 @@
 import { useState } from "react"
-import type { MailSource, NewSender, SenderChoice, SenderMail } from "@/mail/source"
+import type { DroppedSender, MailSource, NewSender, SenderChoice, SenderMail } from "@/mail/source"
 import { unsubscribedCount } from "@/unsubscribe/model"
-import type { UnsubscribeOutcome } from "@/unsubscribe/model"
 
 export interface OpenSender {
   id: string
@@ -11,7 +10,11 @@ export interface OpenSender {
 
 export interface ChoiceNote {
   senderName: string
-  outcomes?: Array<UnsubscribeOutcome>
+  dropped?: DroppedSender
+}
+
+function needsNote({ outcomes, kept }: DroppedSender) {
+  return kept > 0 || unsubscribedCount(outcomes) < outcomes.length
 }
 
 export function useNewSenders(
@@ -40,14 +43,14 @@ export function useNewSenders(
   const save = async (senderId: string, choice: SenderChoice) => {
     if (choice === "drop") return source.dropSender(senderId)
     await source.saveSenderRules([{ senderId, rule: choice }])
-    return []
+    return undefined
   }
 
   const choose = async (sender: NewSender, choice: SenderChoice) => {
     setRunning(choice)
     try {
-      const outcomes = await save(sender.id, choice)
-      setNote(unsubscribedCount(outcomes) < outcomes.length ? { senderName: sender.name, outcomes } : undefined)
+      const dropped = await save(sender.id, choice)
+      setNote(dropped && needsNote(dropped) ? { senderName: sender.name, dropped } : undefined)
       if (choice === "person") await onPerson(open?.mails?.map((mail) => mail.id) ?? [])
       setSenders((list) => list.filter((s) => s.id !== sender.id))
       setOpen((current) => (current?.id === sender.id ? undefined : current))

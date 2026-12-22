@@ -109,7 +109,7 @@ function isDropped(rules: Map<string, string>, message: StoredMessage) {
   return sender !== undefined && rules.get(sender) === DROP_RULE
 }
 
-function dropCandidates(
+export function dropCandidates(
   store: AccountStore,
   kindOf: KindOf,
   senderId?: string
@@ -124,7 +124,7 @@ function dropCandidates(
       (message) =>
         !message.labels.includes(TRASH_LABEL) &&
         !message.labels.includes(SENT_LABEL) &&
-        (!senderId || onlySender(message.sender) === senderId) &&
+        (senderId === undefined || onlySender(message.sender) === senderId) &&
         isDropped(rules, message)
     )
     .map((message) => ({

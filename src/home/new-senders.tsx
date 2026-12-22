@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { COPY } from "@/home/copy"
-import { formatCount, formatDate } from "@/home/format"
+import { formatCount, formatMailDate } from "@/home/format"
 import type { OpenSender } from "@/home/use-new-senders"
 import type { NewSender, SenderChoice, SenderMail } from "@/mail/source"
 
@@ -15,7 +15,7 @@ function SenderRow({ sender, open, onToggle }: { sender: NewSender; open: boolea
   return (
     <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-2 py-3 text-left">
       <span className="min-w-0 flex-1">
-        <span className="block text-base font-semibold wrap-anywhere">
+        <span className="line-clamp-2 text-base font-semibold wrap-anywhere">
           {sender.name}{" "}
           <span className="font-normal text-muted-foreground">{COPY.senderCount(formatCount(sender.count))}</span>
         </span>
@@ -31,7 +31,7 @@ function MailRow({ mail }: { mail: SenderMail }) {
     <div className="space-y-1 py-3" data-testid="sender-mail">
       <div className="flex justify-between gap-2">
         <p className="min-w-0 text-base font-medium wrap-anywhere">{mail.subject}</p>
-        <p className="shrink-0 text-sm text-muted-foreground">{formatDate(new Date(mail.date))}</p>
+        <p className="shrink-0 text-sm text-muted-foreground">{formatMailDate(new Date(mail.date))}</p>
       </div>
       {mail.summary && (
         <p className="text-base leading-relaxed wrap-anywhere text-muted-foreground">{mail.summary}</p>

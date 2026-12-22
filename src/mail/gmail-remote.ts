@@ -71,7 +71,7 @@ export function validateTrashRequest(input: unknown): TrashRequest {
 }
 
 export function validateSenderId(input: unknown): string {
-  if (typeof input !== "string" || input.length === 0) {
+  if (typeof input !== "string") {
     throw new Error("Opening or dropping a sender needs its sender id")
   }
   return input

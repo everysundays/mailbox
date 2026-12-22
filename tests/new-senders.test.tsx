@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { formatMailDate } from "@/home/format"
 import { HomeScreen } from "@/home/home-screen"
 import { exampleComposer } from "@/mail/compose"
 import { createFixtureSource } from "@/mail/fixtures"
@@ -124,6 +125,22 @@ test("no note when every account was unsubscribed, and a plain one when none was
   const note = await screen.findByRole("status")
   expect(note.textContent).toContain("ยกเลิกการรับ บัตรเครดิต ไม่สำเร็จ")
   expect(note.textContent).toContain("me@example.com: ผู้ส่งไม่มีทางให้ยกเลิก")
+})
+
+test("a note says how many mails stay when guarded or unread mail is kept", async () => {
+  const source = await renderHome()
+  const drop = source.dropSender
+  source.dropSender = async (senderId) => ({ ...(await drop(senderId)), kept: 11 })
+  await open("สมชาย ใจดี")
+  fireEvent.click(button("ลบและยกเลิกการรับ"))
+  const note = await screen.findByRole("status")
+  expect(note.textContent).toBe("ยกเลิกการรับ สมชาย ใจดี แล้วเมลที่กันไว้หรือยังไม่ได้อ่าน 11 ฉบับ ไม่ได้ลบ")
+})
+
+test("mail of another year shows its year", () => {
+  const today = new Date(Date.UTC(2026, 11, 22))
+  expect(formatMailDate(new Date(Date.UTC(2026, 11, 20)), today)).toBe("20 ธ.ค.")
+  expect(formatMailDate(new Date(Date.UTC(2025, 11, 20)), today)).toBe("20 ธ.ค. 68")
 })
 
 test("a choice that could not be saved says so and the sender stays", async () => {

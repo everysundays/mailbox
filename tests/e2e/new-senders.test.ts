@@ -127,7 +127,9 @@ test("ลบและยกเลิกการรับ unsubscribes, trashes 
   await heading(1)
   expect(fake.unsubscribed).toEqual([{ path: "/unsubscribe/sale-new", body: "List-Unsubscribe=One-Click" }])
   await vi.waitFor(() => expect(trashed()).toEqual(["sale-old", "sale-new"]), 10_000)
-  expect(await page.getByRole("status").count()).toBe(0)
+  expect(await page.getByRole("status").textContent()).toBe(
+    "ยกเลิกการรับ Shop แล้วเมลที่กันไว้หรือยังไม่ได้อ่าน 1 ฉบับ ไม่ได้ลบ"
+  )
 }, 30_000)
 
 test("a refused unsubscribe is shown on the page", async () => {
@@ -135,6 +137,7 @@ test("a refused unsubscribe is shown on the page", async () => {
   const note = await page.getByRole("status").textContent()
   expect(note).toContain("ยกเลิกการรับ Refuser ไม่สำเร็จ")
   expect(note).toContain("ผู้ส่งตอบว่าไม่สำเร็จ")
+  expect(await page.getByTestId("new-sender").count()).toBe(0)
 }, 30_000)
 
 test("the choices are remembered when the page opens again and for mail that comes after the next round", async () => {

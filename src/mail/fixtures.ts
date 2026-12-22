@@ -365,8 +365,10 @@ export function createFixtureSource(
       const addresses = sender.mailboxes.map((m) => m.account)
       const outcomes = await runUnsubscribe(sender, { senderId, accounts: addresses }, post, Date.now())
       record(senderId, outcomes)
-      trash.push(...trashableIds(senderMails(senderId), senderId))
-      return outcomes
+      const mails = senderMails(senderId)
+      const ids = trashableIds(mails, senderId)
+      trash.push(...ids)
+      return { outcomes, kept: mails.length - ids.length }
     },
     sendReply: async (mailId, body) => {
       sent.push({ mailId, body })
