@@ -9,7 +9,7 @@ import { aiRulesStep } from "@/ai/round"
 import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
-import { senderAddress } from "@/gmail/message"
+import { onlySender, senderAddress } from "@/gmail/message"
 import type { ScheduleDeps } from "@/gmail/schedule"
 import { runRound } from "@/gmail/schedule"
 import { databasePath, withStore } from "@/gmail/store"
@@ -169,6 +169,13 @@ test.each([
   ["a nested comment before the address", `(a (b) <${SHOP}>) friend@example.test`],
   ["a bracket that never closes", `friend@example.test ( ${SHOP}`],
   ["a quoted text after a bare address", `friend@example.test "<${SHOP}>"`],
+  ["an angle that never closes", `Friend <friend@example.test, News <${SHOP}>`],
+  ["an angle that never closes around the name", `Friend <friend, News <${SHOP}>`],
+  ["a comment that never closes", `friend@example.test (<${SHOP}>`],
+  ["a bare address after it", `News <${SHOP}> friend@example.test`],
+  ["a bare address before it", `friend@example.test <${SHOP}>`],
+  ["a quote that never closes", `"Friend <${SHOP}>`],
+  ["a quoted mailbox before it", `"friend"@example.test <${SHOP}>`],
 ])("a sender that only looks like the always delete one is not touched: %s", async (_case, from) => {
   receive("alike", from)
   receive("sale")
@@ -180,8 +187,9 @@ test.each([
   ["a quoted name", `"News, the <shop> (daily)" <${SHOP}>`],
   ["a name with a comma and no quotes", `Shop, News <${SHOP}>`],
   ["its own address as the name", `${SHOP} <${SHOP}>`],
-  ["a bracket that never closes", `Sale :( <${SHOP}>`],
-  ["a comment", `${SHOP} (News (daily) "shop)`],
+  ["a comment", `${SHOP} (News, daily)`],
+  ["a comment after the name", `News (daily) <${SHOP}>`],
+  ["an at sign in the name", `News @shop <${SHOP}>`],
 ])("mail of the always delete sender written with %s is trashed", async (_case, from) => {
   receive("sale", from)
   await round()
@@ -197,6 +205,9 @@ test.each([
   [SHOP, SHOP],
   [`Friend <friend@example.test>, News <${SHOP}>`, "friend@example.test"],
   [`"friend.."@example.test, ${SHOP}`, `"friend.."@example.test`],
+  [`Friend <friend@example.test, News <${SHOP}>`, "friend@example.test"],
+  [`Friend, First <friend@example.test>`, "friend@example.test"],
+  [`ชื่อไทย <friend@example.test>`, "friend@example.test"],
   [`<"my friend"@example.test>`, `"my friend"@example.test`],
   ["Mail Delivery", "mail delivery"],
   ["", ""],
@@ -208,6 +219,8 @@ test.each([`\\"`, `"`, "(", "<", "<a>", "()", "a@", "a@b ", `("`, "a"])("a long 
   const started = performance.now()
   senderAddress(`"${part.repeat(300_000)}`)
   senderAddress(part.repeat(300_000))
+  onlySender(`"${part.repeat(300_000)}`)
+  onlySender(part.repeat(1000).slice(0, 1999))
   expect(performance.now() - started).toBeLessThan(1000)
 })
 

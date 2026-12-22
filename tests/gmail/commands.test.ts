@@ -113,6 +113,7 @@ test.each([
   ["a bare address and a comment", "poster@example.test (<everyone@example.test>)"],
   ["a bare address and a quoted text", 'poster@example.test "<everyone@example.test>"'],
   ["an address inside the name", '"List <everyone@example.test>" <poster@example.test>'],
+  ["an angle that never closes", "Poster <poster@example.test, List <everyone@example.test>"],
 ])("a reply goes only to the first address of a Reply-To with %s", async (_case, value) => {
   gmail.messages.set("p", friendMail([{ name: "Reply-To", value }]))
   const { source } = await connected()
