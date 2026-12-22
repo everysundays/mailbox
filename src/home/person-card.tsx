@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { COPY } from "@/home/copy"
+import { useReplyDraft } from "@/home/use-reply-draft"
 import type { AccountTone } from "@/mail/account-tone"
 import type { ReplyComposer } from "@/mail/compose"
 import type { PersonMail } from "@/mail/source"
@@ -18,16 +19,8 @@ interface PersonCardProps {
 }
 
 export function PersonCard({ mail, tone, composer, onSend, onLater }: PersonCardProps) {
-  const [draft, setDraft] = useState(mail.draft)
   const [replying, setReplying] = useState(false)
-
-  const compose = async (gist: string) => {
-    try {
-      setDraft(await composer.composeReply(mail, gist))
-    } catch (cause) {
-      console.error(new Error(`composeReply failed for mail ${mail.id}`, { cause }))
-    }
-  }
+  const { draft, ready, setGist } = useReplyDraft(mail, composer)
 
   return (
     <Card className="gap-3 py-4" data-testid="person-card">
@@ -54,7 +47,7 @@ export function PersonCard({ mail, tone, composer, onSend, onLater }: PersonCard
               autoFocus
               placeholder={COPY.gistPlaceholder}
               className="min-h-0 text-sm"
-              onChange={(e) => void compose(e.target.value)}
+              onChange={(e) => setGist(e.target.value)}
             />
             <p className="min-h-9 rounded-md bg-muted px-3 py-2 text-sm" aria-label={COPY.draftLabel} data-testid="draft">
               {draft}
@@ -63,7 +56,7 @@ export function PersonCard({ mail, tone, composer, onSend, onLater }: PersonCard
         )}
         <div className="flex gap-2">
           {replying ? (
-            <Button className="h-11 flex-1" onClick={() => onSend(mail, draft)}>
+            <Button className="h-11 flex-1" disabled={!ready} onClick={() => onSend(mail, draft)}>
               {COPY.send}
             </Button>
           ) : (

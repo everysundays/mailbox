@@ -190,10 +190,20 @@ test("a reply is composed from the stored mail and the gist", async () => {
   const { accountId, deps } = setUp()
   await syncAccount(deps, accountId)
   const ai = fakeAi(() => ({ reply: "Hi, yes, I am free next week." }))
-  const reply = await composeStoredReply("friend", "yes free next week", config, ai.runner)
+  const reply = await composeStoredReply("friend", "yes free next week", config, ai.runner, deps.apiFor)
   expect(reply).toBe("Hi, yes, I am free next week.")
   expect(ai.prompts[0]).toContain("snippet friend")
-  await expect(composeStoredReply("missing", "ok", config, ai.runner)).rejects.toThrow(/missing/)
+  await expect(composeStoredReply("missing", "ok", config, ai.runner, deps.apiFor)).rejects.toThrow(/missing/)
+})
+
+test("a reply is composed from the full body of the mail, not only its subject and snippet", async () => {
+  const { accountId, gmail, deps } = setUp()
+  gmail.bodies.set("friend", FRIEND_BODY)
+  await syncAccount(deps, accountId)
+  const ai = fakeAi(() => ({ reply: "ว่างครับ วันอังคารหน้าได้ครับ" }))
+  await composeStoredReply("friend", "ว่าง", config, ai.runner, deps.apiFor)
+  expect(ai.prompts[0]).toContain(FRIEND_BODY)
+  expect(ai.prompts[0]).not.toContain("snippet friend")
 })
 
 test("fixtures keep the example composer and gmail uses the AI composer", async () => {
