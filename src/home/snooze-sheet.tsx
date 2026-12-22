@@ -15,7 +15,7 @@ const PARTS = {
   weekday: "flex-1 py-1 text-sm font-normal text-muted-foreground",
   week: "flex w-full",
   day: "flex-1 p-0 text-center",
-  day_button: "aspect-auto h-11 rounded-lg text-base font-medium",
+  day_button: "aspect-auto h-11 min-w-0 rounded-lg text-base font-medium",
   today: "",
   disabled: "",
 }
