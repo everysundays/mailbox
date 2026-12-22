@@ -90,10 +90,8 @@ export function readLastTurn(store: AccountStore) {
   return Number(store.metaByPrefix(AI_STATE_PREFIX).get(LAST_TURN) ?? 0)
 }
 
-export function failedLast<T>(store: AccountStore, items: Array<T>, idOf: (item: T) => string): Array<T> {
-  const failures = store.metaByPrefix(FAILED_PREFIX)
-  const failedAt = (item: T) => Number(failures.get(idOf(item)) ?? 0)
-  return [...items].sort((a, b) => failedAt(a) - failedAt(b))
+export function readFailures(store: AccountStore): Map<string, number> {
+  return new Map([...store.metaByPrefix(FAILED_PREFIX)].map(([itemId, at]) => [itemId, Number(at)]))
 }
 
 export function readAllAccounts<T>(

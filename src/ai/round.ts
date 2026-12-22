@@ -11,10 +11,10 @@ import { DAY_MS, senderName } from "@/mail/gmail-source"
 import type { AiConfig } from "./config"
 import {
   INSIGHT_VERSION,
-  failedLast,
   isCurrentInsight,
   kindOfInsight,
   readAllAccounts,
+  readFailures,
   readInsights,
   readLastTurn,
   readSuggestions,
@@ -50,6 +50,27 @@ function recentSince(deps: AccountDeps) {
   return (deps.now ?? Date.now)() - deps.config.recentDays * DAY_MS
 }
 
+function inTurns<T>(queues: Array<Array<T>>): Array<T> {
+  const turns = Math.max(0, ...queues.map((queue) => queue.length))
+  return Array.from({ length: turns }).flatMap((_, turn) =>
+    queues.flatMap((queue) => queue.slice(turn, turn + 1))
+  )
+}
+
+function newAndFailedInTurns<T extends { id: string }>(
+  store: AccountStore,
+  items: Array<T>
+) {
+  const failures = readFailures(store)
+  const failedAt = ({ id }: T) => failures.get(id) ?? 0
+  return inTurns([
+    items.filter((item) => !failures.has(item.id)),
+    items
+      .filter((item) => failures.has(item.id))
+      .sort((a, b) => failedAt(a) - failedAt(b)),
+  ])
+}
+
 function recentMail(store: AccountStore, since: number) {
   const gone = new Set(store.goneIds())
   return store.messagesSince(since).filter(({ id }) => !gone.has(id))
@@ -60,7 +81,7 @@ function unreadMail(store: AccountStore, since: number, limit: number) {
   const unread = recentMail(store, since).filter(
     (message) => isLive(message) && !isCurrentInsight(read.get(message.id))
   )
-  return failedLast(store, unread, ({ id }) => id).slice(0, limit)
+  return newAndFailedInTurns(store, unread).slice(0, limit)
 }
 
 function unsuggestedSenders(
@@ -86,10 +107,7 @@ function unsuggestedSenders(
         subjects: [...sender.subjects, message.subject],
       })
     })
-  return failedLast(store, [...senders.values()], ({ id }) => id).slice(
-    0,
-    limit
-  )
+  return newAndFailedInTurns(store, [...senders.values()]).slice(0, limit)
 }
 
 function mailTasks(
@@ -145,13 +163,6 @@ function senderTasks(
       )
     },
   }))
-}
-
-function inTurns<T>(queues: Array<Array<T>>): Array<T> {
-  const turns = Math.max(0, ...queues.map((queue) => queue.length))
-  return Array.from({ length: turns }).flatMap((_, turn) =>
-    queues.flatMap((queue) => queue.slice(turn, turn + 1))
-  )
 }
 
 export function storedKindOf(

@@ -175,6 +175,19 @@ test("a mail that history reports as deleted leaves in the same round", async ()
   expect(gmail.calls.slice(mark)).not.toContain("getMessage")
 })
 
+test("a mail that answered 404 and is then reported as deleted is not asked for again", async () => {
+  const gmail = await startedMailbox()
+  gmail.label("a", "STARRED")
+  gmail.messages.delete("a")
+  await syncAccount(depsFor(gmail), accountId)
+  gmail.deleteForGood("a")
+  gmail.onCall = (call) => {
+    if (call === "getMessage") throw answer(500)
+  }
+  expect(await syncAccount(depsFor(gmail), accountId)).toEqual({ kind: "full", fetched: 0, deleted: 1 })
+  expect(stored((store) => store.isFullFetchOpen())).toBe(false)
+})
+
 test("a mail that answers 404 in two rounds leaves, although history never reports it", async () => {
   const gmail = await startedMailbox()
   gmail.label("a", "STARRED")

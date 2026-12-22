@@ -3,7 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { readAiConfig } from "@/ai/config"
-import { readAiState, readInsights } from "@/ai/insights"
+import { readAiState, readInsights, readSuggestions } from "@/ai/insights"
 import { removeAccountFiles } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
@@ -191,6 +191,29 @@ test("mail that always fails does not hold back the mail behind it", async () =>
   expect(readPerAccount()).toEqual([11])
 })
 
+test("after claude was down for a round, the newest mail and senders go first again, before a long backlog", async () => {
+  connect("one", 60)
+  const gmail = mailboxes.get("one") as FakeGmail
+  gmail.messages.forEach((mail, id) =>
+    gmail.messages.set(id, {
+      ...mail,
+      headers: mail.headers.map((header) =>
+        header.name === "From" ? { ...header, value: `${id}@example.test` } : header
+      ),
+    })
+  )
+  await round(0, {}, () => {
+    throw new Error("claude is down")
+  })
+  await round()
+  const [accountId] = listAccountIds(config.accountsDir)
+  const read = withStore(config.dataDir, accountId, (store) => [...readInsights(store).keys()])
+  const senders = withStore(config.dataDir, accountId, (store) => [...readSuggestions(store).keys()])
+  const expected = Array.from({ length: 10 }, (_, index) => [`one-${index}`, `one-${index + 20}`]).flat().sort()
+  expect(read.sort()).toEqual(expected)
+  expect(senders.sort()).toEqual(expected.map((id) => `${id}@example.test`).sort())
+})
+
 test("nothing of an account removed during the reading goes to claude after that, the others go on", async () => {
   connect("one", 4)
   connect("two", 4)
@@ -205,6 +228,7 @@ test("nothing of an account removed during the reading goes to claude after that
   expect(prompts.filter((prompt) => prompt.includes("Subject one-")).length).toBeLessThanOrEqual(2)
   expect(withStore(config.dataDir, kept, readInsights).size).toBe(4)
   expect(withStore(config.dataDir, kept, readAiState)).toBe("ok")
+  expect(lines.join("\n")).not.toContain("AI progress not saved")
 })
 
 test("a mail Gmail answered 404 for is neither read by claude nor trashed until it answers again", async () => {
@@ -222,6 +246,19 @@ test("a mail Gmail answered 404 for is neither read by claude nor trashed until 
   gmail.messages.set("one-0", mail)
   await round()
   expect(gmail.messages.get("one-0")?.labelIds).toContain("TRASH")
+})
+
+test("an unread mail Gmail answered 404 for is left out of the reading", async () => {
+  connect("one", 1)
+  await round(0, {}, () => {
+    throw new Error("claude is down")
+  })
+  const gmail = mailboxes.get("one") as FakeGmail
+  gmail.history = [{ historyId: "101", changedIds: ["one-0"], deletedIds: [] }]
+  gmail.messages.delete("one-0")
+  lines = []
+  expect((await round()).prompts).toEqual([])
+  expect(lines.join("\n")).not.toContain("AI could not")
 })
 
 test("an account that needs a new login asks Gmail for no mail text, and one with a broken token file stops nobody", async () => {
