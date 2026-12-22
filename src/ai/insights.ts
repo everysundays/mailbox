@@ -10,7 +10,7 @@ export interface MailInsight extends Classification {
   version?: number
 }
 
-export const INSIGHT_VERSION = 2
+export const INSIGHT_VERSION = 3
 
 const INSIGHT_PREFIX = "ai_insight:"
 const SUGGESTION_PREFIX = "ai_rule:"

@@ -8,7 +8,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { SUMMARY_MAX_CHARS } from "@/config"
-import { isGuarded, PROTECTED_KINDS, SUSPICIOUS_KIND } from "@/mail/archive"
+import { GOVERNMENT_KIND, isGuarded, PROTECTED_KINDS, SUSPICIOUS_KIND } from "@/mail/archive"
 import { fakeAi } from "./fake-ai"
 
 const THAI_MAIL: AiMail = {
@@ -74,6 +74,15 @@ test("classify returns one of the kinds the app uses and the action", async () =
   const result = await classify(ai.runner, THAI_MAIL)
   expect(result).toEqual({ kind: "ใบเสร็จ", action: "จ่ายบิลภายใน 20 ธ.ค.", suspicious: false })
   expect(PROTECTED_KINDS).toContain(result.kind)
+})
+
+test("the AI is offered every protected kind, and government mail keeps its kind", async () => {
+  const ai = fakeAi(() => ({ kind: GOVERNMENT_KIND, action: "", suspicious: false }))
+  expect((await classify(ai.runner, THAI_MAIL)).kind).toBe(GOVERNMENT_KIND)
+  PROTECTED_KINDS.filter((kind) => kind !== SUSPICIOUS_KIND).forEach((kind) =>
+    expect(ai.prompts[0]).toContain(`"${kind}"`)
+  )
+  expect(ai.prompts[0]).toContain(`"${GOVERNMENT_KIND}" for any other mail from a government office`)
 })
 
 test("classify refuses a kind the app does not know", async () => {

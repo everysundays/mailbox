@@ -7,13 +7,22 @@ import { recordCommand } from "@/gmail/commands"
 import { googleAccountDeps } from "@/gmail/google"
 import { INBOX_LABEL, SENT_LABEL, TRASH_LABEL, UNREAD_LABEL, senderAddress } from "@/gmail/message"
 import { sendReply } from "@/gmail/reply"
-import { ALWAYS_DROP, UNKNOWN_KIND, isGuarded, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
+import {
+  ALWAYS_DROP,
+  UNKNOWN_KIND,
+  isGovernmentAddress,
+  isGuarded,
+  restorableIds,
+  summarizeArchive,
+  trashableIds,
+} from "@/mail/archive"
 import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
-import type { StoredMessage } from "@/gmail/store"
+import type { AccountStore, StoredMessage } from "@/gmail/store"
 import { withStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
+import { saveTrashed } from "@/gmail/trashed"
 import { shortenAsk } from "@/mail/text"
 import { FINANCE_KINDS, findFinanceDocuments, isFinanceKind } from "@/mail/finance"
 import { gmailThreadUrl } from "@/mail/gmail-link"
@@ -45,12 +54,14 @@ export interface MailInsights {
   askOf: (message: StoredMessage) => string
   actionOf: (message: StoredMessage) => string
   suggestedFor: (senderId: string) => SenderRule | undefined
+  isCurrent: (messageId: string) => boolean
 }
 
 export const PLAIN_INSIGHTS: MailInsights = {
   askOf: (message) => message.subject,
   actionOf: () => "",
   suggestedFor: () => undefined,
+  isCurrent: () => true,
 }
 
 interface AccountMail {
@@ -66,7 +77,7 @@ export function senderName(from: string) {
 }
 
 function isInbox(message: StoredMessage) {
-  return message.labels.includes(INBOX_LABEL)
+  return message.labels.includes(INBOX_LABEL) && !message.labels.includes(TRASH_LABEL)
 }
 
 function isBetterUnsubscribeSource(current: StoredMessage, candidate: StoredMessage) {
@@ -249,6 +260,12 @@ export function createGmailSource(
     }))
   }
 
+  const clearableMail = () =>
+    toArchiveMails(archiveMail()).map((mail) => ({
+      ...mail,
+      outdated: isGovernmentAddress(mail.senderId) && !insights.isCurrent(mail.id),
+    }))
+
   const unsubscribeSources = (mails: Array<AccountMail>) => {
     const bySender = new Map<string, Map<string, AccountMail>>()
     mails.forEach((mail) => {
@@ -305,7 +322,7 @@ export function createGmailSource(
   interface Relabel {
     command: Command
     move: Move
-    labelsAfter: (labels: Array<string>) => Array<string>
+    save: (store: AccountStore, message: StoredMessage) => void
   }
 
   interface Moved {
@@ -331,7 +348,7 @@ export function createGmailSource(
         return { moved, failure }
       }
       withStore(config.dataDir, accountId, (store) =>
-        store.upsertMessage({ ...message, labels: step.labelsAfter(message.labels) })
+        step.save(store, message)
       )
       moved.push(message.id)
     }
@@ -350,7 +367,7 @@ export function createGmailSource(
       .filter(({ mine }) => mine.length > 0)
     if (held.length === 0) {
       accountIds().forEach((accountId) =>
-        recordCommand(config.dataDir, accountId, now(), { command: step.command, count: 0 })
+        recordCommand(config.dataDir, accountId, now(), { command: step.command, count: 0, orderedBy: "page" })
       )
       return { moved: [] }
     }
@@ -361,6 +378,7 @@ export function createGmailSource(
       recordCommand(config.dataDir, accountId, now(), {
         command: step.command,
         count: result.moved.length,
+        orderedBy: "page",
         failure: result.failure,
       })
       if (result.failure) return { moved, failure: result.failure }
@@ -378,12 +396,12 @@ export function createGmailSource(
     )
 
   const trashSender = async (senderId: string, { alwaysDrop }: TrashOptions = ALWAYS_DROP): Promise<TrashBatch> => {
-    const ids = trashableIds(toArchiveMails(archiveMail()), senderId)
+    const ids = trashableIds(clearableMail(), senderId)
     const previousRule = ruleOf(senderId)
     const { moved, failure } = await relabel(ids, {
       command: "trash",
       move: (api, id) => api.trashMessage(id),
-      labelsAfter: (labels) => [...labels, TRASH_LABEL],
+      save: saveTrashed,
     })
     if (alwaysDrop) await saveSenderRules([{ senderId, rule: "drop" }])
     const batch: TrashBatch = { senderId, ids: moved, previousRule }
@@ -406,17 +424,18 @@ export function createGmailSource(
   }
 
   const undoTrash = async (batch: TrashBatch) => {
+    restoreRule(batch.senderId, batch.previousRule)
     const { failure } = await relabel(restorableIds(batch, isTrashedOf(batch.senderId)), {
       command: "undo",
       move: (api, id) => api.untrashMessage(id),
-      labelsAfter: (labels) => labels.filter((label) => label !== TRASH_LABEL),
+      save: (store, message) =>
+        store.upsertMessage({ ...message, labels: message.labels.filter((label) => label !== TRASH_LABEL) }),
     })
     if (failure) throw failure
-    restoreRule(batch.senderId, batch.previousRule)
   }
 
   return {
-    archiveSenders: async () => summarizeArchive(toArchiveMails(archiveMail()), unsubscribeLookup()),
+    archiveSenders: async () => summarizeArchive(clearableMail(), unsubscribeLookup()),
     trashSender,
     undoTrash,
     unsubscribe,

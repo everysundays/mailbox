@@ -2,6 +2,7 @@ const HTTP_UNAUTHORIZED = 401
 const HTTP_FORBIDDEN = 403
 const HTTP_NOT_FOUND = 404
 const HTTP_TOO_MANY_REQUESTS = 429
+const USAGE_LIMITS_DOMAIN = "usageLimits"
 const AUTH_ERROR_CODES = new Set([
   "invalid_grant",
   "invalid_token",
@@ -37,6 +38,20 @@ function oauthErrorCode(error: unknown) {
 
 export function isNotFound(error: unknown) {
   return statusOf(error) === HTTP_NOT_FOUND
+}
+
+function errorDomains(error: unknown) {
+  const body = shapeOf(error).response?.data?.error as
+    | { errors?: Array<{ domain?: string }> }
+    | string
+    | undefined
+  return typeof body === "object" ? (body.errors ?? []).map(({ domain }) => domain) : []
+}
+
+export function isRateLimited(error: unknown) {
+  const status = statusOf(error)
+  if (status === HTTP_TOO_MANY_REQUESTS) return true
+  return status === HTTP_FORBIDDEN && errorDomains(error).includes(USAGE_LIMITS_DOMAIN)
 }
 
 export function authFailureReason(error: unknown): string | undefined {

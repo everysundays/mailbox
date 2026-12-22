@@ -95,7 +95,7 @@ test("a reply goes from the receiving account, in the same thread, with exactly 
   expect(head).toContain(`Subject: ${encodeHeaderText("Re: นัดกินข้าว")}`)
   expect(body).toBe(SHOWN_DRAFT.replace("\n", "\r\n"))
   expect(log()).toEqual([
-    { time: NOW, accountId: expect.any(String), command: "reply", count: 1, result: "ok" },
+    { time: NOW, accountId: expect.any(String), command: "reply", count: 1, result: "ok", orderedBy: "page" },
   ])
 })
 
@@ -104,6 +104,21 @@ test("a reply goes to Reply-To when the mail has one", async () => {
   const { source } = await connected()
   await source.sendReply("p", "ok")
   expect(decoded(gmail.sent[0].raw).head).toContain("To: desk@example.test")
+})
+
+test.each([
+  ["two addresses", "Poster <poster@example.test>, List <everyone@example.test>"],
+  ["two bare addresses", "poster@example.test, everyone@example.test"],
+  ["an address in a comment", "Poster <poster@example.test> (via <everyone@example.test>)"],
+  ["a bare address and a comment", "poster@example.test (<everyone@example.test>)"],
+  ["a bare address and a quoted text", 'poster@example.test "<everyone@example.test>"'],
+  ["an address inside the name", '"List <everyone@example.test>" <poster@example.test>'],
+  ["an angle that never closes", "Poster <poster@example.test, List <everyone@example.test>"],
+])("a reply goes only to the first address of a Reply-To with %s", async (_case, value) => {
+  gmail.messages.set("p", friendMail([{ name: "Reply-To", value }]))
+  const { source } = await connected()
+  await source.sendReply("p", "ok")
+  expect(decoded(gmail.sent[0].raw).head.split("\r\n")).toContain("To: poster@example.test")
 })
 
 test("header values built for a reply never carry a line break", () => {
