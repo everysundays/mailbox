@@ -4,7 +4,7 @@ import type { GmailConfig } from "./config"
 import { authFailureReason, causeChain } from "./errors"
 import type { OAuthClient } from "./oauth"
 import type { AccountStore } from "./store"
-import { AccountStore as Store, databasePath } from "./store"
+import { AccountStore as Store, databaseFiles } from "./store"
 import type { SyncResult } from "./sync"
 import { syncMessages } from "./sync"
 import type { StoredTokens } from "./tokens"
@@ -87,5 +87,7 @@ export function removeAccountFiles(config: GmailConfig, accountId: string) {
     throw new Error(`No connected account ${accountId}`)
   }
   rmSync(tokenFilePath(config.accountsDir, accountId))
-  rmSync(databasePath(config.dataDir, accountId), { force: true })
+  databaseFiles(config.dataDir, accountId).forEach((file) =>
+    rmSync(file, { force: true })
+  )
 }

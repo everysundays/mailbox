@@ -6,6 +6,7 @@ import type { UnsubscribeStatus } from "@/unsubscribe/model"
 
 const DATA_DIR_MODE = 0o700
 const DATABASE_EXTENSION = ".sqlite"
+const DATABASE_FILE_SUFFIXES = ["", "-wal", "-shm"]
 const HISTORY_ID_KEY = "history_id"
 const AUTH_ERROR_KEY = "auth_error"
 const SYNC_ERROR_KEY = "sync_error"
@@ -136,6 +137,11 @@ function fromRow(row: MessageRow): StoredMessage {
 
 export function databasePath(dataDir: string, accountId: string) {
   return path.join(dataDir, `${accountId}${DATABASE_EXTENSION}`)
+}
+
+export function databaseFiles(dataDir: string, accountId: string) {
+  const file = databasePath(dataDir, accountId)
+  return DATABASE_FILE_SUFFIXES.map((suffix) => `${file}${suffix}`)
 }
 
 export class AccountStore {

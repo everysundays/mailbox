@@ -4,7 +4,7 @@ import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
-import { AccountStore, databasePath } from "@/gmail/store"
+import { AccountStore, databaseFiles, databasePath } from "@/gmail/store"
 import { accountIdFor, listAccountIds, saveAccountFile, tokenFilePath } from "@/gmail/tokens"
 import { createGmailSource } from "@/mail/gmail-source"
 import { validateAccountId } from "@/mail/gmail-remote"
@@ -55,6 +55,17 @@ test("removing an account deletes only its token file and database and calls no 
   expect(listAccountIds(config.accountsDir)).toEqual([work])
   expect((await source().accounts()).map((a) => a.address)).toEqual([WORK])
   expect(gmailCalls).toBe(0)
+})
+
+test("removing an account while the worker has its database open leaves none of its mail on disk", async () => {
+  const home = connected(HOME)
+  const worker = new AccountStore(config.dataDir, home)
+  worker.setSenderRule("shop@example.com", "keep")
+  const stored = databaseFiles(config.dataDir, home)
+  expect(stored.map(existsSync)).toEqual([true, true, true])
+  await source().removeAccount(home)
+  worker.close()
+  expect(stored.map(existsSync)).toEqual([false, false, false])
 })
 
 test("an account id that is not connected is refused and no file is deleted", async () => {

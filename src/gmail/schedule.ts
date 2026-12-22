@@ -252,11 +252,18 @@ async function runAccount(
   }
 }
 
-function recordHeartbeat(deps: ScheduleDeps, accountIds: Array<string>) {
-  const at = (deps.now ?? Date.now)()
-  accountIds.forEach((accountId) =>
-    withStore(deps.config.dataDir, accountId, (store) => store.setHeartbeatAt(at))
-  )
+function recordHeartbeat(deps: ScheduleDeps, accountId: string) {
+  const { accountsDir, dataDir } = deps.config
+  if (!listAccountIds(accountsDir).includes(accountId)) return
+  try {
+    withStore(dataDir, accountId, (store) =>
+      store.setHeartbeatAt((deps.now ?? Date.now)())
+    )
+  } catch (error) {
+    ;(deps.log ?? console.log)(
+      `account ${accountId}: no heartbeat: ${causeChain(error)}`
+    )
+  }
 }
 
 let roundRunning = false
@@ -274,11 +281,10 @@ export async function runRound(deps: ScheduleDeps): Promise<RoundResult> {
     if (blocked) return skipped(deps, blocked)
     try {
       const accounts: AccountOutcome[] = []
-      const accountIds = listAccountIds(deps.config.accountsDir)
-      for (const accountId of accountIds) {
+      for (const accountId of listAccountIds(deps.config.accountsDir)) {
         accounts.push(await runAccount(deps, accountId))
+        recordHeartbeat(deps, accountId)
       }
-      recordHeartbeat(deps, accountIds)
       return { state: "done", accounts }
     } finally {
       releaseLock(deps)

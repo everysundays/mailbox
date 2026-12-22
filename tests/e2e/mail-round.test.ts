@@ -1,97 +1,111 @@
-import { mkdtempSync, rmSync } from "node:fs"
-import os from "node:os"
+import { execFile } from "node:child_process"
 import path from "node:path"
+import { promisify } from "node:util"
 import { afterAll, beforeAll, expect, test } from "vitest"
 import { readInsights } from "@/ai/insights"
-import { readAiConfig } from "@/ai/config"
-import { workerDeps } from "@/ai/worker"
 import { BASE_PATH } from "@/base-path"
-import type { GmailConfig } from "@/gmail/config"
-import { readGmailConfig } from "@/gmail/config"
-import { runRound } from "@/gmail/schedule"
 import { withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
-import { fakeAi } from "../ai/fake-ai"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
 import { getRaw, startServer } from "../web/served-files"
+import { launchdEnv, makeAppFolder } from "./app-folder"
+import { serveGmail } from "./gmail-server"
 
+const run = promisify(execFile)
 const MS_PER_MINUTE = 60_000
 const HEARTBEAT_MAX_AGE_MS = 20 * MS_PER_MINUTE
-const MAIL_ID = "new-mail"
-const SUMMARY = "ขอนัดคุยเรื่องเวิร์กช็อปวันอังคาร"
-const BODY = "ว่างคุยเรื่องเวิร์กช็อปวันอังคารหน้าไหมครับ"
+const SHOP = "news@shop.example.test"
+const FRIEND = "friend@example.test"
 
-let root: string
-let config: GmailConfig
-let accountId: string
-let server: Awaited<ReturnType<typeof startServer>> | undefined
+const gmail = new FakeGmail()
+const folder = makeAppFolder({
+  GOOGLE_CLIENT_ID: "fake-id",
+  GOOGLE_CLIENT_SECRET: "fake-secret",
+  GOOGLE_REDIRECT_URI: "http://127.0.0.1/callback",
+  MAILBOX_SOURCE: "gmail",
+})
+const dataDir = path.join(folder.root, "data")
+const accountId = accountIdFor(FAKE_ADDRESS)
 
-function newMail() {
-  return fakeMessage(MAIL_ID, {
-    internalDate: String(Date.now() - MS_PER_MINUTE),
-    headers: [
-      { name: "From", value: "Friend <friend@example.test>" },
-      { name: "Subject", value: "Workshop" },
-    ],
-  })
-}
+let fake: Awaited<ReturnType<typeof serveGmail>>
+let web: Awaited<ReturnType<typeof startServer>> | undefined
 
-function answerFor(prompt: string) {
-  if (prompt.includes("Suggest a rule")) return { rule: "keep" }
-  if (prompt.includes("Say in Thai")) return { summary: SUMMARY }
-  return { kind: "คน", action: "", suspicious: false }
-}
-
-async function runWorkerRound() {
-  const gmail = new FakeGmail([newMail()])
-  gmail.bodies.set(MAIL_ID, BODY)
-  const ai = fakeAi(answerFor)
-  const deps = workerDeps(
-    { config, apiFor: () => gmail },
-    ai.runner,
-    readAiConfig({}),
-    () => undefined
+function receive(id: string, from: string, kind: string, summary: string, labelIds = ["INBOX"]) {
+  gmail.messages.set(
+    id,
+    fakeMessage(id, {
+      labelIds,
+      internalDate: String(Date.now() - MS_PER_MINUTE),
+      headers: [
+        { name: "From", value: `${id} <${from}>` },
+        { name: "Subject", value: `Subject ${id}` },
+      ],
+    })
   )
-  return runRound(deps)
+  gmail.bodies.set(id, `kind-is-${kind} summary-is-${summary}`)
+}
+
+async function round() {
+  const { stdout } = await run("npm", ["run", "sync:once"], {
+    cwd: folder.root,
+    env: launchdEnv(folder.home, fake.port),
+  })
+  return stdout
+}
+
+async function mailPage() {
+  const page = await getRaw(web?.port ?? 0, `${BASE_PATH}/`)
+  expect(page.status).toBe(200)
+  return page.body
 }
 
 beforeAll(async () => {
-  root = mkdtempSync(path.join(os.tmpdir(), "mailbox-e2e-"))
-  const dirs = {
-    MAILBOX_ACCOUNTS_DIR: path.join(root, "accounts"),
-    MAILBOX_DATA_DIR: path.join(root, "data"),
-  }
-  config = readGmailConfig(dirs)
-  accountId = accountIdFor(FAKE_ADDRESS)
-  saveAccountFile(config.accountsDir, {
+  fake = await serveGmail(gmail)
+  saveAccountFile(path.join(folder.root, "accounts"), {
     accountId,
     emailAddress: FAKE_ADDRESS,
     tokens: { access_token: "fake-access" },
   })
-  expect((await runWorkerRound()).state).toBe("done")
-  server = await startServer("npm", () => ["start"], {
-    ...dirs,
-    HOST: "127.0.0.1",
-    MAILBOX_SOURCE: "gmail",
+  withStore(dataDir, accountId, (store) => store.setSenderRule(SHOP, "drop"))
+})
+
+afterAll(() => {
+  web?.stop()
+  fake.stop()
+  folder.remove()
+})
+
+test("the worker reads its settings from the app folder and a round stores summary and heartbeat", async () => {
+  receive("workshop", FRIEND, "คน", "ชวนคุยเวิร์กช็อป")
+  receive("sale", SHOP, "โฆษณา", "ลดราคา")
+  receive("receipt", SHOP, "ใบเสร็จ", "ใบเสร็จร้าน")
+  receive("unreadable", SHOP, "ไม่รู้จัก", "อ่านไม่ออก")
+
+  expect(await round()).toContain("round done")
+
+  withStore(dataDir, accountId, (store) => {
+    expect(readInsights(store).get("workshop")?.summary).toBe("ชวนคุยเวิร์กช็อป")
+    expect(Date.now() - (store.heartbeatAt() ?? 0)).toBeLessThan(HEARTBEAT_MAX_AGE_MS)
   })
 }, 60_000)
 
-afterAll(() => {
-  server?.stop()
-  rmSync(root, { recursive: true, force: true })
+test("the round trashes only the advert of the always delete sender", () => {
+  const trashed = [...gmail.messages.values()].filter((mail) => mail.labelIds.includes("TRASH"))
+  expect(trashed.map((mail) => mail.id)).toEqual(["sale"])
 })
 
-test("one worker round stores the new mail's summary and a fresh heartbeat", () => {
-  withStore(config.dataDir, accountId, (store) => {
-    expect(readInsights(store).get(MAIL_ID)?.summary).toBe(SUMMARY)
-    expect(Date.now() - (store.heartbeatAt() ?? 0)).toBeLessThan(
-      HEARTBEAT_MAX_AGE_MS
-    )
-  })
-})
+test("the built app shows the summary, and mail that came while it was closed after the next round", async () => {
+  web = await startServer(
+    "npm",
+    () => ["start"],
+    { ...launchdEnv(folder.home, fake.port), HOST: "127.0.0.1" },
+    folder.root
+  )
+  expect(await mailPage()).toContain("ชวนคุยเวิร์กช็อป")
 
-test("the built app shows the summary on the mail page", async () => {
-  const page = await getRaw(server?.port ?? 0, `${BASE_PATH}/`)
-  expect(page.status).toBe(200)
-  expect(page.body).toContain(SUMMARY)
-})
+  receive("later", FRIEND, "คน", "เลื่อนนัดเป็นวันศุกร์")
+  gmail.history = [{ historyId: "101", changedIds: ["later"], deletedIds: [] }]
+  expect(await mailPage()).not.toContain("เลื่อนนัดเป็นวันศุกร์")
+  await round()
+  expect(await mailPage()).toContain("เลื่อนนัดเป็นวันศุกร์")
+}, 60_000)

@@ -9,14 +9,14 @@ import { spawnSync } from "node:child_process"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
-import { syncAccount } from "@/gmail/accounts"
+import { removeAccountFiles, syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import type { KindOf, ScheduleDeps } from "@/gmail/schedule"
 import { intervalMs, runRound, senderRulesStep } from "@/gmail/schedule"
 import { PROTECTED_KINDS } from "@/mail/archive"
-import { withStore } from "@/gmail/store"
-import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
+import { databasePath, withStore } from "@/gmail/store"
+import { accountIdFor, listAccountIds, saveAccountFile } from "@/gmail/tokens"
 import { FakeGmail, fakeMessage } from "./fake-gmail"
 
 const SHOP_SENDER = "news@shop.example.test"
@@ -141,6 +141,36 @@ test("every finished round leaves a heartbeat for each account, a broken one inc
     withStore(config.dataDir, accountId, (store) => store.heartbeatAt())
   )
   expect(heartbeats).toEqual([roundAt, roundAt])
+})
+
+test("the heartbeat of an account does not wait for the accounts after it", async () => {
+  connect(WORKING)
+  connect(BROKEN)
+  const [first] = listAccountIds(config.accountsDir)
+  const seen: Array<number | undefined> = []
+  await runRound(
+    deps({
+      now: () => 5,
+      syncOne: async () => {
+        seen.push(withStore(config.dataDir, first, (store) => store.heartbeatAt()))
+        return undefined
+      },
+    })
+  )
+  expect(seen).toEqual([undefined, 5])
+})
+
+test("an account removed during its round does not get a new database", async () => {
+  const removed = connect(WORKING)
+  await runRound(
+    deps({
+      syncOne: async () => {
+        removeAccountFiles(config, removed)
+        return undefined
+      },
+    })
+  )
+  expect(existsSync(databasePath(config.dataDir, removed))).toBe(false)
 })
 
 test("a skipped round leaves no heartbeat", async () => {

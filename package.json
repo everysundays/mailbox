@@ -13,6 +13,7 @@
     "check": "prettier --check \"**/*.{ts,tsx,js,jsx}\"",
     "sync:loop": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.production --env-file-if-exists=.env.production.local --import tsx scripts/sync.ts",
     "sync:once": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.production --env-file-if-exists=.env.production.local --import tsx scripts/sync.ts --once",
+    "demo": "tsx scripts/demo.ts",
     "service:install": "tsx scripts/service.ts install",
     "service:uninstall": "tsx scripts/service.ts uninstall",
     "web:install": "tsx scripts/service.ts install web",
