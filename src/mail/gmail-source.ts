@@ -6,7 +6,7 @@ import type { GmailConfig } from "@/gmail/config"
 import type { Command } from "@/gmail/commands"
 import { recordCommand } from "@/gmail/commands"
 import { googleAccountDeps } from "@/gmail/google"
-import { INBOX_LABEL, SENT_LABEL, TRASH_LABEL, UNREAD_LABEL, senderAddress } from "@/gmail/message"
+import { INBOX_LABEL, SENT_LABEL, TRASH_LABEL, UNREAD_LABEL, onlySender, senderAddress } from "@/gmail/message"
 import { sendReply } from "@/gmail/reply"
 import { dropCandidates, senderRulesStep } from "@/gmail/schedule"
 import {
@@ -22,13 +22,21 @@ import {
 import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
+import { rememberReturnDay, returnDays } from "@/gmail/snoozed"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
-import { movedAccounts, saveSenderRules as storeRules, senderRules, withStore } from "@/gmail/store"
+import {
+  movedAccounts,
+  saveSenderRules as storeRules,
+  senderRules,
+  withExistingStore,
+  withStore,
+} from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 import { saveTrashed } from "@/gmail/trashed"
 import { shortenAsk } from "@/mail/text"
 import { FINANCE_KINDS, findFinanceDocuments, isFinanceKind } from "@/mail/finance"
 import { gmailThreadUrl } from "@/mail/gmail-link"
+import { checkReturnDay, isOnPage } from "@/mail/snooze"
 import type {
   Account,
   DroppedSender,
@@ -45,6 +53,7 @@ import type {
 import { parseListUnsubscribe } from "@/unsubscribe/headers"
 import { isUnsubscribed, senderMailbox } from "@/unsubscribe/model"
 import type {
+  FailReason,
   SenderMailbox,
   SenderUnsubscribe,
   UnsubscribeOutcome,
@@ -141,17 +150,28 @@ export function createGmailSource(
   const recentMail = () =>
     allMail().filter((mail) => mail.message.date >= recentSince())
 
-  const unansweredMail = (): Array<AccountMail> =>
+  const mailOnPage = (): Array<AccountMail> =>
     accountIds().flatMap((accountId) => {
       const address = addressOf(accountId)
       return withStore(config.dataDir, accountId, (store) => {
-        const messages = store.messagesSince(recentSince())
+        const messages = store.messagesSince(0)
         const isAnswered = answeredCheck(store, messages)
+        const days = returnDays(store)
         return messages
+          .filter(({ id, date }) => isOnPage(date, days.get(id), recentSince(), now()))
           .filter((message) => !isAnswered(message))
           .map((message) => ({ accountId, address, message }))
       })
     })
+
+  const snooze = async (mailId: string, returnDay: string) => {
+    checkReturnDay(returnDay, now())
+    const holder = accountIds().find((accountId) =>
+      withStore(config.dataDir, accountId, (store) => store.messageById(mailId) !== undefined)
+    )
+    if (!holder) throw new Error(`mail ${mailId} is not in any connected account`)
+    withExistingStore(config.dataDir, holder, (store) => rememberReturnDay(store, mailId, returnDay))
+  }
 
   const toAccount = (accountId: string): Account => {
     const status = accountStatus(config, accountId, now())
@@ -365,28 +385,32 @@ export function createGmailSource(
       )
     )
 
-  const refusal = (mails: Array<AccountMail>, mailbox: SenderMailbox): UnsubscribeOutcome => {
-    const isUnknown = mails
-      .filter(({ address, message }) => address === mailbox.account && isLive(message))
-      .every(({ message }) => readKindOf(message) === UNKNOWN_KIND)
-    return {
-      account: mailbox.account,
-      way: mailbox.way,
-      status: { state: "failed", at: now(), reason: isUnknown ? "unknown-kind" : "guarded" },
-    }
+  const isFromOnly = (senderId: string) => (mail: AccountMail) => onlySender(mail.message.sender) === senderId
+
+  const mayUnsubscribeBy = (senderId: string, mails: Array<AccountMail>) => {
+    if (mails.some(({ message }) => kindOf(message) === SUSPICIOUS_KIND)) return []
+    const guarded = toArchiveMails(mails).map((mail, i) => isGuarded({ ...mail, kind: readKindOf(mails[i].message) }))
+    return mails.filter((_, i) => !guarded[i]).filter(isFromOnly(senderId))
   }
 
-  const unsubscribeDropped = async (senderId: string, mails: Array<AccountMail>, toTrash: Set<string>) => {
-    const isSuspicious = mails.some(({ message }) => kindOf(message) === SUSPICIOUS_KIND)
-    const free = isSuspicious ? [] : mails.filter(({ message }) => toTrash.has(message.id))
+  const refusalReason = (senderId: string, mails: Array<AccountMail>): FailReason => {
+    if (!mails.some(isFromOnly(senderId))) return "unclear-sender"
+    return mails.every(({ message }) => readKindOf(message) === UNKNOWN_KIND) ? "unknown-kind" : "guarded"
+  }
+
+  const unsubscribeDropped = async (senderId: string, mails: Array<AccountMail>) => {
+    const refused = ({ account, way }: SenderMailbox): UnsubscribeOutcome => {
+      const reason = refusalReason(senderId, mails.filter(({ address }) => address === account))
+      return { account, way, status: { state: "failed", at: now(), reason } }
+    }
+    const free = mayUnsubscribeBy(senderId, mails)
     const usable = new Map(mailboxLookup(free)(senderId).map((mailbox) => [mailbox.account, mailbox]))
     const mailboxes = mailboxLookup(mails)(senderId).map((mailbox) => usable.get(mailbox.account) ?? mailbox)
     const isOpen = (mailbox: SenderMailbox) => usable.has(mailbox.account) || isUnsubscribed(mailbox)
     const open = mailboxes.filter(isOpen)
     const accounts = open.map(({ account }) => account)
     const ran = await runUnsubscribe({ guarded: false, mailboxes: open }, { senderId, accounts }, post, now())
-    const refused = mailboxes.filter((mailbox) => !isOpen(mailbox)).map((mailbox) => refusal(mails, mailbox))
-    const outcomes = [...ran, ...refused]
+    const outcomes = [...ran, ...mailboxes.filter((mailbox) => !isOpen(mailbox)).map(refused)]
     recordUnsubscribe(senderId, outcomes)
     return outcomes
   }
@@ -407,7 +431,7 @@ export function createGmailSource(
     void trashDropped(senderId).catch((cause: unknown) =>
       console.error(new Error("dropped mail waits for the next round", { cause }))
     )
-    return { outcomes: await unsubscribeDropped(senderId, mails, toTrash), kept }
+    return { outcomes: await unsubscribeDropped(senderId, mails), kept }
   }
 
   type Move = (api: ReturnType<GmailApiFactory>, id: string) => Promise<void>
@@ -534,7 +558,7 @@ export function createGmailSource(
       const known = rules()
       const isPerson = ({ message }: AccountMail) =>
         isPersonal(message) || known.get(senderAddress(message.sender)) === "person"
-      return unansweredMail()
+      return mailOnPage()
         .filter((mail) => isInbox(mail.message) && isPerson(mail))
         .map(toPerson)
     },
@@ -553,5 +577,6 @@ export function createGmailSource(
     saveSenderRules,
     dropSender,
     sendReply: (mailId, body) => sendReply({ config, apiFor, now }, mailId, body),
+    snooze,
   }
 }

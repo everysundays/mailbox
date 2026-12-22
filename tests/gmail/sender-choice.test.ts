@@ -11,6 +11,7 @@ import { senderRules, withStore } from "@/gmail/store"
 import type { StoredTokens } from "@/gmail/tokens"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { SUSPICIOUS_KIND, UNKNOWN_KIND } from "@/mail/archive"
+import { thaiDay } from "@/mail/day"
 import { validateRuleChoices, validateSenderId } from "@/mail/gmail-remote"
 import { createGmailSource } from "@/mail/gmail-source"
 import { OneClickError } from "@/unsubscribe/one-click-error"
@@ -163,6 +164,15 @@ test("a sender chosen as a person shows as cards, also mail that comes later, an
   expect(post).not.toHaveBeenCalled()
 })
 
+test("the card of a sender chosen as a person can be put off to another day", async () => {
+  put(HOME, "first")
+  await sync()
+  const { source } = openSource()
+  await source.saveSenderRules([{ senderId: NEWS, rule: "person" }])
+  await source.snooze("first", thaiDay(Date.now() + 48 * HOUR_MS))
+  expect(await source.peopleMails()).toEqual([])
+})
+
 test("a kept sender is not trashed, not unsubscribed and not asked again", async () => {
   put(HOME, "first")
   await sync()
@@ -270,7 +280,18 @@ test("mail with two senders gives no link to unsubscribe, stays and is counted",
   const { outcomes, kept } = await source.dropSender(NEWS)
   expect(kept).toBe(1)
   expect(post).not.toHaveBeenCalled()
-  expect(outcomes).toMatchObject([{ status: { state: "failed" } }])
+  expect(outcomes).toMatchObject([{ status: { state: "failed", reason: "unclear-sender" } }])
+})
+
+test("an account whose mail of the sender is already in the trash is unsubscribed too", async () => {
+  put(HOME, "advert")
+  put(WORK, "deleted-by-hand", { labelIds: ["TRASH"] })
+  await sync()
+  const { source, post } = openSource()
+  const { outcomes, kept } = await source.dropSender(NEWS)
+  expect(kept).toBe(0)
+  expect(outcomes.map(({ status }) => status.state)).toEqual(["unsubscribed", "unsubscribed"])
+  expect(post.mock.calls.flat().sort()).toEqual([unsubscribeUrl(HOME), unsubscribeUrl(WORK)])
 })
 
 test("a sender with no address can be opened and decided, and other dropped senders are left to the worker", async () => {

@@ -18,14 +18,16 @@ function needsNote({ outcomes, kept }: DroppedSender) {
 }
 
 export function useNewSenders(
-  initial: Array<NewSender>,
+  listed: Array<NewSender>,
   source: MailSource,
   onPerson: (mailIds: Array<string>) => Promise<void>
 ) {
-  const [senders, setSenders] = useState(initial)
+  const [decided, setDecided] = useState<Array<string>>([])
   const [open, setOpen] = useState<OpenSender>()
   const [running, setRunning] = useState<SenderChoice>()
   const [note, setNote] = useState<ChoiceNote>()
+
+  const senders = listed.filter(({ id }) => !decided.includes(id))
 
   const show = (next: OpenSender) => setOpen((current) => (current?.id === next.id ? next : current))
 
@@ -52,7 +54,7 @@ export function useNewSenders(
       const dropped = await save(sender.id, choice)
       setNote(dropped && needsNote(dropped) ? { senderName: sender.name, dropped } : undefined)
       if (choice === "person") await onPerson(open?.mails?.map((mail) => mail.id) ?? [])
-      setSenders((list) => list.filter((s) => s.id !== sender.id))
+      setDecided((ids) => [...ids, sender.id])
       setOpen((current) => (current?.id === sender.id ? undefined : current))
     } catch (cause) {
       setNote({ senderName: sender.name })

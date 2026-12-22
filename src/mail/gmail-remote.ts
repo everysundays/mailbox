@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start"
 import { ALWAYS_DROP } from "@/mail/archive"
 import type { TrashBatch, TrashOptions } from "@/mail/archive"
+import { isDay } from "@/mail/day"
 import { SENDER_RULES } from "@/mail/source"
 import type {
   FinanceQuery,
@@ -52,6 +53,18 @@ export function validateReply(input: unknown) {
     )
   }
   return { mailId: reply.mailId, body: reply.body }
+}
+
+export function validateSnooze(input: unknown) {
+  const request = input as { mailId?: unknown; returnDay?: unknown } | null
+  if (
+    typeof request?.mailId !== "string" ||
+    request.mailId.length === 0 ||
+    !isDay(request.returnDay)
+  ) {
+    throw new Error("Putting a mail off needs { mailId, returnDay: YYYY-MM-DD }")
+  }
+  return { mailId: request.mailId, returnDay: request.returnDay }
 }
 
 export interface TrashRequest extends TrashOptions {
@@ -195,6 +208,11 @@ const sendReplyFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) =>
     (await gmailSource()).sendReply(data.mailId, data.body)
   )
+const snoozeFn = createServerFn({ method: "POST" })
+  .validator(validateSnooze)
+  .handler(async ({ data }) =>
+    (await gmailSource()).snooze(data.mailId, data.returnDay)
+  )
 
 export const gmailRemoteSource: MailSource = {
   accounts: () => accountsFn(),
@@ -209,6 +227,7 @@ export const gmailRemoteSource: MailSource = {
   saveSenderRules: (rules) => saveRulesFn({ data: rules }),
   dropSender: (senderId) => dropSenderFn({ data: senderId }),
   sendReply: (mailId, body) => sendReplyFn({ data: { mailId, body } }),
+  snooze: (mailId, returnDay) => snoozeFn({ data: { mailId, returnDay } }),
   archiveSenders: () => archiveSendersFn(),
   trashSender: (senderId, options = ALWAYS_DROP) =>
     trashSenderFn({ data: { senderId, ...options } }),

@@ -22,6 +22,22 @@ export function formatDay(date: Date): string {
   return `${weekday}${WEEKDAY_MARK} ${formatDate(date)}`
 }
 
+function pickerPartOf(date: Date, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(DISPLAY_LOCALE, options).format(date)
+}
+
+export function formatPickerWeekday(date: Date): string {
+  return pickerPartOf(date, { weekday: "narrow" })
+}
+
+export function formatPickerMonth(date: Date): string {
+  return pickerPartOf(date, { month: "long", year: "numeric" })
+}
+
+export function formatPickerDay(date: Date): string {
+  return pickerPartOf(date, { dateStyle: "full" })
+}
+
 export function formatCount(n: number): string {
   return n.toLocaleString(DISPLAY_LOCALE)
 }

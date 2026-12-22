@@ -105,6 +105,7 @@ export interface MailSource {
   saveSenderRules: (rules: Array<SenderRuleChoice>) => Promise<void>
   dropSender: (senderId: string) => Promise<DroppedSender>
   sendReply: (mailId: string, body: string) => Promise<void>
+  snooze: (mailId: string, returnDay: string) => Promise<void>
   archiveSenders: () => Promise<ArchiveSummary>
   trashSender: (senderId: string, options?: TrashOptions) => Promise<TrashBatch>
   undoTrash: (batch: TrashBatch) => Promise<void>

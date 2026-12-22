@@ -70,12 +70,11 @@ test("a long sender opens with ten mails and the rest on a button", async () => 
 
 test("บุคคล takes the sender off the list and shows its mail as person cards", async () => {
   const source = await renderHome()
-  fireEvent.click(screen.getAllByRole("button", { name: "ไว้ทีหลัง" })[0])
   await open("สมชาย ใจดี")
   fireEvent.click(button("บุคคล"))
   await waitFor(() => expect(screen.getByRole("heading", { name: "ผู้ส่งใหม่ 2" })).toBeTruthy())
   expect(source.rules).toEqual([{ senderId: "n3", rule: "person" }])
-  expect(screen.getAllByTestId("person-card")).toHaveLength(3)
+  expect(screen.getAllByTestId("person-card")).toHaveLength(4)
   expect(screen.getAllByText("สมชาย ใจดี")).toHaveLength(2)
   expect(screen.queryByRole("status")).toBeNull()
 })

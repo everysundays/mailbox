@@ -14,6 +14,7 @@ const WAYS: Record<UnsubscribeWay, string> = {
 const REASONS: Record<FailReason, string> = {
   guarded: "ผู้ส่งในกลุ่มที่กันไว้",
   "unknown-kind": "ยังไม่รู้ว่าเป็นเมลชนิดไหน",
+  "unclear-sender": "ที่อยู่ผู้ส่งไม่ชัด",
   "no-way": "ผู้ส่งไม่มีทางให้ยกเลิก",
   "unsafe-url": "ลิงก์ยกเลิกไม่ปลอดภัย",
   "blocked-host": "ลิงก์ยกเลิกไม่ปลอดภัย",
