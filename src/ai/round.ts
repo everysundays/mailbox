@@ -1,7 +1,7 @@
 import type { AccountDeps } from "@/gmail/accounts"
 import { causeChain } from "@/gmail/errors"
 import { SENT_LABEL, TRASH_LABEL, senderAddress } from "@/gmail/message"
-import type { KindOf, RulesStep } from "@/gmail/schedule"
+import type { KindOf, ReadingStep, RulesStep } from "@/gmail/schedule"
 import { recordHeartbeat, senderRulesStep } from "@/gmail/schedule"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
 import { withExistingStore } from "@/gmail/store"
@@ -133,10 +133,17 @@ export function storedKindOf(dataDir: string, accountIds: Array<string>): KindOf
   return (message) => kindOfInsight(insights.get(message.id))
 }
 
-export function aiRulesStep(runner: AiRunner, config: AiConfig, log: Log): RulesStep {
+export function aiReadingStep(runner: AiRunner, config: AiConfig, log: Log): ReadingStep {
   return async (deps, accountId) => {
     await readNewMail(runner, deps, accountId, config.mailsPerRound, log)
     await suggestNewSenderRules(runner, deps, accountId, config.mailsPerRound, log)
+  }
+}
+
+export function aiRulesStep(runner: AiRunner, config: AiConfig, log: Log): RulesStep {
+  const readStored = aiReadingStep(runner, config, log)
+  return async (deps, accountId) => {
+    await readStored(deps, accountId)
     const kindOf = storedKindOf(deps.config.dataDir, [accountId])
     return senderRulesStep(kindOf, log)(deps, accountId)
   }

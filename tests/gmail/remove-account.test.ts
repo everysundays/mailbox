@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, beforeEach, expect, test } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
@@ -11,7 +11,7 @@ import { accountIdFor, listAccountIds, saveAccountFile, tokenFilePath } from "@/
 import { createGmailSource } from "@/mail/gmail-source"
 import { validateAccountId } from "@/mail/gmail-remote"
 import { FakeGmail, fakeMessage } from "./fake-gmail"
-import { countRows, movedRows, writeLegacyFile } from "./legacy-files"
+import { countRows, legacyBytes, movedRows, writeLegacyFile, writeLegacyFileOfKilledProcess } from "./legacy-files"
 
 const NOW = Date.UTC(2026, 11, 18)
 const HOME = "home@example.com"
@@ -30,7 +30,10 @@ beforeEach(() => {
   gmailCalls = 0
 })
 
-afterEach(() => rmSync(root, { recursive: true, force: true }))
+afterEach(() => {
+  vi.restoreAllMocks()
+  rmSync(root, { recursive: true, force: true })
+})
 
 function connected(emailAddress: string) {
   const accountId = accountIdFor(emailAddress)
@@ -90,6 +93,38 @@ test("removing an account deletes only its token file and its rows and calls no 
   expect(listAccountIds(config.accountsDir)).toEqual([work])
   expect((await source().accounts()).map((a) => a.address)).toEqual([WORK])
   expect(gmailCalls).toBe(0)
+})
+
+test("removing an account deletes its own old file, so its mail and rule cannot come back, and no other old file", async () => {
+  const [home, work] = [HOME, WORK].map(accountIdFor)
+  writeLegacyFileOfKilledProcess(config.dataDir, home)
+  writeLegacyFile(config.dataDir, work)
+  const { [`${home}.sqlite`]: _, [`${home}.sqlite-wal`]: wal, ...others } = legacyBytes(config.dataDir)
+  expect(wal).toBeDefined()
+  connected(HOME)
+  connected(WORK)
+  await source().removeAccount(home)
+  expect(readdirSync(config.dataDir).filter((name) => name.startsWith(home))).toEqual([])
+  expect(legacyBytes(config.dataDir)).toEqual(others)
+  readdirSync(config.dataDir)
+    .filter((name) => name.startsWith("mailbox.sqlite"))
+    .forEach((name) => rmSync(path.join(config.dataDir, name)))
+  connected(HOME)
+  withStore(config.dataDir, home, (store) => {
+    expect(store.messagesSince(0)).toEqual([])
+    expect(store.senderRules().size).toBe(0)
+  })
+})
+
+test("an account whose old file cannot be read can be removed and added again", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const home = accountIdFor(HOME)
+  mkdirSync(config.dataDir, { recursive: true })
+  writeFileSync(path.join(config.dataDir, `${home}.sqlite`), "not a database ".repeat(100))
+  expect(() => connected(HOME)).toThrow(/Cannot move/)
+  await source().removeAccount(home)
+  connected(HOME)
+  expect(kept(home)).toEqual([true, true])
 })
 
 test("removing an account while the worker has the database open leaves none of its mail in it", async () => {

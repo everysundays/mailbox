@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { importLegacyFiles } from "./legacy"
+import { importLegacyFiles, importLeftFile, isLeftBehind } from "./legacy"
 
 const DATA_DIR_MODE = 0o700
 const DATABASE_FILE = "mailbox.sqlite"
@@ -15,6 +15,7 @@ CREATE TABLE accounts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   account_id TEXT NOT NULL UNIQUE
 );
+CREATE TABLE unmoved_files (account_id TEXT PRIMARY KEY);
 CREATE TABLE messages (
   account INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
   id TEXT NOT NULL,
@@ -80,7 +81,7 @@ export function inTransaction<T>(db: DatabaseSync, work: () => T) {
     db.exec("COMMIT")
     return result
   } catch (error) {
-    db.exec("ROLLBACK")
+    if (db.isTransaction) db.exec("ROLLBACK")
     throw error
   }
 }
@@ -122,6 +123,18 @@ export function openDatabase(dataDir: string) {
     useWriteAheadLog(db)
     db.exec("PRAGMA secure_delete = ON")
     if (!isPrepared(db)) prepare(db, dataDir)
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+export function openAccountDatabase(dataDir: string, accountId: string) {
+  const db = openDatabase(dataDir)
+  try {
+    if (isLeftBehind(db, accountId))
+      inTransaction(db, () => importLeftFile(db, dataDir, accountId))
     return db
   } catch (error) {
     db.close()

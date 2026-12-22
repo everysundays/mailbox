@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import os from "node:os"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { afterEach, beforeEach, expect, test } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { readInsights, readSuggestions } from "@/ai/insights"
 import { databasePath } from "@/gmail/database"
+import { causeChain } from "@/gmail/errors"
 import { hasStore, removeStore, withStore } from "@/gmail/store"
 import { accountIdFor } from "@/gmail/tokens"
 import {
@@ -32,7 +33,10 @@ beforeEach(() => {
   dataDir = mkdtempSync(path.join(os.tmpdir(), "mailbox-one-database-"))
 })
 
-afterEach(() => rmSync(dataDir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.restoreAllMocks()
+  rmSync(dataDir, { recursive: true, force: true })
+})
 
 function writeThreeAccounts() {
   writeLegacyFile(dataDir, HOME, "keep")
@@ -80,8 +84,8 @@ test("moved data is read back by account: summaries, suggestions, the same sende
     expect([...store.metaByPrefix("trashed:")]).toEqual([["mail-1", "1"]])
     expect(store.heartbeatAt()).toBe(1797000000001)
     expect(store.commandLog().map((entry) => entry.accountId)).toEqual([WORK, WORK, WORK])
-    expect(store.commandLog().map((entry) => entry.orderedBy)).toEqual(["worker", undefined, "page"])
   })
+  expect(movedRows(dataDir, WORK).command_log.map((row) => row.ordered_by)).toEqual(["worker", null, "page"])
 })
 
 test("a new account goes into the same one database file", () => {
@@ -117,15 +121,77 @@ test.each(["row-1", "row-30", "row-100", "before-commit", "after-commit"])(
   60_000
 )
 
-test("an old file that cannot be read stops the move, names the file, and moves nothing until it can be read", () => {
+test("an old file that cannot be read is named and left in place, holds back only its own account, and moves once readable", () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {})
   writeLegacyFile(dataDir, HOME)
+  writeLegacyFile(dataDir, SHOP)
   writeFileSync(legacyPath(dataDir, WORK), "not a database ".repeat(100))
-  expect(() => hasStore(dataDir, HOME)).toThrow(`Cannot move ${WORK}.sqlite into the one database`)
+  const before = legacyBytes(dataDir)
+  expect(hasStore(dataDir, HOME)).toBe(true)
+  expect(movedRows(dataDir, SHOP)).toEqual(legacyRows(dataDir, SHOP))
+  expect(errors.mock.calls.flat().join()).toContain(`${WORK}.sqlite`)
+  expect(errors).toHaveBeenCalledTimes(1)
+  expect(legacyBytes(dataDir)).toEqual(before)
+  const refusal = `Cannot move ${WORK}.sqlite into the one database`
+  expect(() => hasStore(dataDir, WORK)).toThrow(refusal)
+  expect(() => withStore(dataDir, WORK, () => undefined)).toThrow(refusal)
   rmSync(legacyPath(dataDir, WORK))
   writeLegacyFile(dataDir, WORK)
   expect(hasStore(dataDir, WORK)).toBe(true)
+  expect(movedRows(dataDir, WORK)).toEqual(legacyRows(dataDir, WORK))
+  expect(countRows(dataDir)).toMatchObject({ accounts: 3, messages: 60 })
+})
+
+test("an old file broken in its middle leaves no half account", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  writeLegacyFile(dataDir, HOME)
+  writeLegacyFile(dataDir, WORK)
+  const db = new DatabaseSync(legacyPath(dataDir, HOME))
+  db.exec("ALTER TABLE sender_rules RENAME TO kept; CREATE TABLE sender_rules (sender_id TEXT, rule TEXT)")
+  db.exec("INSERT INTO sender_rules VALUES ('x', NULL)")
+  db.close()
+  expect(hasStore(dataDir, WORK)).toBe(true)
+  expect(() => hasStore(dataDir, HOME)).toThrow(/Cannot move .* into the one database/)
+  expect(countRows(dataDir)).toMatchObject({ accounts: 1, messages: 20 })
+})
+
+test("mail an old process stores during the move cannot leave its history position moved without the mail", () => {
+  writeLegacyFile(dataDir, HOME)
+  const prepare = DatabaseSync.prototype.prepare
+  let written = false
+  vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (this: DatabaseSync, sql: string) {
+    if (sql.includes("FROM meta ORDER BY") && !written) {
+      written = true
+      const old = new DatabaseSync(legacyPath(dataDir, HOME))
+      old.exec("INSERT INTO messages SELECT 'late', thread_id, sender, subject, labels, snippet, list_unsubscribe, date, '' FROM messages LIMIT 1")
+      old.exec("UPDATE meta SET value = '987654322' WHERE key = 'history_id'")
+      old.close()
+    }
+    return prepare.call(this, sql)
+  })
+  const [late, historyId] = withStore(dataDir, HOME, (store) => [store.messageById("late"), store.historyId()])
+  expect(written).toBe(true)
+  expect([late, historyId]).toEqual([undefined, "987654321"])
+})
+
+test("a full disk stops the start with its own error and nothing is moved", () => {
+  writeLegacyFile(dataDir, HOME, "keep", 2000)
+  const exec = DatabaseSync.prototype.exec
+  const full = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
+    exec.call(this, sql)
+    if (sql === "PRAGMA secure_delete = ON") exec.call(this, "PRAGMA max_page_count = 40; PRAGMA cache_size = 5")
+  })
+  const error = (() => {
+    try {
+      return hasStore(dataDir, HOME)
+    } catch (cause) {
+      return cause
+    }
+  })()
+  expect(causeChain(error)).toBe(`Cannot move ${HOME}.sqlite into the one database <- database or disk is full`)
+  full.mockRestore()
+  expect(hasStore(dataDir, HOME)).toBe(true)
   expect(movedRows(dataDir, HOME)).toEqual(legacyRows(dataDir, HOME))
-  expect(countRows(dataDir)).toMatchObject({ accounts: 2, messages: 40 })
 })
 
 test("the move happens once: later changes stay and a removed account does not come back from its old file", () => {

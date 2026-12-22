@@ -16,6 +16,7 @@ import { causeChain } from "./errors"
 import { SENT_LABEL, TRASH_LABEL, senderAddress } from "./message"
 import type { AccountStore, StoredMessage } from "./store"
 import { hasStore, withExistingStore } from "./store"
+import type { SyncResult } from "./sync"
 import { listAccountIds, loadAccountFile } from "./tokens"
 
 const LOCK_FILE = "sync.lock"
@@ -46,11 +47,20 @@ export type RulesStep = (
   accountId: string
 ) => Promise<RuleCounts>
 
+export type ReadingStep = (
+  deps: AccountDeps,
+  accountId: string
+) => Promise<void>
+
 export type KindOf = (message: StoredMessage) => string
 
 export interface ScheduleDeps extends AccountDeps {
   log?: (line: string) => void
-  syncOne?: (deps: AccountDeps, accountId: string) => Promise<unknown>
+  syncOne?: (
+    deps: AccountDeps,
+    accountId: string
+  ) => Promise<SyncResult | undefined>
+  readStored?: ReadingStep
   applyRules?: RulesStep
 }
 
@@ -231,6 +241,18 @@ export function releaseLock(deps: AccountDeps) {
   rmSync(lockPath(deps), { force: true })
 }
 
+async function readStoredMail(
+  deps: ScheduleDeps,
+  accountId: string,
+  log: (line: string) => void
+) {
+  try {
+    await deps.readStored?.(deps, accountId)
+  } catch (error) {
+    log(`account ${accountId}: stored mail not read: ${causeChain(error)}`)
+  }
+}
+
 async function runAccount(
   deps: ScheduleDeps,
   accountId: string
@@ -244,11 +266,19 @@ async function runAccount(
       log(`account ${accountId}: needs login, skipped`)
       return { accountId, state: "needs_login" }
     }
+    if (result.passedOver) {
+      log(
+        `account ${accountId}: ${result.passedOver} mails could not be fetched and are tried again next round, always-delete rules wait`
+      )
+      await readStoredMail(deps, accountId, log)
+      return { accountId, state: "synced" }
+    }
     const rules = await applyRules(deps, accountId)
     log(`account ${accountId}: synced, rules ${JSON.stringify(rules)}`)
     return { accountId, state: "synced", rules }
   } catch (error) {
     log(`account ${accountId}: failed: ${causeChain(error)}`)
+    await readStoredMail(deps, accountId, log)
     return { accountId, state: "failed" }
   }
 }

@@ -8,7 +8,7 @@ import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import type { AccountStore } from "@/gmail/store"
-import { withStore } from "@/gmail/store"
+import { toStoredMessage, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
 import { runScript } from "./run-script"
@@ -18,6 +18,8 @@ const NOW = Date.UTC(2026, 11, 2)
 const NEWS_SENDER = "news@shop.example.test"
 const IDS = ["a", "b", "c", "d", "e"]
 const INSIGHT = { summary: "สรุปเดิม", kind: "ใบเสร็จ", action: "จ่าย", suspicious: false, version: 2 }
+const QUOTA = Object.assign(new Error("Quota exceeded"), { status: 429 })
+const BROKEN = Object.assign(new Error("Backend Error"), { status: 500 })
 const EXPIRED = Object.assign(new Error("Not Found"), { status: 404 })
 const accountId = accountIdFor(FAKE_ADDRESS)
 
@@ -59,9 +61,19 @@ function breakAfter(fetches: number) {
   const working = gmail.getMessage.bind(gmail)
   let left = fetches
   gmail.getMessage = async (id) => {
-    if (left === 0) throw new Error("connection lost")
+    if (left === 0) throw QUOTA
     left -= 1
     return working(id)
+  }
+  return () => (gmail.getMessage = working)
+}
+
+function failFor(...broken: Array<string>) {
+  const working = gmail.getMessage.bind(gmail)
+  gmail.getMessage = async (id) => {
+    const message = working(id)
+    if (broken.includes(id)) throw BROKEN
+    return message
   }
   return () => (gmail.getMessage = working)
 }
@@ -226,4 +238,109 @@ test("a listing that another process has already replaced changes neither the po
     expect(store.historyId()).toBe("5")
     expect(store.queuedIds()).toEqual(["a", "b"])
   })
+})
+
+test("a mail that cannot be fetched is passed over, keeps the refetch open and is tried again", async () => {
+  await syncAccount(deps, accountId)
+  gmail.messages.delete("e")
+  expireHistory()
+  const repair = failFor("b")
+  expect(await syncAccount(deps, accountId)).toEqual({ kind: "full", fetched: 3, deleted: 0, passedOver: 1 })
+  expect(storedIds()).toEqual(IDS)
+  gmail.historyFailure = undefined
+  expect((await syncAccount(deps, accountId))?.passedOver).toBe(1)
+  expect(stored((store) => store.isFullFetchOpen())).toBe(true)
+  repair()
+  expect(await syncAccount(deps, accountId)).toEqual({ kind: "full", fetched: 1, deleted: 1 })
+  expect(storedIds()).toEqual(["a", "b", "c", "d"])
+})
+
+test("a new mail that cannot be fetched does not hold back the mail after it and is not lost", async () => {
+  await syncAccount(deps, accountId)
+  ;["bad", "good"].forEach((id) => gmail.messages.set(id, fakeMessage(id)))
+  gmail.history = [{ historyId: "101", changedIds: ["bad", "good"], deletedIds: [] }]
+  const repair = failFor("bad")
+  expect((await syncAccount(deps, accountId))?.passedOver).toBe(1)
+  expect(storedIds()).toEqual([...IDS, "good"])
+  expect(stored((store) => store.historyId())).toBe("101")
+  gmail.history = []
+  repair()
+  await syncAccount(deps, accountId)
+  expect(storedIds()).toEqual(["a", "b", "bad", "c", "d", "e", "good"])
+})
+
+test("a waiting mail that a new listing no longer holds is still fetched", async () => {
+  await syncAccount(deps, accountId)
+  gmail.messages.set("bad", fakeMessage("bad"))
+  gmail.history = [{ historyId: "101", changedIds: ["bad"], deletedIds: [] }]
+  const repair = failFor("bad")
+  await syncAccount(deps, accountId)
+  repair()
+  expireHistory()
+  await syncAccount({ ...deps, config: { ...config, fullSyncLimit: 2 } }, accountId)
+  expect(storedIds()).toEqual(["a", "b", "bad", "c", "d", "e"])
+})
+
+test("many broken mails at the front of the queue do not hold back the rest for good", async () => {
+  const broken = Array.from({ length: 7 }, (_, index) => `broken-${index}`)
+  gmail.messages = new Map([...broken, ...IDS].map((id) => [id, fakeMessage(id)]))
+  failFor(...broken)
+  await expect(syncAccount(deps, accountId)).rejects.toThrow(/Sync failed/)
+  expect(fetchedSince(0)).toBe(5)
+  await expect(syncAccount(deps, accountId)).rejects.toThrow(/Sync failed/)
+  expect(storedIds()).toEqual(IDS)
+})
+
+test.each([429, 403, 401])("an answer of %s stops the round at once and passes over nothing", async (status) => {
+  const working = gmail.getMessage.bind(gmail)
+  gmail.getMessage = async (id) => {
+    const message = working(id)
+    if (id === "b") throw Object.assign(new Error("refused"), { status })
+    return message
+  }
+  await syncAccount(deps, accountId).catch(() => undefined)
+  expect(fetchedSince(0)).toBe(2)
+  expect(stored((store) => store.queuedIds())).toEqual(["b", "c", "d", "e"])
+})
+
+test("a mail that answers 404 once and comes back through history is kept", async () => {
+  await syncAccount(deps, accountId)
+  expireHistory()
+  const working = gmail.getMessage.bind(gmail)
+  gmail.getMessage = async (id) => {
+    if (id === "a") throw EXPIRED
+    if (id === "c") throw QUOTA
+    return working(id)
+  }
+  await expect(syncAccount(deps, accountId)).rejects.toThrow(/Sync failed/)
+  expect(stored((store) => store.queuedIds())).toEqual(["c", "d", "e"])
+  gmail.getMessage = working
+  gmail.historyFailure = undefined
+  gmail.history = [{ historyId: "201", changedIds: ["a"], deletedIds: [] }]
+  await syncAccount(deps, accountId)
+  expect(storedIds()).toEqual(IDS)
+  expect(stored((store) => store.isFullFetchOpen())).toBe(false)
+})
+
+test("a slower process does not put back an old copy of a queued mail that history changed or deleted", () => {
+  const copy = (id: string, labelIds: Array<string>) => toStoredMessage(fakeMessage(id, { labelIds }))
+  stored((store) => {
+    store.startFullFetch(undefined, "5", ["changed", "deleted"])
+    store.saveFetched(copy("changed", ["TRASH"]))
+    store.deleteMessage("deleted")
+    store.saveQueued(copy("changed", ["INBOX"]))
+    store.saveQueued(copy("deleted", ["INBOX"]))
+  })
+  expect(storedIds()).toEqual(["changed"])
+  expect(labelsOf("changed")).toEqual(["TRASH"])
+})
+
+test("a process that ends its queue first does not finish the refetch of a slower one", () => {
+  stored((store) => {
+    store.upsertMessage(toStoredMessage(fakeMessage("waiting")))
+    store.startFullFetch(undefined, "5", ["waiting"])
+    expect(store.finishFullFetch()).toBe(0)
+    expect(store.queuedIds()).toEqual(["waiting"])
+  })
+  expect(storedIds()).toEqual(["waiting"])
 })

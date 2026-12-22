@@ -1,9 +1,11 @@
-import { readdirSync } from "node:fs"
+import { existsSync, readdirSync, rmSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import type { SQLInputValue } from "node:sqlite"
+import { causeChain } from "./errors"
 
 const LEGACY_FILE = /^([0-9a-f]{16})\.sqlite$/
+const LEGACY_SUFFIXES = ["", "-wal", "-shm"]
 const LEGACY_TIMEOUT_MS = 10_000
 
 const LEGACY_TABLES = {
@@ -22,6 +24,10 @@ const LEGACY_TABLES = {
   sender_rules: ["sender_id", "rule"],
   unsubscribes: ["sender_id", "state", "at", "reason"],
   command_log: ["time", "command", "count", "result", "cause", "ordered_by"],
+}
+
+function legacyName(accountId: string) {
+  return `${accountId}.sqlite`
 }
 
 function importTable(
@@ -68,16 +74,57 @@ function importLegacyFile(db: DatabaseSync, file: string, accountId: string) {
   }
 }
 
+function moveFile(db: DatabaseSync, dataDir: string, accountId: string) {
+  const name = legacyName(accountId)
+  try {
+    importLegacyFile(db, path.join(dataDir, name), accountId)
+  } catch (cause) {
+    throw new Error(`Cannot move ${name} into the one database`, { cause })
+  }
+}
+
+function moveOrLeave(db: DatabaseSync, dataDir: string, accountId: string) {
+  db.exec("SAVEPOINT old_file")
+  try {
+    moveFile(db, dataDir, accountId)
+  } catch (error) {
+    if (!db.isTransaction) throw error
+    db.exec("ROLLBACK TO old_file")
+    db.prepare("INSERT INTO unmoved_files (account_id) VALUES (?)").run(accountId)
+    console.error(`${causeChain(error)}, the file stays where it is`)
+  }
+  db.exec("RELEASE old_file")
+}
+
 export function importLegacyFiles(db: DatabaseSync, dataDir: string) {
   readdirSync(dataDir)
     .sort()
-    .forEach((name) => {
-      const accountId = LEGACY_FILE.exec(name)?.[1]
-      if (!accountId) return
-      try {
-        importLegacyFile(db, path.join(dataDir, name), accountId)
-      } catch (cause) {
-        throw new Error(`Cannot move ${name} into the one database`, { cause })
-      }
-    })
+    .flatMap((name) => LEGACY_FILE.exec(name)?.[1] ?? [])
+    .forEach((accountId) => moveOrLeave(db, dataDir, accountId))
+}
+
+export function isLeftBehind(db: DatabaseSync, accountId: string) {
+  const row = db
+    .prepare("SELECT 1 FROM unmoved_files WHERE account_id = ?")
+    .get(accountId)
+  return row !== undefined
+}
+
+export function importLeftFile(
+  db: DatabaseSync,
+  dataDir: string,
+  accountId: string
+) {
+  if (!isLeftBehind(db, accountId)) return
+  if (existsSync(path.join(dataDir, legacyName(accountId))))
+    moveFile(db, dataDir, accountId)
+  db.prepare("DELETE FROM unmoved_files WHERE account_id = ?").run(accountId)
+}
+
+export function removeLegacyFile(dataDir: string, accountId: string) {
+  const name = legacyName(accountId)
+  if (!LEGACY_FILE.test(name)) return
+  LEGACY_SUFFIXES.forEach((suffix) =>
+    rmSync(path.join(dataDir, `${name}${suffix}`), { force: true })
+  )
 }

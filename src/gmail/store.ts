@@ -1,6 +1,11 @@
 import type { DatabaseSync } from "node:sqlite"
 import type { GmailMessage } from "./api"
-import { forgetDeletedPages, inTransaction, openDatabase } from "./database"
+import {
+  forgetDeletedPages,
+  inTransaction,
+  openAccountDatabase,
+  openDatabase,
+} from "./database"
 import type { UnsubscribeStatus } from "@/unsubscribe/model"
 
 const HISTORY_ID_KEY = "history_id"
@@ -21,8 +26,6 @@ export interface StoredMessage {
   date: number
 }
 
-export type CommandOrigin = "worker" | "page"
-
 export interface CommandEntry {
   time: number
   accountId: string
@@ -30,7 +33,6 @@ export interface CommandEntry {
   count: number
   result: "ok" | "failed"
   cause?: string
-  orderedBy?: CommandOrigin
 }
 
 interface CommandRow {
@@ -39,7 +41,6 @@ interface CommandRow {
   count: number
   result: CommandEntry["result"]
   cause: string | null
-  ordered_by: CommandOrigin | null
 }
 
 interface MessageRow {
@@ -125,7 +126,7 @@ export class AccountStore {
     accountId: string,
     whenMissing: "create" | "refuse" = "create"
   ) {
-    this.db = openDatabase(dataDir)
+    this.db = openAccountDatabase(dataDir, accountId)
     this.accountId = accountId
     const account =
       accountRow(this.db, accountId) ??
@@ -180,11 +181,12 @@ export class AccountStore {
   }
 
   deleteMessage(id: string) {
-    this.write(() =>
+    this.write(() => {
+      this.leaveQueue(id)
       this.db
         .prepare("DELETE FROM messages WHERE account = ? AND id = ?")
         .run(this.account, id)
-    )
+    })
   }
 
   startFullFetch(
@@ -194,6 +196,7 @@ export class AccountStore {
   ) {
     this.write(() => {
       if (this.historyId() !== replacedHistoryId) return
+      const waiting = this.queuedIds()
       this.db.prepare("DELETE FROM fetch_queue WHERE account = ?").run(this.account)
       const add = this.db.prepare(
         "INSERT INTO fetch_queue (account, message_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
@@ -206,6 +209,7 @@ export class AccountStore {
            ON CONFLICT DO NOTHING`
         )
         .run(this.account)
+      waiting.forEach((id) => add.run(this.account, id))
       this.putMeta(HISTORY_ID_KEY, historyId)
     })
   }
@@ -241,11 +245,18 @@ export class AccountStore {
 
   private leaveQueue(id: string) {
     const { changes } = this.db
-      .prepare(
-        "DELETE FROM fetch_queue WHERE account = ? AND message_id = ? AND gone = 0"
-      )
+      .prepare("DELETE FROM fetch_queue WHERE account = ? AND message_id = ?")
       .run(this.account, id)
     return Number(changes) > 0
+  }
+
+  queueLast(id: string) {
+    this.write(() => {
+      this.leaveQueue(id)
+      this.db
+        .prepare("INSERT INTO fetch_queue (account, message_id) VALUES (?, ?)")
+        .run(this.account, id)
+    })
   }
 
   markGone(id: string) {
@@ -348,7 +359,7 @@ export class AccountStore {
     this.write(() =>
       this.db
         .prepare(
-          "INSERT INTO command_log (account, time, command, count, result, cause, ordered_by) VALUES (?, ?, ?, ?, ?, ?, ?)"
+          "INSERT INTO command_log (account, time, command, count, result, cause) VALUES (?, ?, ?, ?, ?, ?)"
         )
         .run(
           this.account,
@@ -356,8 +367,7 @@ export class AccountStore {
           entry.command,
           entry.count,
           entry.result,
-          entry.cause ?? null,
-          entry.orderedBy ?? null
+          entry.cause ?? null
         )
     )
   }
@@ -373,7 +383,6 @@ export class AccountStore {
       count: row.count,
       result: row.result,
       ...(row.cause === null ? {} : { cause: row.cause }),
-      ...(row.ordered_by === null ? {} : { orderedBy: row.ordered_by }),
     }))
   }
 
@@ -480,7 +489,7 @@ export function withExistingStore<T>(
 }
 
 export function hasStore(dataDir: string, accountId: string) {
-  const db = openDatabase(dataDir)
+  const db = openAccountDatabase(dataDir, accountId)
   try {
     return accountRow(db, accountId) !== undefined
   } finally {

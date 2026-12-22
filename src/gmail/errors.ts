@@ -1,5 +1,7 @@
 const HTTP_UNAUTHORIZED = 401
+const HTTP_FORBIDDEN = 403
 const HTTP_NOT_FOUND = 404
+const HTTP_TOO_MANY_REQUESTS = 429
 const AUTH_ERROR_CODES = new Set([
   "invalid_grant",
   "invalid_token",
@@ -46,6 +48,15 @@ export function authFailureReason(error: unknown): string | undefined {
     return "Google answered 401 Unauthorized for the saved token"
   }
   return undefined
+}
+
+export function refusesEveryMessage(error: unknown) {
+  const status = statusOf(error)
+  return (
+    status === HTTP_FORBIDDEN ||
+    status === HTTP_TOO_MANY_REQUESTS ||
+    authFailureReason(error) !== undefined
+  )
 }
 
 const ADDRESS_PATTERN = /[^\s<>"'@]+@[^\s<>"'@]+\.[^\s<>"'@]+/g

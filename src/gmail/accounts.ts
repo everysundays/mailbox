@@ -2,6 +2,7 @@ import { existsSync, rmSync } from "node:fs"
 import type { GmailApi } from "./api"
 import type { GmailConfig } from "./config"
 import { authFailureReason, causeChain } from "./errors"
+import { removeLegacyFile } from "./legacy"
 import type { OAuthClient } from "./oauth"
 import type { AccountStore } from "./store"
 import { AccountStore as Store, removeStore } from "./store"
@@ -94,6 +95,7 @@ export function removeAccountFiles(config: GmailConfig, accountId: string) {
   if (!listAccountIds(config.accountsDir).includes(accountId)) {
     throw new Error(`No connected account ${accountId}`)
   }
+  removeLegacyFile(config.dataDir, accountId)
   rmSync(tokenFilePath(config.accountsDir, accountId))
   removeStore(config.dataDir, accountId)
 }
