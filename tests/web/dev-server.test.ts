@@ -4,11 +4,12 @@ import type { ViteDevServer } from "vite"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { BASE_PATH } from "@/base-path"
 import {
+  ENV_FILE,
   REPO_FILES,
   SPELLINGS,
   freePort,
   getRaw,
-  longestLine,
+  withContent,
 } from "./served-files"
 
 const REPO = path.resolve(import.meta.dirname, "..", "..")
@@ -40,16 +41,18 @@ describe("dev server", () => {
     expect((await getRaw(port, `${BASE_PATH}/manifest.json`)).status).toBe(200)
   })
 
-  test.each(REPO_FILES)("does not serve %s", async (file) => {
-    const content = longestLine(file)
-    const fsSpelling = `${BASE_PATH}/@fs${path.join(REPO, file)}`
-    for (const requestPath of [
-      ...SPELLINGS.map((spell) => spell(file)),
-      fsSpelling,
-    ]) {
-      const reply = await getRaw(port, requestPath)
-      expect(reply.status, requestPath).not.toBe(200)
-      expect(reply.body, requestPath).not.toContain(content)
+  test.each([...withContent(REPO_FILES), ENV_FILE])(
+    "does not serve $file",
+    async ({ file, content }) => {
+      const fsSpelling = `${BASE_PATH}/@fs${path.join(REPO, file)}`
+      for (const requestPath of [
+        ...SPELLINGS.map((spell) => spell(file)),
+        fsSpelling,
+      ]) {
+        const reply = await getRaw(port, requestPath)
+        expect(reply.status, requestPath).not.toBe(200)
+        expect(reply.body, requestPath).not.toContain(content)
+      }
     }
-  })
+  )
 })

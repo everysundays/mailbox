@@ -3,11 +3,12 @@ import http from "node:http"
 import net from "node:net"
 import { BASE_PATH } from "@/base-path"
 
+export const ENV_FILE = { file: ".env.example", content: "GOOGLE_CLIENT_ID=" }
+
 export const REPO_FILES = [
   "README.md",
   "package.json",
   "package-lock.json",
-  ".env.example",
   "tsconfig.json",
   "vite.config.ts",
   "server/start.ts",
@@ -25,10 +26,14 @@ export const SPELLINGS = [
 
 export type Reply = { status: number; body: string }
 
-export function longestLine(file: string) {
+function longestLine(file: string) {
   return readFileSync(file, "utf8")
     .split("\n")
     .reduce((longest, line) => (line.length > longest.length ? line : longest))
+}
+
+export function withContent(files: string[]) {
+  return files.map((file) => ({ file, content: longestLine(file) }))
 }
 
 export function freePort() {

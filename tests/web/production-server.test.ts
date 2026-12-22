@@ -3,12 +3,13 @@ import type { ChildProcess } from "node:child_process"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { BASE_PATH } from "@/base-path"
 import {
+  ENV_FILE,
   REPO_FILES,
   SPELLINGS,
   freePort,
   getRaw,
-  longestLine,
   waitForServer,
+  withContent,
 } from "./served-files"
 
 const BUILD_FILES = ["src/config.ts", "dist/server/server.js"]
@@ -46,10 +47,9 @@ describe("production server", () => {
     expect((await getRaw(port, asset!)).status).toBe(200)
   })
 
-  test.each([...REPO_FILES, ...BUILD_FILES])(
-    "does not serve %s",
-    async (file) => {
-      const content = longestLine(file)
+  test.each([...withContent([...REPO_FILES, ...BUILD_FILES]), ENV_FILE])(
+    "does not serve $file",
+    async ({ file, content }) => {
       for (const spell of SPELLINGS) {
         const reply = await getRaw(port, spell(file))
         expect(reply.status, spell(file)).not.toBe(200)
