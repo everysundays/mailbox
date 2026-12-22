@@ -162,7 +162,7 @@ test("a new mail that answers 404 once is kept when the history expires before t
   gmail.onCall = () => {}
   gmail.receive("newer")
   gmail.expireHistory()
-  await syncAccount({ ...depsFor(gmail), config: { ...config, fullSyncLimit: 1 } }, accountId)
+  await syncAccount(depsFor(gmail), accountId)
   expect(Object.keys(storedLabels())).toContain("new")
 })
 
@@ -227,13 +227,11 @@ function randomFrom(seed: number) {
 }
 
 const WRITES = [
-  "deleteMessage",
   "deleteGone",
   "markGone",
+  "queueChanges",
   "queueLast",
-  "saveFetched",
   "saveQueued",
-  "setHistoryId",
   "startFullFetch",
 ] as const
 

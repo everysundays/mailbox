@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { ARCHIVE_COPY } from "@/archive/copy"
 import { formatCount } from "@/home/format"
-import { trashCount } from "@/mail/archive"
+import { ALWAYS_DROP, trashCount } from "@/mail/archive"
 import type { ArchiveSender, ArchiveSummary, TrashBatch } from "@/mail/archive"
 import type { MailSource } from "@/mail/source"
 import { UNSUBSCRIBE_COPY } from "@/unsubscribe/copy"
@@ -138,7 +138,10 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
     const accounts = sender.unsubscribe.mailboxes.filter(canUnsubscribe).map((m) => m.account)
     const result = await source.unsubscribe({ senderId: sender.id, accounts })
     const unsubscribed = unsubscribedCount(result.outcomes)
-    const batch = await source.trashSender(sender.id, { alwaysDrop: unsubscribed === 0 })
+    const batch = await source.trashSender(sender.id, {
+      alwaysDrop: unsubscribed === 0,
+      shownIds: sender.trashable,
+    })
     return { sender, batch, unsubscribed }
   }
 
@@ -149,7 +152,7 @@ export function ArchiveScreen({ initial, source, onSummary }: ArchiveScreenProps
     try {
       const row = canUnsubscribeAtOnce(sender.unsubscribe)
         ? await trashAndUnsubscribe(sender)
-        : { sender, batch: await source.trashSender(sender.id) }
+        : { sender, batch: await source.trashSender(sender.id, { ...ALWAYS_DROP, shownIds: sender.trashable }) }
       setDone((rows) => [...rows, row])
       await refresh()
     } finally {

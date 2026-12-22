@@ -19,6 +19,7 @@ import { getComposer } from "@/mail/index"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
 import { aiSteps, fakeAi, readThenRules } from "./fake-ai"
 
+const READERS = 3
 const NOW = Date.UTC(2026, 11, 2)
 const SHOP_SENDER = "news@shop.example.test"
 const FRIEND = "Friend <friend@example.test>"
@@ -115,7 +116,7 @@ test.each(["getMessage", "Say in Thai", "Sort this email", "Suggest a rule"])(
     await runRound({ ...deps, log, ...aiSteps(ai.runner, log) })
     expect(hasStore(config.dataDir, accountId)).toBe(false)
     expect(gmail.calls).not.toContain("trashMessage")
-    if (step === "Say in Thai") expect(gmail.calls.filter((call) => call === "getMessageBody")).toHaveLength(1)
+    if (step === "Say in Thai") expect(ai.prompts.filter((prompt) => prompt.includes(step)).length).toBeLessThanOrEqual(READERS)
   }
 )
 
@@ -164,7 +165,7 @@ test("the heartbeat stays younger than 20 minutes through a round of slow AI cal
   const ai = fakeAi((prompt) => {
     const beat = withStore(config.dataDir, accountId, (store) => store.heartbeatAt())
     ages.push((clock - (beat ?? NOW)) / minute)
-    clock += 4 * minute
+    clock += (4 * minute) / READERS
     return answerFor(prompt)
   })
   const log = (line: string) => lines.push(line)

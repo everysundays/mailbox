@@ -67,20 +67,31 @@ export function validateSnooze(input: unknown) {
   return { mailId: request.mailId, returnDay: request.returnDay }
 }
 
+function isTextList(value: unknown): value is Array<string> {
+  return Array.isArray(value) && value.every((item) => typeof item === "string")
+}
+
 export interface TrashRequest extends TrashOptions {
   senderId: string
 }
 
 export function validateTrashRequest(input: unknown): TrashRequest {
-  const request = input as { senderId?: unknown; alwaysDrop?: unknown } | null
+  const request = input as
+    | { senderId?: unknown; alwaysDrop?: unknown; shownIds?: unknown }
+    | null
+  const shownIds = request?.shownIds
   if (
     typeof request?.senderId !== "string" ||
     request.senderId.length === 0 ||
-    typeof request.alwaysDrop !== "boolean"
+    typeof request.alwaysDrop !== "boolean" ||
+    !(shownIds === undefined || isTextList(shownIds))
   ) {
-    throw new Error("Trashing a sender needs { senderId, alwaysDrop: boolean }")
+    throw new Error(
+      "Trashing a sender needs { senderId, alwaysDrop: boolean, shownIds?: string[] }"
+    )
   }
-  return { senderId: request.senderId, alwaysDrop: request.alwaysDrop }
+  const base = { senderId: request.senderId, alwaysDrop: request.alwaysDrop }
+  return shownIds === undefined ? base : { ...base, shownIds }
 }
 
 export function validateSenderId(input: unknown): string {
@@ -163,8 +174,8 @@ const archiveSendersFn = createServerFn().handler(async () =>
 )
 const trashSenderFn = createServerFn({ method: "POST" })
   .validator(validateTrashRequest)
-  .handler(async ({ data }) =>
-    (await gmailSource()).trashSender(data.senderId, { alwaysDrop: data.alwaysDrop })
+  .handler(async ({ data: { senderId, ...options } }) =>
+    (await gmailSource()).trashSender(senderId, options)
   )
 const undoTrashFn = createServerFn({ method: "POST" })
   .validator(validateBatch)

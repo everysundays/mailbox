@@ -4,9 +4,17 @@ import { readGmailConfig } from "@/gmail/config"
 import { googleAccountDeps } from "@/gmail/google"
 import { movedAccounts, withStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
+import { UNKNOWN_KIND } from "@/mail/archive"
 import { PLAIN_INSIGHTS, createGmailSource } from "@/mail/gmail-source"
 import type { MailSource } from "@/mail/source"
-import { isCurrentInsight, kindOfInsight, readAllAccounts, readInsights, toAiMail } from "./insights"
+import {
+  isCurrentInsight,
+  kindOfInsight,
+  readAllAccounts,
+  readGuesses,
+  readInsights,
+  toAiMail,
+} from "./insights"
 import { composeReply } from "./mail-ai"
 import type { AiRunner } from "./runner"
 import { claudeRunner } from "./runner"
@@ -17,11 +25,12 @@ export function createAiGmailSource(
 ): MailSource {
   const accountIds = listAccountIds(config.accountsDir)
   const insights = readAllAccounts(config.dataDir, accountIds, readInsights)
+  const guesses = readAllAccounts(config.dataDir, accountIds, readGuesses)
   return createGmailSource(
     config,
     now,
     googleAccountDeps(config).apiFor,
-    (message) => kindOfInsight(insights.get(message.id)),
+    ({ id }) => (insights.has(id) ? kindOfInsight(insights.get(id)) : (guesses.get(id) ?? UNKNOWN_KIND)),
     {
       askOf: (message) => insights.get(message.id)?.summary || PLAIN_INSIGHTS.askOf(message),
       actionOf: (message) => insights.get(message.id)?.action ?? "",

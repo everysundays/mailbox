@@ -508,8 +508,11 @@ export function createGmailSource(
   const restoreRule = (senderId: string, rule: SenderRule | undefined) =>
     storeRules(config.dataDir, [[senderId, rule]])
 
-  const trashSender = async (senderId: string, { alwaysDrop }: TrashOptions = ALWAYS_DROP): Promise<TrashBatch> => {
-    const ids = trashableIds(clearableMail(), senderId)
+  const trashSender = async (
+    senderId: string,
+    { alwaysDrop, shownIds }: TrashOptions = ALWAYS_DROP
+  ): Promise<TrashBatch> => {
+    const ids = trashableIds(clearableMail(), senderId, shownIds)
     const previousRule = ruleOf(senderId)
     const { moved, failure } = await relabel(ids, {
       command: "trash",

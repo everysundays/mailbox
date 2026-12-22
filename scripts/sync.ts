@@ -30,11 +30,12 @@ const STOP_SIGNALS = ["SIGTERM", "SIGINT"] as const
 const backupMachine = process.env.MAILBOX_BACKUP_MACHINE
 const aiConfig = readAiConfig()
 const runner = claudeRunner(aiConfig)
+const sortRunner = claudeRunner({ ...aiConfig, model: aiConfig.sortModel })
 const deps = {
   ...googleAccountDeps(),
   log: stamp,
   applyRules: aiRulesStep(stamp),
-  readStored: aiReadingStep(runner, aiConfig, stamp),
+  readStored: aiReadingStep(runner, aiConfig, stamp, sortRunner),
 }
 const logFile = path.join(deps.config.dataDir, LOG_FILE)
 

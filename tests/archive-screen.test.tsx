@@ -5,7 +5,7 @@ import { summarizeArchive } from "@/mail/archive"
 import type { ArchiveMail, UnsubscribeLookup } from "@/mail/archive"
 import { createFixtureSource } from "@/mail/fixtures"
 import { parseListUnsubscribe } from "@/unsubscribe/headers"
-import { senderMailbox } from "@/unsubscribe/model"
+import { canUnsubscribeAtOnce, senderMailbox } from "@/unsubscribe/model"
 import { OneClickError } from "@/unsubscribe/one-click-error"
 
 afterEach(cleanup)
@@ -189,6 +189,28 @@ function slowOneClickSource() {
   }
   return { source, posts, batches, release: () => release() }
 }
+
+test("a press asks to delete exactly the mails its number counts, with and without stopping the mail", async () => {
+  const source = createFixtureSource()
+  const archive = await source.archiveSenders()
+  const shown = archive.senders.filter(({ trashable }) => trashable.length > 0)
+  const asked = new Map<string, Array<string> | undefined>()
+  const trashSender = source.trashSender
+  source.trashSender = (senderId, options) => {
+    asked.set(senderId, options?.shownIds)
+    return trashSender(senderId, options)
+  }
+  render(<ArchiveScreen initial={archive} source={source} />)
+  for (const { id, count, kept, trashable } of shown) {
+    const button = screen.getAllByRole("button", { name: /^ลบ \d/ })[0]
+    expect(button.textContent).toContain(String(count - kept))
+    await waitFor(() => expect(button).toHaveProperty("disabled", false))
+    fireEvent.click(button)
+    await waitFor(() => expect(asked.get(id)).toEqual(trashable))
+  }
+  expect(shown.some(({ unsubscribe }) => canUnsubscribeAtOnce(unsubscribe))).toBe(true)
+  expect(shown.some(({ unsubscribe }) => !canUnsubscribeAtOnce(unsubscribe))).toBe(true)
+})
 
 test("a double press runs once, keeps every trashed id in the done line, and undo restores them all", async () => {
   const { source, posts, batches, release } = slowOneClickSource()

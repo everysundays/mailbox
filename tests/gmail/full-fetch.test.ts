@@ -220,11 +220,11 @@ test("a history position that expires while the refetch is stopped starts a new 
   expect(ownData().insights.get("e")).toEqual(INSIGHT)
 })
 
-test("a refetch cut by the listing limit keeps older mail that Gmail still has and drops what it deleted", async () => {
+test("a refetch keeps older mail that Gmail still has and drops what it deleted", async () => {
   await syncAccount(deps, accountId)
   gmail.messages.delete("e")
   expireHistory()
-  await syncAccount({ ...deps, config: { ...config, fullSyncLimit: 2 } }, accountId)
+  await syncAccount(deps, accountId)
   expect(storedIds()).toEqual(IDS)
   gmail.historyFailure = undefined
   await syncAccount(deps, accountId)
@@ -284,7 +284,7 @@ test("a waiting mail that a new listing no longer holds is still fetched", async
   await syncAccount(deps, accountId)
   repair()
   expireHistory()
-  await syncAccount({ ...deps, config: { ...config, fullSyncLimit: 2 } }, accountId)
+  await syncAccount(deps, accountId)
   expect(storedIds()).toEqual(["a", "b", "bad", "c", "d", "e"])
 })
 
@@ -294,7 +294,8 @@ test("many broken mails at the front of the queue do not hold back the rest for 
   failFor(...broken)
   await expect(syncAccount(deps, accountId)).rejects.toThrow(/Sync failed/)
   expect(fetchedSince(0)).toBe(5)
-  await expect(syncAccount(deps, accountId)).rejects.toThrow(/Sync failed/)
+  const next = await syncAccount(deps, accountId)
+  expect(next?.passedOver).toBe(broken.length)
   expect(storedIds()).toEqual(IDS)
 })
 
@@ -367,8 +368,8 @@ test("a slower process does not put back an old copy of a queued mail that histo
   const copy = (id: string, labelIds: Array<string>) => toStoredMessage(fakeMessage(id, { labelIds }))
   stored((store) => {
     store.startFullFetch(undefined, "5", ["changed", "deleted"])
-    store.saveFetched(copy("changed", ["TRASH"]))
-    store.deleteMessage("deleted")
+    store.saveQueued(copy("changed", ["TRASH"]))
+    store.queueChanges("5", "6", [], ["deleted"])
     store.saveQueued(copy("changed", ["INBOX"]))
     store.saveQueued(copy("deleted", ["INBOX"]))
   })
@@ -384,7 +385,7 @@ test("a 404 of a slower process does not delete a mail that waits again or came 
       store.markGone(mail.id)
     })
     store.queueLast("waiting")
-    store.saveFetched(mails[1])
+    store.saveQueued(mails[1])
     mails.forEach(({ id }) => store.deleteGone(id))
     expect(store.queuedIds()).toEqual(["waiting"])
   })

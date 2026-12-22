@@ -90,7 +90,7 @@ test("moved data is read back by account: summaries, suggestions, the one rule s
 })
 
 test("a new account goes into the same one database file", () => {
-  ;[HOME, WORK].forEach((accountId) => withStore(dataDir, accountId, (store) => store.setHistoryId("7")))
+  ;[HOME, WORK].forEach((accountId) => withStore(dataDir, accountId, (store) => store.setLastSyncAt(7)))
   expect(readdirSync(dataDir)).toEqual([path.basename(databasePath(dataDir))])
   expect(countRows(dataDir)).toMatchObject({ accounts: 2, meta: 2 })
 })
