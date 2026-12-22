@@ -1,6 +1,6 @@
 import http from "node:http"
 import type { AddressInfo } from "node:net"
-import { text } from "node:stream/consumers"
+import { json } from "node:stream/consumers"
 import type { FakeGmail } from "../gmail/fake-gmail"
 
 const MAILBOX_PATH = "/gmail/v1/users/me"
@@ -33,7 +33,7 @@ async function threadReply(gmail: FakeGmail, threadId: string) {
 }
 
 async function sendReply(gmail: FakeGmail, request: http.IncomingMessage) {
-  const { raw, threadId } = JSON.parse(await text(request)) as { raw: string; threadId: string }
+  const { raw, threadId } = (await json(request)) as { raw: string; threadId: string }
   return { id: await gmail.sendMessage(raw, threadId), threadId }
 }
 
