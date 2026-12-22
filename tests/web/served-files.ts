@@ -20,6 +20,16 @@ export const REPO_FILES = [
   "server/start.ts",
   "scripts/service.ts",
   "launchd/co.everysundays.mailbox.sync.plist",
+  "node_modules/.package-lock.json",
+  "node_modules/vite/package.json",
+  "node_modules/.bin/vite",
+]
+
+export const SERVER_SOURCE = "src/gmail/oauth.ts"
+export const SOURCE_SPELLINGS = [
+  (file: string) => `${BASE_PATH}/${file}?raw`,
+  (file: string) => `${BASE_PATH}/${file}?import`,
+  (file: string) => `${BASE_PATH}/${file}?import&raw`,
 ]
 
 export const SPELLINGS = [
@@ -86,14 +96,24 @@ async function waitForServer(port: number) {
 }
 
 export async function startServer(
+  command: string,
   args: (port: number) => string[],
   env: NodeJS.ProcessEnv
 ) {
   const port = await freePort()
-  const server: ChildProcess = spawn(process.execPath, args(port), {
+  const server: ChildProcess = spawn(command, args(port), {
     env: { ...process.env, ...env, PORT: String(port) },
     stdio: "ignore",
+    detached: true,
   })
-  await waitForServer(port)
-  return { port, stop: () => server.kill() }
+  const stop = () => {
+    if (server.exitCode === null) process.kill(-server.pid!, "SIGTERM")
+  }
+  try {
+    await waitForServer(port)
+  } catch (error) {
+    stop()
+    throw error
+  }
+  return { port, stop }
 }

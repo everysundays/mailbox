@@ -15,7 +15,10 @@ function notFound() {
 }
 
 function redirectToBase(url: URL) {
-  return Response.redirect(new URL(`${BASE_PATH}/${url.search}`, url), 301)
+  return new Response(null, {
+    status: 301,
+    headers: { location: `${BASE_PATH}/${url.search}` },
+  })
 }
 
 function withoutBase(request: Request, url: URL) {

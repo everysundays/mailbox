@@ -20,7 +20,7 @@ function port() {
 
 beforeAll(async () => {
   execFileSync(process.execPath, [VITE_BIN, "build"], { stdio: "ignore" })
-  server = await startServer(() => ["server/start.ts"], { HOST: "127.0.0.1" })
+  server = await startServer("npm", () => ["start"], { HOST: "127.0.0.1" })
 }, 60_000)
 
 afterAll(() => {

@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { BASE_PATH } from "@/base-path"
 import {
   REPO_FILES,
+  SERVER_SOURCE,
+  SOURCE_SPELLINGS,
   SPELLINGS,
   VITE_BIN,
   contentOf,
@@ -20,12 +22,14 @@ function port() {
 
 beforeAll(async () => {
   server = await startServer(
+    process.execPath,
     (listenPort) => [
       VITE_BIN,
       "dev",
       "--port",
       String(listenPort),
       "--strictPort",
+      "--bypass-lock",
     ],
     {}
   )
@@ -55,6 +59,15 @@ describe("dev server", () => {
       const reply = await getRaw(port(), requestPath)
       expect(reply.status, requestPath).not.toBe(200)
       expect(reply.body, requestPath).not.toContain(content)
+    }
+  })
+
+  test("does not serve the raw source of src files", async () => {
+    const content = contentOf(SERVER_SOURCE)
+    for (const spell of SOURCE_SPELLINGS) {
+      const reply = await getRaw(port(), spell(SERVER_SOURCE))
+      expect(reply.status, spell(SERVER_SOURCE)).not.toBe(200)
+      expect(reply.body, spell(SERVER_SOURCE)).not.toContain(content)
     }
   })
 })
