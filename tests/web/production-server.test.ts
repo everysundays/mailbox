@@ -1,16 +1,14 @@
-import { execFileSync } from "node:child_process"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { BASE_PATH } from "@/base-path"
 import {
   REPO_FILES,
   SPELLINGS,
-  VITE_BIN,
   contentOf,
   getRaw,
   startServer,
 } from "./served-files"
 
-const BUILD_FILES = ["src/config.ts", "dist/server/server.js"]
+const BUILD_FILES = ["src/config.ts"]
 
 let server: Awaited<ReturnType<typeof startServer>> | undefined
 
@@ -19,7 +17,6 @@ function port() {
 }
 
 beforeAll(async () => {
-  execFileSync(process.execPath, [VITE_BIN, "build"], { stdio: "ignore" })
   server = await startServer("npm", () => ["start"], { HOST: "127.0.0.1" })
 }, 60_000)
 

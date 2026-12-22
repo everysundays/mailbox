@@ -33,19 +33,14 @@ const WEB_EXTENSIONS = new Set([
   ".ico",
 ])
 const FS_PREFIX = "/@fs/"
+const BROWSER_ENVIRONMENT = "client"
+const UNSERVED_CODE = "ERR_LOAD_URL"
 
-type ParsedRequest = { pathname: string; query: URLSearchParams }
+type FileRequest = { file: string; query: URLSearchParams }
 
-function parseRequest(requestUrl: string): ParsedRequest | null {
-  const [pathname, query = ""] = requestUrl.split("?")
-  try {
-    return {
-      pathname: path.posix.resolve("/", decodeURIComponent(pathname)),
-      query: new URLSearchParams(query),
-    }
-  } catch {
-    return null
-  }
+function splitQuery(url: string) {
+  const [pathname, query = ""] = url.split("?")
+  return { pathname, query: new URLSearchParams(query) }
 }
 
 function withoutBase(pathname: string) {
@@ -58,6 +53,16 @@ function requestedFile(root: string, pathname: string) {
   return pathname.startsWith(FS_PREFIX)
     ? path.resolve(pathname.slice(FS_PREFIX.length - 1))
     : path.join(root, pathname)
+}
+
+function parseRequestUrl(root: string, requestUrl: string): FileRequest | null {
+  const { pathname, query } = splitQuery(requestUrl)
+  try {
+    const decoded = path.posix.resolve("/", decodeURIComponent(pathname))
+    return { file: requestedFile(root, withoutBase(decoded)), query }
+  } catch {
+    return null
+  }
 }
 
 function hasHiddenSegment(segments: string[]) {
@@ -73,29 +78,34 @@ function asksForSource(query: URLSearchParams, extension: string) {
   )
 }
 
-function isWebSourceFile(segments: string[], request: ParsedRequest) {
-  const extension = path.extname(segments[segments.length - 1]).toLowerCase()
+function isWebFile(root: string, { file, query }: FileRequest) {
+  const relative = path.relative(root, file)
+  if (relative.startsWith("..") || path.isAbsolute(relative)) return false
+  const segments = relative.split(path.sep)
+  const extension = path.extname(file).toLowerCase()
+  if (!WEB_SOURCE_DIRS.has(segments[0])) return false
   if (hasHiddenSegment(segments)) return false
   if (!WEB_EXTENSIONS.has(extension)) return false
-  return !asksForSource(request.query, extension)
+  return !asksForSource(query, extension)
 }
 
 export function isNonWebFile(root: string, requestUrl: string) {
-  const request = parseRequest(requestUrl)
+  const request = parseRequestUrl(root, requestUrl)
   if (request === null) return true
-  const file = requestedFile(root, withoutBase(request.pathname))
-  const relative = path.relative(root, file)
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative))
-    return false
-  if (!existsSync(file)) return false
-  const segments = relative.split(path.sep)
-  if (!WEB_SOURCE_DIRS.has(segments[0])) return true
-  return !isWebSourceFile(segments, request)
+  if (request.file === root || !existsSync(request.file)) return false
+  return !isWebFile(root, request)
 }
 
-export function devFileGuard(): Plugin {
+export function isNonWebModule(root: string, id: string) {
+  const { pathname, query } = splitQuery(id)
+  if (!path.isAbsolute(pathname) || !existsSync(pathname)) return false
+  return !isWebFile(root, { file: pathname, query })
+}
+
+function requestGuard(): Plugin {
   return {
-    name: "mailbox:dev-file-guard",
+    name: "mailbox:dev-request-guard",
+    apply: "serve",
     configureServer: (server) => {
       const root = server.config.root
       const guard: Connect.NextHandleFunction = (req, res, next) => {
@@ -106,4 +116,27 @@ export function devFileGuard(): Plugin {
       server.middlewares.use(guard)
     },
   }
+}
+
+function browserModuleGuard(): Plugin {
+  let root = ""
+  return {
+    name: "mailbox:dev-browser-module-guard",
+    apply: "serve",
+    enforce: "pre",
+    applyToEnvironment: (environment) =>
+      environment.name === BROWSER_ENVIRONMENT,
+    configResolved: (config) => {
+      root = config.root
+    },
+    load: (id) => {
+      if (isNonWebModule(root, id))
+        throw Object.assign(new Error("Not Found"), { code: UNSERVED_CODE })
+      return null
+    },
+  }
+}
+
+export function devFileGuard(): Plugin[] {
+  return [requestGuard(), browserModuleGuard()]
 }

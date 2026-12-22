@@ -2,6 +2,7 @@ import path from "node:path"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { BASE_PATH } from "@/base-path"
 import {
+  REPO,
   REPO_FILES,
   SERVER_SOURCE,
   SOURCE_SPELLINGS,
@@ -11,8 +12,6 @@ import {
   getRaw,
   startServer,
 } from "./served-files"
-
-const REPO = path.resolve(import.meta.dirname, "..", "..")
 
 let server: Awaited<ReturnType<typeof startServer>> | undefined
 

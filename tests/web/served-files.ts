@@ -3,8 +3,10 @@ import type { ChildProcess } from "node:child_process"
 import { readFileSync } from "node:fs"
 import http from "node:http"
 import net from "node:net"
+import path from "node:path"
 import { BASE_PATH } from "@/base-path"
 
+export const REPO = path.resolve(import.meta.dirname, "..", "..")
 export const VITE_BIN = "node_modules/vite/bin/vite.js"
 const START_TIMEOUT_MS = 30_000
 
@@ -23,13 +25,21 @@ export const REPO_FILES = [
   "node_modules/.package-lock.json",
   "node_modules/vite/package.json",
   "node_modules/.bin/vite",
+  "dist/server/server.js",
 ]
+
+function withExtension(file: string, extension: string) {
+  return file.slice(0, file.length - path.extname(file).length) + extension
+}
 
 export const SERVER_SOURCE = "src/gmail/oauth.ts"
 export const SOURCE_SPELLINGS = [
   (file: string) => `${BASE_PATH}/${file}?raw`,
   (file: string) => `${BASE_PATH}/${file}?import`,
   (file: string) => `${BASE_PATH}/${file}?import&raw`,
+  (file: string) => `${BASE_PATH}/${withExtension(file, ".js")}?raw`,
+  (file: string) => `${BASE_PATH}/${withExtension(file, "")}?raw`,
+  (file: string) => `${BASE_PATH}/@id${REPO}/${file}?raw`,
 ]
 
 export const SPELLINGS = [
@@ -38,6 +48,11 @@ export const SPELLINGS = [
   (file: string) => `${BASE_PATH}/src/../${file}`,
   (file: string) => `${BASE_PATH}/%2e%2e/${file}`,
   (file: string) => `/${file}`,
+  (file: string) => `${BASE_PATH}/${withExtension(file, ".js")}`,
+  (file: string) => `${BASE_PATH}/${withExtension(file, ".js")}?raw`,
+  (file: string) => `${BASE_PATH}/${withExtension(file, "")}?raw`,
+  (file: string) => `${BASE_PATH}/@id${REPO}/${file}`,
+  (file: string) => `${BASE_PATH}/@id${REPO}/${file}?raw`,
 ]
 
 export type Reply = { status: number; body: string }
