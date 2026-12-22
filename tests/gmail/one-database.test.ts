@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { readInsights, readSuggestions } from "@/ai/insights"
 import { databasePath } from "@/gmail/database"
 import { causeChain } from "@/gmail/errors"
-import { hasStore, removeStore, withStore } from "@/gmail/store"
+import { hasStore, removeStore, saveSenderRules, withStore } from "@/gmail/store"
 import { accountIdFor } from "@/gmail/tokens"
 import {
   SHARED_SENDER,
@@ -57,7 +57,8 @@ function expectAllMoved(accounts: Array<string>, before: Record<string, string>)
     fetch_queue: 0,
     messages: 60,
     meta: 81,
-    sender_rules: 6,
+    sender_rules: 0,
+    shared_rules: 4,
     unsubscribes: 6,
     command_log: 9,
   })
@@ -71,12 +72,12 @@ test("the first start moves every row of every old file into one database and le
   expectAllMoved(accounts, before)
 })
 
-test("moved data is read back by account: summaries, suggestions, the same sender's different rules, history position", () => {
+test("moved data is read back by account: summaries, suggestions, the one rule set of all accounts, history position", () => {
   writeThreeAccounts()
   const rules = [HOME, WORK].map((accountId) =>
     withStore(dataDir, accountId, (store) => store.senderRules().get(SHARED_SENDER))
   )
-  expect(rules).toEqual(["keep", "drop"])
+  expect(rules).toEqual(["keep", "keep"])
   withStore(dataDir, WORK, (store) => {
     expect(readInsights(store).get("mail-3")?.summary).toBe(`สรุป ${WORK} 3`)
     expect(readSuggestions(store).get("else@example.test")).toBe("look")
@@ -89,10 +90,9 @@ test("moved data is read back by account: summaries, suggestions, the same sende
 })
 
 test("a new account goes into the same one database file", () => {
-  withStore(dataDir, HOME, (store) => store.setSenderRule(SHARED_SENDER, "keep"))
-  withStore(dataDir, WORK, (store) => store.setSenderRule(SHARED_SENDER, "drop"))
+  ;[HOME, WORK].forEach((accountId) => withStore(dataDir, accountId, (store) => store.setHistoryId("7")))
   expect(readdirSync(dataDir)).toEqual([path.basename(databasePath(dataDir))])
-  expect(countRows(dataDir)).toMatchObject({ accounts: 2, sender_rules: 2 })
+  expect(countRows(dataDir)).toMatchObject({ accounts: 2, meta: 2 })
 })
 
 test("two processes starting at the same moment move everything once", async () => {
@@ -197,7 +197,7 @@ test("a full disk stops the start with its own error and nothing is moved", () =
 test("the move happens once: later changes stay and a removed account does not come back from its old file", () => {
   writeLegacyFile(dataDir, HOME, "keep")
   writeLegacyFile(dataDir, WORK, "keep")
-  withStore(dataDir, HOME, (store) => store.setSenderRule(SHARED_SENDER, "drop"))
+  saveSenderRules(dataDir, [[SHARED_SENDER, "drop"]])
   removeStore(dataDir, WORK)
   expect(withStore(dataDir, HOME, (store) => store.senderRules().get(SHARED_SENDER))).toBe("drop")
   expect(hasStore(dataDir, WORK)).toBe(false)
@@ -211,5 +211,5 @@ test("an old file from before unsubscribes, command history and List-Unsubscribe
   db.close()
   const [first] = withStore(dataDir, HOME, (store) => store.messagesSince(0))
   expect(first).toMatchObject({ id: "mail-19", listUnsubscribePost: "" })
-  expect(countRows(dataDir)).toMatchObject({ messages: 20, sender_rules: 2, unsubscribes: 0, command_log: 0 })
+  expect(countRows(dataDir)).toMatchObject({ messages: 20, shared_rules: 2, unsubscribes: 0, command_log: 0 })
 })

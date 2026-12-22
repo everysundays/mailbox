@@ -11,6 +11,7 @@ import {
   openReadOnlyDatabase,
 } from "./database"
 import { isLeftBehind } from "./legacy"
+import { readRules, writeRule } from "./rules"
 import type { UnsubscribeStatus } from "@/unsubscribe/model"
 
 const HISTORY_ID_KEY = "history_id"
@@ -312,29 +313,7 @@ export class AccountStore {
   }
 
   senderRules(): Map<string, string> {
-    const rows = this.db
-      .prepare("SELECT sender_id, rule FROM sender_rules WHERE account = ?")
-      .all(this.account) as unknown as Array<{ sender_id: string; rule: string }>
-    return new Map(rows.map((row) => [row.sender_id, row.rule]))
-  }
-
-  deleteSenderRule(senderId: string) {
-    this.write(() =>
-      this.db
-        .prepare("DELETE FROM sender_rules WHERE account = ? AND sender_id = ?")
-        .run(this.account, senderId)
-    )
-  }
-
-  setSenderRule(senderId: string, rule: string) {
-    this.write(() =>
-      this.db
-        .prepare(
-          `INSERT INTO sender_rules (account, sender_id, rule) VALUES (?, ?, ?)
-           ON CONFLICT(account, sender_id) DO UPDATE SET rule = excluded.rule`
-        )
-        .run(this.account, senderId, rule)
-    )
+    return readRules(this.db)
   }
 
   unsubscribeStatuses(): Map<string, UnsubscribeStatus> {
@@ -542,6 +521,29 @@ export function movedAccounts(dataDir: string, accountIds: Array<string>) {
   const db = openDatabase(dataDir)
   try {
     return accountIds.filter((accountId) => !isLeftBehind(db, accountId))
+  } finally {
+    db.close()
+  }
+}
+
+export function senderRules(dataDir: string) {
+  const db = openDatabase(dataDir)
+  try {
+    return readRules(db)
+  } finally {
+    db.close()
+  }
+}
+
+export function saveSenderRules(
+  dataDir: string,
+  rules: Iterable<[senderId: string, rule: string | undefined]>
+) {
+  const db = openDatabase(dataDir)
+  try {
+    inTransaction(db, () => {
+      for (const [senderId, rule] of rules) writeRule(db, senderId, rule)
+    })
   } finally {
     db.close()
   }

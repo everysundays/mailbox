@@ -1,4 +1,4 @@
-import { withStore } from "@/gmail/store"
+import { saveSenderRules, withStore } from "@/gmail/store"
 
 const [dataDir, accountId, writer, rounds] = process.argv.slice(2)
 
@@ -16,6 +16,6 @@ for (let round = 0; round < Number(rounds); round += 1) {
       listUnsubscribePost: "",
       date: round,
     })
-    store.setSenderRule(id, "keep")
   })
+  saveSenderRules(dataDir, [[id, "keep"]])
 }

@@ -6,7 +6,7 @@ import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import { senderRulesStep } from "@/gmail/schedule"
-import { AccountStore, hasStore, withStore } from "@/gmail/store"
+import { AccountStore, hasStore, saveSenderRules, withStore } from "@/gmail/store"
 import { accountIdFor, listAccountIds, saveAccountFile, tokenFilePath } from "@/gmail/tokens"
 import { createGmailSource } from "@/mail/gmail-source"
 import { validateAccountId } from "@/mail/gmail-remote"
@@ -86,7 +86,8 @@ test("removing an account deletes only its token file and its rows and calls no 
     fetch_queue: 21,
     messages: 20,
     meta: 27,
-    sender_rules: 2,
+    sender_rules: 0,
+    shared_rules: 3,
     unsubscribes: 2,
     command_log: 3,
   })
@@ -112,7 +113,7 @@ test("removing an account deletes its own old file, so its mail and rule cannot 
   connected(HOME)
   withStore(config.dataDir, home, (store) => {
     expect(store.messagesSince(0)).toEqual([])
-    expect(store.senderRules().size).toBe(0)
+    expect([...store.senderRules().keys()]).not.toContain(`only-${home}@example.test`)
   })
 })
 
@@ -152,9 +153,8 @@ test("a worker that still holds a removed account can write nothing, not even af
   expect(hasStore(config.dataDir, home)).toBe(false)
   connected(HOME)
   expect(() => worker.setHistoryId("7")).toThrow(/was removed/)
-  expect(() => worker.setSenderRule("shop@example.com", "drop")).toThrow(/was removed/)
   worker.close()
-  expect(countRows(config.dataDir)).toMatchObject({ accounts: 1, messages: 0, meta: 0, sender_rules: 0 })
+  expect(countRows(config.dataDir)).toMatchObject({ accounts: 1, messages: 0, meta: 0, shared_rules: 0 })
 })
 
 test("an account removed in the middle of its fetch stops the fetch and does not come back", async () => {
@@ -191,7 +191,7 @@ test("an account removed while its rule trash fails gets no command history back
   const home = connected(HOME)
   const gmail = new FakeGmail([fakeMessage("a")])
   await syncAccount({ config, apiFor: () => gmail }, home)
-  withStore(config.dataDir, home, (store) => store.setSenderRule("news@shop.example.test", "drop"))
+  saveSenderRules(config.dataDir, [["news@shop.example.test", "drop"]])
   gmail.trashMessage = async () => {
     await source().removeAccount(home)
     throw new Error("connection lost")

@@ -15,7 +15,7 @@ import { readGmailConfig } from "@/gmail/config"
 import type { KindOf, ScheduleDeps } from "@/gmail/schedule"
 import { intervalMs, runRound, senderRulesStep } from "@/gmail/schedule"
 import { PROTECTED_KINDS } from "@/mail/archive"
-import { withStore } from "@/gmail/store"
+import { saveSenderRules, withStore } from "@/gmail/store"
 import { accountIdFor, listAccountIds, saveAccountFile } from "@/gmail/tokens"
 import { FakeGmail, fakeMessage } from "./fake-gmail"
 
@@ -200,9 +200,7 @@ test("a broken account is skipped, recorded, and the others still sync", async (
 
 test("drop rules trash fetched mail after the fetch, guarded mail stays", async () => {
   const accountId = connect(WORKING)
-  withStore(config.dataDir, accountId, (store) =>
-    store.setSenderRule(SHOP_SENDER, "drop")
-  )
+  saveSenderRules(config.dataDir, [[SHOP_SENDER, "drop"]])
   const gmail = new FakeGmail([
     fakeMessage("plain"),
     fakeMessage("receipt"),
@@ -249,10 +247,8 @@ test("drop rules trash fetched mail after the fetch, guarded mail stays", async 
 })
 
 test("with no known kind, drop rules trash nothing", async () => {
-  const accountId = connect(WORKING)
-  withStore(config.dataDir, accountId, (store) =>
-    store.setSenderRule(SHOP_SENDER, "drop")
-  )
+  connect(WORKING)
+  saveSenderRules(config.dataDir, [[SHOP_SENDER, "drop"]])
   const gmail = new FakeGmail([fakeMessage("a")])
   const result = await runRound(deps({ apiFor: () => gmail }))
   expect(gmail.calls).not.toContain("trashMessage")

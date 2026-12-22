@@ -40,7 +40,7 @@ test("the web and the worker write different accounts of the one database at onc
     withStore(dataDir, writer, (store) => {
       const senders = store.messagesSince(0).map((message) => message.sender)
       expect(senders).toEqual(Array(ROUNDS).fill(`${writer}@example.test`))
-      expect(store.senderRules().size).toBe(ROUNDS)
+      expect(store.senderRules().size).toBe(WRITERS.length * ROUNDS)
     })
   )
 }, 60_000)

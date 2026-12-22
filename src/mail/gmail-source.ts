@@ -20,7 +20,7 @@ import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
-import { movedAccounts, withStore } from "@/gmail/store"
+import { movedAccounts, saveSenderRules as storeRules, senderRules, withStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 import { saveTrashed } from "@/gmail/trashed"
 import { shortenAsk } from "@/mail/text"
@@ -118,14 +118,7 @@ export function createGmailSource(
       )
     })
 
-  const rules = () =>
-    new Map(
-      accountIds().flatMap((accountId) =>
-        withStore(config.dataDir, accountId, (store) => [
-          ...store.senderRules(),
-        ])
-      )
-    )
+  const rules = () => senderRules(config.dataDir)
 
   const recentMail = () =>
     allMail().filter((mail) => mail.message.date >= recentSince())
@@ -225,15 +218,8 @@ export function createGmailSource(
     ).length
   }
 
-  const saveSenderRules = async (choices: Array<SenderRuleChoice>) => {
-    accountIds().forEach((accountId) =>
-      withStore(config.dataDir, accountId, (store) =>
-        choices.forEach((choice) =>
-          store.setSenderRule(choice.senderId, choice.rule)
-        )
-      )
-    )
-  }
+  const saveSenderRules = async (choices: Array<SenderRuleChoice>) =>
+    storeRules(config.dataDir, choices.map(({ senderId, rule }) => [senderId, rule]))
 
   const archiveMail = (): Array<AccountMail> =>
     allMail().filter(
@@ -390,11 +376,7 @@ export function createGmailSource(
   const ruleOf = (senderId: string) => rules().get(senderId) as SenderRule | undefined
 
   const restoreRule = (senderId: string, rule: SenderRule | undefined) =>
-    accountIds().forEach((accountId) =>
-      withStore(config.dataDir, accountId, (store) =>
-        rule ? store.setSenderRule(senderId, rule) : store.deleteSenderRule(senderId)
-      )
-    )
+    storeRules(config.dataDir, [[senderId, rule]])
 
   const trashSender = async (senderId: string, { alwaysDrop }: TrashOptions = ALWAYS_DROP): Promise<TrashBatch> => {
     const ids = trashableIds(clearableMail(), senderId)

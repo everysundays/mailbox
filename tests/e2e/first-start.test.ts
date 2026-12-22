@@ -83,7 +83,7 @@ test("the built web and the worker start together on old files, and the page sho
   expect(page.status).toBe(200)
   ADDRESSES.forEach((address) => expect(page.body).toContain(summaryOf(address)))
 
-  expect(countRows(dataDir)).toMatchObject({ accounts: 2, messages: 42, sender_rules: 4, command_log: 6 })
+  expect(countRows(dataDir)).toMatchObject({ accounts: 2, messages: 42, shared_rules: 3, command_log: 6 })
   ADDRESSES.map(accountIdFor).forEach((accountId) =>
     withStore(dataDir, accountId, (store) =>
       expect(Date.now() - (store.heartbeatAt() ?? 0)).toBeLessThan(MS_PER_MINUTE)
