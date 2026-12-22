@@ -156,6 +156,25 @@ test("the claude -p JSON envelope gives its result or its error", () => {
   expect(() => resultText("not json")).toThrow(/JSON result/)
 })
 
+test("a claude that exits with an error says why, from its JSON result or from stderr", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "mailbox-claude-"))
+  const binary = path.join(dir, "claude")
+  const answerOf = async (script: string) => {
+    writeFileSync(binary, `#!/bin/sh\ncat > /dev/null\n${script}\nexit 1\n`)
+    chmodSync(binary, 0o755)
+    return claudeRunner(readAiConfig({ MAILBOX_CLAUDE_PATH: binary }))("hello")
+  }
+  try {
+    await expect(answerOf(`echo '{"is_error":true,"result":"OAuth session expired"}'`)).rejects.toThrow(
+      /exited with code 1: OAuth session expired/
+    )
+    await expect(answerOf("echo 'no such option' >&2")).rejects.toThrow(/exited with code 1: no such option/)
+    await expect(answerOf(`echo '{"is_error":false,"result":"mail text"}'`)).rejects.not.toThrow(/mail text/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("AI config reads the binary path, timeout and per round limit", () => {
   expect(readAiConfig({})).toMatchObject({ claudePath: "claude", timeoutMs: 120_000, mailsPerRound: 20 })
   expect(

@@ -24,7 +24,7 @@ const CLAUDE_ARGS = [
 ]
 const GOOGLE_SETTINGS = "GOOGLE_"
 const KILL_SIGNAL = "SIGKILL"
-const STDERR_PREVIEW_CHARS = 300
+const FAILURE_PREVIEW_CHARS = 300
 
 interface ClaudeEnvelope {
   is_error?: unknown
@@ -40,6 +40,19 @@ function envWithoutGoogle() {
   return Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.startsWith(GOOGLE_SETTINGS))
   )
+}
+
+function reportedError(stdout: string) {
+  try {
+    const { is_error, result } = JSON.parse(stdout) as ClaudeEnvelope
+    return is_error && typeof result === "string" ? result : ""
+  } catch {
+    return ""
+  }
+}
+
+function failureReason(stdout: string, stderr: string) {
+  return (reportedError(stdout) || stderr).slice(0, FAILURE_PREVIEW_CHARS)
 }
 
 function runClaude(config: AiConfig, prompt: string): Promise<string> {
@@ -68,7 +81,10 @@ function runClaude(config: AiConfig, prompt: string): Promise<string> {
     child.on("close", (code) => {
       clearTimeout(timer)
       if (code === 0) return resolve(Buffer.concat(stdout).toString("utf8"))
-      const detail = Buffer.concat(stderr).toString("utf8").slice(0, STDERR_PREVIEW_CHARS)
+      const detail = failureReason(
+        Buffer.concat(stdout).toString("utf8"),
+        Buffer.concat(stderr).toString("utf8")
+      )
       reject(new Error(`${config.claudePath} -p exited with code ${code}: ${detail}`))
     })
     child.stdin.end(prompt)
