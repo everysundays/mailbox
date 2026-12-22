@@ -124,6 +124,32 @@ test("a lock older than the max round time is taken over", async () => {
   expect((await runRound(deps())).state).toBe("done")
 })
 
+test("every finished round leaves a heartbeat for each account, a broken one included", async () => {
+  const broken = connect(BROKEN, { ...TOKENS, access_token: BROKEN_TOKEN })
+  const working = connect(WORKING)
+  const roundAt = Date.UTC(2026, 11, 22, 3)
+  const failing = new FakeGmail()
+  failing.failWith = new Error("Gmail is down")
+  await runRound(
+    deps({
+      now: () => roundAt,
+      apiFor: (tokens) =>
+        tokens.access_token === BROKEN_TOKEN ? failing : new FakeGmail(),
+    })
+  )
+  const heartbeats = [broken, working].map((accountId) =>
+    withStore(config.dataDir, accountId, (store) => store.heartbeatAt())
+  )
+  expect(heartbeats).toEqual([roundAt, roundAt])
+})
+
+test("a skipped round leaves no heartbeat", async () => {
+  const working = connect(WORKING)
+  writeLock(process.pid, Date.now())
+  await runRound(deps())
+  expect(withStore(config.dataDir, working, (store) => store.heartbeatAt())).toBeUndefined()
+})
+
 test("a broken account is skipped, recorded, and the others still sync", async () => {
   const broken = connect(BROKEN, { ...TOKENS, access_token: BROKEN_TOKEN })
   const working = connect(WORKING)

@@ -1,5 +1,11 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { causeChain } from "../src/gmail/errors"
@@ -12,6 +18,14 @@ const REPO = path.resolve(import.meta.dirname, "..")
 const AGENTS_DIR = path.join(os.homedir(), "Library", "LaunchAgents")
 const DOMAIN = `gui/${process.getuid?.() ?? ""}`
 const DATA_DIR = path.join(REPO, "data")
+const MISE_NODE_BIN = path.join(
+  os.homedir(),
+  ".local/share/mise/installs/node/lts/bin"
+)
+
+function nodeBin() {
+  return existsSync(MISE_NODE_BIN) ? MISE_NODE_BIN : path.dirname(process.execPath)
+}
 
 function npmPath() {
   return execFileSync("which", ["npm"], { encoding: "utf8" }).trim()
@@ -42,6 +56,7 @@ function renderPlist(label: string) {
     .replaceAll("__NPM__", escapeXml(npmPath()))
     .replaceAll("__REPO__", escapeXml(REPO))
     .replaceAll("__PATH__", escapeXml(process.env.PATH ?? ""))
+    .replaceAll("__NODE_BIN__", escapeXml(nodeBin()))
 }
 
 function bootout(label: string) {
@@ -67,12 +82,17 @@ function uninstall(label: string) {
   console.log(`removed ${label}`)
 }
 
+function render(label: string) {
+  process.stdout.write(renderPlist(label))
+}
+
 const ACTIONS = new Map([
   ["install", install],
   ["uninstall", uninstall],
+  ["render", render],
 ])
 const action = ACTIONS.get(process.argv[2] ?? "")
 const label = LABELS.get(process.argv[3] ?? "sync")
 if (!action || !label)
-  throw new Error("Use: service.ts install | uninstall [sync | web]")
+  throw new Error("Use: service.ts install | uninstall | render [sync | web]")
 action(label)

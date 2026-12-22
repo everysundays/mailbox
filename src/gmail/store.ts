@@ -10,6 +10,10 @@ const HISTORY_ID_KEY = "history_id"
 const AUTH_ERROR_KEY = "auth_error"
 const SYNC_ERROR_KEY = "sync_error"
 const LAST_SYNC_KEY = "last_sync_at"
+const HEARTBEAT_KEY = "heartbeat_at"
+const BUSY_TIMEOUT_MS = 10_000
+const WAL_MODE = "wal"
+const SQLITE_BUSY = 5
 
 export interface StoredMessage {
   id: string
@@ -139,9 +143,35 @@ export class AccountStore {
 
   constructor(dataDir: string, accountId: string) {
     mkdirSync(dataDir, { recursive: true, mode: DATA_DIR_MODE })
-    this.db = new DatabaseSync(databasePath(dataDir, accountId))
-    this.db.exec(SCHEMA)
-    this.addMissingColumns()
+    this.db = new DatabaseSync(databasePath(dataDir, accountId), {
+      timeout: BUSY_TIMEOUT_MS,
+    })
+    this.useWriteAheadLog()
+    this.prepareSchema()
+  }
+
+  private prepareSchema() {
+    this.db.exec("BEGIN IMMEDIATE")
+    try {
+      this.db.exec(SCHEMA)
+      this.addMissingColumns()
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    }
+  }
+
+  private useWriteAheadLog() {
+    const { journal_mode } = this.db.prepare("PRAGMA journal_mode").get() as {
+      journal_mode: string
+    }
+    if (journal_mode === WAL_MODE) return
+    try {
+      this.db.exec(`PRAGMA journal_mode = ${WAL_MODE}`)
+    } catch (error) {
+      if ((error as { errcode?: number }).errcode !== SQLITE_BUSY) throw error
+    }
   }
 
   private addMissingColumns() {
@@ -336,6 +366,15 @@ export class AccountStore {
 
   setLastSyncAt(time: number) {
     this.writeMeta(LAST_SYNC_KEY, String(time))
+  }
+
+  heartbeatAt() {
+    const value = this.readMeta(HEARTBEAT_KEY)
+    return value === undefined ? undefined : Number(value)
+  }
+
+  setHeartbeatAt(time: number) {
+    this.writeMeta(HEARTBEAT_KEY, String(time))
   }
 }
 

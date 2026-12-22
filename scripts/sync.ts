@@ -7,8 +7,8 @@ import {
 } from "node:fs"
 import path from "node:path"
 import { readAiConfig } from "../src/ai/config"
-import { aiRulesStep } from "../src/ai/round"
 import { claudeRunner } from "../src/ai/runner"
+import { workerDeps } from "../src/ai/worker"
 import { googleAccountDeps } from "../src/gmail/google"
 import { releaseLock, runRound, startSchedule } from "../src/gmail/schedule"
 import { causeChain } from "../src/gmail/errors"
@@ -22,11 +22,7 @@ const MAX_LOG_BYTES = 1024 * 1024
 const STOP_SIGNALS = ["SIGTERM", "SIGINT"] as const
 
 const aiConfig = readAiConfig()
-const deps = {
-  ...googleAccountDeps(),
-  log: stamp,
-  applyRules: aiRulesStep(claudeRunner(aiConfig), aiConfig, stamp),
-}
+const deps = workerDeps(googleAccountDeps(), claudeRunner(aiConfig), aiConfig, stamp)
 const logFile = path.join(deps.config.dataDir, LOG_FILE)
 
 function rotateLog() {

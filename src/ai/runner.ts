@@ -6,14 +6,21 @@ import { readAiConfig } from "./config"
 
 export type AiRunner = (prompt: string) => Promise<string>
 
+export const ISOLATION_ARGS = [
+  "--setting-sources",
+  "",
+  "--safe-mode",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+]
 const CLAUDE_ARGS = [
   "-p",
   "--output-format",
   "json",
   "--tools",
   "",
-  "--strict-mcp-config",
   "--no-session-persistence",
+  ...ISOLATION_ARGS,
 ]
 const KILL_SIGNAL = "SIGKILL"
 const STDERR_PREVIEW_CHARS = 300
