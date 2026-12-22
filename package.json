@@ -20,6 +20,7 @@
     "web:uninstall": "tsx scripts/service.ts uninstall web",
     "watcher:install": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.production --env-file-if-exists=.env.production.local --import tsx scripts/watcher.ts install",
     "watcher:uninstall": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.production --env-file-if-exists=.env.production.local --import tsx scripts/watcher.ts uninstall",
+    "backup:restore": "tsx scripts/backup.ts restore",
     "deploy": "node scripts/deploy.ts",
     "serve:install": "tsx scripts/serve.ts install",
     "serve:ensure": "tsx scripts/serve.ts ensure",
