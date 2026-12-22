@@ -106,6 +106,20 @@ test("a reply goes to Reply-To when the mail has one", async () => {
   expect(decoded(gmail.sent[0].raw).head).toContain("To: desk@example.test")
 })
 
+test.each([
+  ["two addresses", "Poster <poster@example.test>, List <everyone@example.test>"],
+  ["two bare addresses", "poster@example.test, everyone@example.test"],
+  ["an address in a comment", "Poster <poster@example.test> (via <everyone@example.test>)"],
+  ["a bare address and a comment", "poster@example.test (<everyone@example.test>)"],
+  ["a bare address and a quoted text", 'poster@example.test "<everyone@example.test>"'],
+  ["an address inside the name", '"List <everyone@example.test>" <poster@example.test>'],
+])("a reply goes only to the first address of a Reply-To with %s", async (_case, value) => {
+  gmail.messages.set("p", friendMail([{ name: "Reply-To", value }]))
+  const { source } = await connected()
+  await source.sendReply("p", "ok")
+  expect(decoded(gmail.sent[0].raw).head.split("\r\n")).toContain("To: poster@example.test")
+})
+
 test("header values built for a reply never carry a line break", () => {
   const message = replyMessage({
     from: "me@example.test",

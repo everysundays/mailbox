@@ -15,7 +15,7 @@ import { runRound } from "@/gmail/schedule"
 import { databasePath, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { AUTOMATED_KINDS, GOVERNMENT_KIND, PROTECTED_KINDS } from "@/mail/archive"
-import { createGmailSource } from "@/mail/gmail-source"
+import { PLAIN_INSIGHTS, createGmailSource } from "@/mail/gmail-source"
 import { fakeAi } from "../ai/fake-ai"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
 
@@ -53,7 +53,7 @@ function receive(id: string, from = SHOP, kind = ADVERT_KIND) {
     id,
     fakeMessage(id, {
       headers: [
-        { name: "From", value: from.includes("<") ? from : `${id} <${from}>` },
+        { name: "From", value: from.includes(" ") ? from : `${id} <${from}>` },
         { name: "Subject", value: `Subject ${id}.` },
       ],
     })
@@ -159,6 +159,16 @@ test.each([
   ["a longer name", "News <anews@shop.example.test>"],
   ["the address as the name", `${SHOP} <friend@example.test>`],
   ["the address in angles inside the name", `"News <${SHOP}>" <friend@example.test>`],
+  ["a name with an escaped quote", `"News \\" <${SHOP}>" <friend@example.test>`],
+  ["a second address", `Friend <friend@example.test>, News <${SHOP}>`],
+  ["a second address after it", `News <${SHOP}>, Friend <friend@example.test>`],
+  ["a second address after a semicolon", `${SHOP}; friend@example.test`],
+  ["two addresses with nothing between them", `News <${SHOP}> <friend@example.test>`],
+  ["a comment after the address", `Friend <friend@example.test> (via <${SHOP}>)`],
+  ["a comment after a bare address", `friend@example.test (<${SHOP}>)`],
+  ["a nested comment before the address", `(a (b) <${SHOP}>) friend@example.test`],
+  ["a bracket that never closes", `friend@example.test ( ${SHOP}`],
+  ["a quoted text after a bare address", `friend@example.test "<${SHOP}>"`],
 ])("a sender that only looks like the always delete one is not touched: %s", async (_case, from) => {
   receive("alike", from)
   receive("sale")
@@ -166,10 +176,39 @@ test.each([
   expect(trashed()).toEqual(["sale"])
 })
 
-test("the sender is the address of the mail, not one written in its name", () => {
-  expect(senderAddress(`"News <${SHOP}>" <Friend@Example.test>`)).toBe("friend@example.test")
-  expect(senderAddress(`News <${SHOP}>`)).toBe(SHOP)
-  expect(senderAddress(SHOP)).toBe(SHOP)
+test.each([
+  ["a quoted name", `"News, the <shop> (daily)" <${SHOP}>`],
+  ["a name with a comma and no quotes", `Shop, News <${SHOP}>`],
+  ["its own address as the name", `${SHOP} <${SHOP}>`],
+  ["a bracket that never closes", `Sale :( <${SHOP}>`],
+  ["a comment", `${SHOP} (News (daily) "shop)`],
+])("mail of the always delete sender written with %s is trashed", async (_case, from) => {
+  receive("sale", from)
+  await round()
+  expect(trashed()).toEqual(["sale"])
+})
+
+test.each([
+  [`"News <${SHOP}>" <Friend@Example.test>`, "friend@example.test"],
+  [`"News <shop>" <friend>`, "friend"],
+  [`"News \\" <${SHOP}>" <friend@example.test>`, "friend@example.test"],
+  [`"${SHOP}" friend@example.test`, "friend@example.test"],
+  [`News <${SHOP}>`, SHOP],
+  [SHOP, SHOP],
+  [`Friend <friend@example.test>, News <${SHOP}>`, "friend@example.test"],
+  [`"friend.."@example.test, ${SHOP}`, `"friend.."@example.test`],
+  [`<"my friend"@example.test>`, `"my friend"@example.test`],
+  ["Mail Delivery", "mail delivery"],
+  ["", ""],
+])("the sender of %s is %s", (from, address) => {
+  expect(senderAddress(from)).toBe(address)
+})
+
+test.each([`\\"`, `"`, "(", "<", "<a>", "()", "a@", "a@b ", `("`, "a"])("a long header of %s is read in no time", (part) => {
+  const started = performance.now()
+  senderAddress(`"${part.repeat(300_000)}`)
+  senderAddress(part.repeat(300_000))
+  expect(performance.now() - started).toBeLessThan(1000)
 })
 
 test("a rule stored only for another account does not touch this account's mail", async () => {
@@ -380,4 +419,59 @@ test("a move Gmail refused is tried again in the next round", async () => {
   await round()
   expect(trashed()).toEqual(["refused"])
   expect(commandLog().map(({ count, result }) => [count, result])).toEqual([[0, "failed"], [1, "ok"]])
+})
+
+const TOO_MANY = Object.assign(new Error("Too many requests"), { status: 429 })
+
+function forbidden(domain: string) {
+  return Object.assign(new Error(`403 of ${domain}`), {
+    status: 403,
+    response: { status: 403, data: { error: { code: 403, errors: [{ domain, reason: "some reason" }] } } },
+  })
+}
+
+test.each([
+  ["429 at trashMessage", "trashMessage", TOO_MANY],
+  ["429 at threadLabels", "threadLabels", TOO_MANY],
+  ["a 403 of the quota", "trashMessage", forbidden("usageLimits")],
+] as const)("%s stops the moves of the round, and the next round takes the rest", async (_case, call, limit) => {
+  const ids = ["one", "two", "three"]
+  ids.forEach((id) => receive(id))
+  const answer = gmail[call].bind(gmail)
+  let asked = 0
+  gmail[call] = async (id: string) => {
+    asked += 1
+    if (asked === 2) throw limit
+    return answer(id) as never
+  }
+  await round()
+  expect(asked).toBe(2)
+  expect(trashed()).toHaveLength(1)
+  expect(commandLog().map(({ count, result }) => [count, result])).toEqual([[1, "ok"], [0, "failed"]])
+  await round()
+  expect(trashed()).toEqual(ids)
+})
+
+test("a refusal that is not about the quota does not stop the other moves", async () => {
+  receive("one")
+  receive("two")
+  const trash = gmail.trashMessage.bind(gmail)
+  let asked = 0
+  gmail.trashMessage = async (id) => {
+    asked += 1
+    if (asked === 1) throw forbidden("global")
+    await trash(id)
+  }
+  await round()
+  expect(trashed()).toHaveLength(1)
+})
+
+test("clearing a sender leaves mail with an outdated reading, and takes the rest", async () => {
+  await storedOutsideInbox("outdated", "current")
+  const isCurrent = (id: string) => id === "current"
+  const source = createGmailSource(config, () => NOW, () => gmail, () => ADVERT_KIND, { ...PLAIN_INSIGHTS, isCurrent })
+  const { senders } = await source.archiveSenders()
+  expect(senders).toMatchObject([{ kind: ADVERT_KIND, count: 2, kept: 1, unsubscribe: { guarded: false } }])
+  expect((await source.trashSender(SHOP)).ids).toEqual(["current"])
+  expect(trashed()).toEqual(["current"])
 })

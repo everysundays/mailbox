@@ -3,7 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { composeStoredReply, createAiGmailSource } from "@/ai/gmail"
-import { readInsights, saveInsight } from "@/ai/insights"
+import { INSIGHT_VERSION, readInsights, saveInsight } from "@/ai/insights"
 import { aiRemoteComposer, validateCompose } from "@/ai/remote"
 import { aiRulesStep } from "@/ai/round"
 import { readAiConfig } from "@/ai/config"
@@ -15,6 +15,7 @@ import { readGmailConfig } from "@/gmail/config"
 import { runRound } from "@/gmail/schedule"
 import { databasePath, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
+import { AUTOMATED_KINDS } from "@/mail/archive"
 import { exampleComposer } from "@/mail/compose"
 import { getComposer } from "@/mail/index"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
@@ -175,6 +176,27 @@ test("the gmail source shows AI summaries, kinds, suggestions and finance action
   })
   const documents = await source.financeDocuments({})
   expect(documents.map((doc) => [doc.id, doc.kind])).toEqual([["receipt", "ใบเสร็จ"]])
+})
+
+test("the clear page keeps mail read by an older version, the finance page still shows its kind", async () => {
+  const { accountId, gmail, deps } = setUp()
+  gmail.messages.forEach((mail, id) => gmail.messages.set(id, { ...mail, labelIds: [] }))
+  await syncAccount(deps, accountId)
+  const read = (kind: string, version: number) => ({ summary: "", kind, action: "", suspicious: false, version })
+  const [advert] = AUTOMATED_KINDS
+  const keptOf = async (version: number) => {
+    withStore(config.dataDir, accountId, (store) => {
+      gmail.messages.forEach((_mail, id) => saveInsight(store, id, read(advert, version)))
+      saveInsight(store, "receipt", read("ใบเสร็จ", version))
+    })
+    const source = createAiGmailSource(config, () => NOW)
+    expect((await source.financeDocuments({})).map((doc) => doc.id)).toEqual(["receipt"])
+    const { total, guarded } = await source.archiveSenders()
+    return { total, guarded }
+  }
+  const total = gmail.messages.size
+  expect(await keptOf(INSIGHT_VERSION)).toEqual({ total, guarded: 1 })
+  expect(await keptOf(INSIGHT_VERSION - 1)).toEqual({ total, guarded: total })
 })
 
 test("the summarizer reads the body of the mail, not the snippet", async () => {

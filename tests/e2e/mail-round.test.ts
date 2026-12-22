@@ -145,12 +145,8 @@ test("mail of a sender set to always delete in the app is gone after one round w
     .filter((mail) => mail.id.startsWith("promo") && mail.labelIds.includes("TRASH"))
     .map((mail) => mail.id)
   expect(promoTrashed).toEqual(["promo-first", "promo-next"])
-  expect(withStore(dataDir, accountId, (store) => store.commandLog()).at(-1)).toMatchObject({
-    command: "rule-trash",
-    count: 2,
-    result: "ok",
-    orderedBy: "worker",
-  })
+  const move = { command: "rule-trash", count: 1, result: "ok", orderedBy: "worker" }
+  expect(withStore(dataDir, accountId, (store) => store.commandLog()).slice(-2)).toMatchObject([move, move])
 
   await openApp()
   const page = await mailPage()

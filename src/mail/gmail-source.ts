@@ -46,12 +46,14 @@ export interface MailInsights {
   askOf: (message: StoredMessage) => string
   actionOf: (message: StoredMessage) => string
   suggestedFor: (senderId: string) => SenderRule | undefined
+  isCurrent: (messageId: string) => boolean
 }
 
 export const PLAIN_INSIGHTS: MailInsights = {
   askOf: (message) => message.subject,
   actionOf: () => "",
   suggestedFor: () => undefined,
+  isCurrent: () => true,
 }
 
 interface AccountMail {
@@ -250,6 +252,9 @@ export function createGmailSource(
     }))
   }
 
+  const clearableMail = () =>
+    toArchiveMails(archiveMail()).map((mail) => ({ ...mail, outdated: !insights.isCurrent(mail.id) }))
+
   const unsubscribeSources = (mails: Array<AccountMail>) => {
     const bySender = new Map<string, Map<string, AccountMail>>()
     mails.forEach((mail) => {
@@ -380,7 +385,7 @@ export function createGmailSource(
     )
 
   const trashSender = async (senderId: string, { alwaysDrop }: TrashOptions = ALWAYS_DROP): Promise<TrashBatch> => {
-    const ids = trashableIds(toArchiveMails(archiveMail()), senderId)
+    const ids = trashableIds(clearableMail(), senderId)
     const previousRule = ruleOf(senderId)
     const { moved, failure } = await relabel(ids, {
       command: "trash",
@@ -419,7 +424,7 @@ export function createGmailSource(
   }
 
   return {
-    archiveSenders: async () => summarizeArchive(toArchiveMails(archiveMail()), unsubscribeLookup()),
+    archiveSenders: async () => summarizeArchive(clearableMail(), unsubscribeLookup()),
     trashSender,
     undoTrash,
     unsubscribe,

@@ -30,6 +30,7 @@ export interface ArchiveMail {
   subject: string
   unread: boolean
   repliedTo: boolean
+  outdated?: boolean
 }
 
 export interface ArchiveSender {
@@ -64,7 +65,9 @@ export interface TrashOptions {
 export const ALWAYS_DROP: TrashOptions = { alwaysDrop: true }
 
 export function isGuarded(mail: ArchiveMail) {
-  return mail.repliedTo || mail.kind === UNKNOWN_KIND || PROTECTED_KINDS.includes(mail.kind)
+  return (
+    mail.repliedTo || mail.outdated === true || mail.kind === UNKNOWN_KIND || PROTECTED_KINDS.includes(mail.kind)
+  )
 }
 
 export function isGuardedSender(mails: Array<ArchiveMail>) {
