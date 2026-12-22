@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { readAiConfig } from "@/ai/config"
 import { aiRulesStep } from "@/ai/round"
@@ -8,7 +9,7 @@ import type { AiRunner } from "@/ai/runner"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
 import { runRound } from "@/gmail/schedule"
-import { withStore } from "@/gmail/store"
+import { databasePath, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { healthReport, healthResponse } from "@/health/report"
 import { FakeGmail, fakeMessage } from "../gmail/fake-gmail"
@@ -29,19 +30,19 @@ function connect(emailAddress: string, addedAt = NOW - 90 * MINUTE, access_token
   return accountId
 }
 
-function beat(accountId: string, minutesAgo: number) {
-  withStore(config.dataDir, accountId, (store) => store.setHeartbeatAt(NOW - minutesAgo * MINUTE))
+function fetched(accountId: string, minutesAgo: number) {
+  withStore(config.dataDir, accountId, (store) => store.setLastSyncAt(NOW - minutesAgo * MINUTE))
 }
 
 function report(now = NOW) {
   return healthReport(config, COMMIT, now)
 }
 
-function round(at: number, runner: AiRunner, gmail = () => new FakeGmail([fakeMessage("a")])) {
+function round(at: number | (() => number), runner: AiRunner, gmail = () => new FakeGmail([fakeMessage("a")])) {
   const log = () => undefined
   return runRound({
     config,
-    now: () => at,
+    now: typeof at === "number" ? () => at : at,
     log,
     apiFor: ({ access_token }) => {
       const api = gmail()
@@ -70,18 +71,18 @@ afterEach(() => {
 
 test("a round of up to 30 minutes ago is healthy, an older one is not", () => {
   const accountId = connect(FIRST)
-  beat(accountId, 30)
+  fetched(accountId, 30)
   expect(report()).toMatchObject({ commit: COMMIT, healthy: true, lastRoundAgeSeconds: 1800 })
   expect(healthResponse(report()).status).toBe(200)
   expect(report(NOW + 1).healthy).toBe(false)
-  beat(accountId, 31)
+  fetched(accountId, 31)
   expect(report()).toMatchObject({ healthy: false, lastRoundAgeSeconds: 1860 })
   expect(healthResponse(report()).status).toBe(503)
 })
 
 test("the answer follows the account that waited longest", () => {
-  beat(connect(FIRST), 1)
-  beat(connect(SECOND), 45)
+  fetched(connect(FIRST), 1)
+  fetched(connect(SECOND), 45)
   expect(report()).toMatchObject({ healthy: false, lastRoundAgeSeconds: 2700 })
 })
 
@@ -94,8 +95,38 @@ test("an account whose fetch keeps failing shows, although each round leaves it 
   expect(report()).toMatchObject({ healthy: false, lastRoundAgeSeconds: 3600 })
 })
 
+test("an account that waits while claude is slow on another one shows, although its heartbeat is fresh", async () => {
+  connect(FIRST, NOW - 90 * MINUTE)
+  const waiting = connect(SECOND, NOW - 80 * MINUTE)
+  fetched(waiting, 15)
+  let clock = NOW
+  const seen: Array<ReturnType<typeof report>> = []
+  const mails = Array.from({ length: 10 }, (_, index) => fakeMessage(`mail-${index}`))
+  const slowClaude: AiRunner = () => {
+    seen.push(report(clock))
+    clock += 2 * MINUTE
+    return Promise.reject(new Error("no answer in time"))
+  }
+  await round(() => clock, slowClaude, () => new FakeGmail(mails))
+  const beforeSecondFetch = seen[9]
+  expect(beforeSecondFetch).toMatchObject({ healthy: false, lastRoundAgeSeconds: 33 * 60 })
+})
+
+test("a held write lock neither delays nor changes the answer", () => {
+  const accountId = connect(FIRST)
+  fetched(accountId, 1)
+  const writer = new DatabaseSync(databasePath(config.dataDir, accountId))
+  writer.exec("BEGIN IMMEDIATE")
+  const startedAt = Date.now()
+  const answer = report()
+  const took = Date.now() - startedAt
+  writer.close()
+  expect(answer).toMatchObject({ healthy: true, lastRoundAgeSeconds: 60 })
+  expect(took).toBeLessThan(500)
+})
+
 test("an account added since the last round counts from when it was added", () => {
-  beat(connect(FIRST), 10)
+  fetched(connect(FIRST), 10)
   connect(SECOND, NOW - 5 * MINUTE)
   expect(report()).toMatchObject({ healthy: true, lastRoundAgeSeconds: 600 })
   expect(report(NOW + 26 * MINUTE).healthy).toBe(false)

@@ -22,9 +22,9 @@ function git(cwd: string, ...args: Array<string>) {
   }).trim()
 }
 
-function beat(minutesAgo: number) {
+function fetched(minutesAgo: number) {
   withStore(path.join(folder.root, "data"), accountId, (store) =>
-    store.setHeartbeatAt(Date.now() - minutesAgo * MINUTE)
+    store.setLastSyncAt(Date.now() - minutesAgo * MINUTE)
   )
 }
 
@@ -61,11 +61,11 @@ test("the running app answers the commit it was built from, not the HEAD of its 
 })
 
 test("the running app turns unhealthy when the last round is older than 30 minutes, without account data", async () => {
-  beat(1)
+  fetched(1)
   const fresh = await health()
   expect(fresh.status).toBe(200)
   expect(fresh.report.lastRoundAgeSeconds).toBeGreaterThanOrEqual(60)
-  beat(31)
+  fetched(31)
   const old = await health()
   expect(old.status).toBe(503)
   expect(old.report).toMatchObject({ healthy: false })

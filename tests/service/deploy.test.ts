@@ -1,11 +1,14 @@
-import { writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
-import { PRIVATE_FILES, SECRET, makeMachine } from "./fake-machine"
+import { KILLED, PRIVATE_FILES, SECRET, makeMachine } from "./fake-machine"
 import type { Outcome } from "./fake-machine"
 
 const TIMEOUT_MS = 40_000
 const ALWAYS = "100000"
+const WITH_ADDED_FILE = { added: "only in the release" }
+const READ_ONLY = 0o555
+const WRITABLE = 0o755
 
 let machine: Awaited<ReturnType<typeof makeMachine>>
 
@@ -87,15 +90,97 @@ test("when the previous version cannot start either, the exit code differs", asy
   machine.set("refuse-web", ALWAYS)
   const outcome = await machine.deploy()
   expect(outcome.code).toBe(2)
-  expect(outcome.output).toContain("did not come back whole")
+  expect(outcome.output).toContain("is not fully running again")
   expect(machine.liveFile("dist/version")).toBe("old")
   expectPrivateFilesUntouched(outcome)
 }, TIMEOUT_MS)
 
-test("a release that carries a file over private data is put back", async () => {
-  machine.publish("new", { "data/one.sqlite": "from the release" })
+test.each(["data/one.sqlite", "accounts/new.json", ".env.production"])(
+  "a release that carries %s is refused before anything runs",
+  async (name) => {
+    machine.publish("new", { [name]: "from the release" })
+    const outcome = await machine.deploy()
+    expect(outcome.code).toBe(1)
+    expect(machine.log()).toEqual([])
+    await expectOldVersionRuns(outcome)
+  },
+  TIMEOUT_MS
+)
+
+test("a merge that dies halfway leaves the old files, not a mix", async () => {
+  machine.publish("new", WITH_ADDED_FILE)
+  machine.set("merge", "dies")
   const outcome = await machine.deploy()
   expect(outcome.code).toBe(1)
+  expect(machine.liveFile("version")).toBe("old")
+  expect(existsSync(path.join(machine.live, "added"))).toBe(false)
+  await expectOldVersionRuns(outcome)
+  machine.clear("merge")
+  expect((await machine.deploy()).code).toBe(0)
+}, TIMEOUT_MS)
+
+test("old files that cannot be put back start nothing and exit 2, and the next deploy puts them back", async () => {
+  const commit = machine.publish("new", WITH_ADDED_FILE)
+  machine.set("merge", "dies")
+  machine.set("restore", "fails")
+  const outcome = await machine.deploy()
+  expect(outcome.code).toBe(2)
+  expect(outcome.output).not.toContain("is running again")
+  expect(machine.log().filter((line) => line.startsWith("start"))).toEqual([])
+  expectPrivateFilesUntouched(outcome)
+  machine.clear("merge")
+  machine.clear("restore")
+  expect((await machine.deploy()).code).toBe(0)
+  expect(await machine.runningCommit()).toBe(commit)
+}, TIMEOUT_MS)
+
+test("Ctrl-C during the merge does not reach git", async () => {
+  const commit = machine.publish("new")
+  machine.set("merge", "slow")
+  expect(await machine.deployThenCtrlC()).toBe(0)
+  expect(await machine.runningCommit()).toBe(commit)
+}, TIMEOUT_MS)
+
+test("a worker that does not stay up is not a release", async () => {
+  machine.publish("new", { worker: "crashes" })
+  const outcome = await machine.deploy()
+  expect(outcome.code).toBe(1)
+  expect(outcome.output).toContain("does not stay up")
+  await expectOldVersionRuns(outcome)
+}, TIMEOUT_MS)
+
+test("a deploy killed in the swap is put back by the next one before it builds", async () => {
+  machine.publish("new", WITH_ADDED_FILE)
+  machine.set("merge", "kills-deploy")
+  expect((await machine.deploy()).code).toBe(KILLED)
+  machine.clear("merge")
+  machine.set("npm-fails", "ci")
+  const outcome = await machine.deploy()
+  expect(outcome.code).toBe(1)
+  expect(machine.leftovers()).toEqual([])
+  await expectOldVersionRuns(outcome)
+}, TIMEOUT_MS)
+
+test("a new version that runs counts as released when only the clean-up fails", async () => {
+  const commit = machine.publish("new")
+  const locked = path.join(machine.live, "node_modules", "locked")
+  mkdirSync(locked)
+  writeFileSync(path.join(locked, "file"), "")
+  chmodSync(locked, READ_ONLY)
+  const outcome = await machine.deploy()
+  chmodSync(path.join(`${machine.live}.release`, "previous", "node_modules", "locked"), WRITABLE)
+  expect(outcome.output).toContain("cannot clean up")
+  expect(outcome.output).toContain(`${commit} is running`)
+  expect(outcome.code).toBe(0)
+  expect(await machine.runningCommit()).toBe(commit)
+}, TIMEOUT_MS)
+
+test("a wrong port is noticed before anything is built or stopped", async () => {
+  machine.publish("new")
+  const outcome = await machine.deploy({ PORT: "1" })
+  expect(outcome.code).toBe(1)
+  expect(outcome.output).toContain("set PORT")
+  expect(machine.log()).toEqual([])
   await expectOldVersionRuns(outcome)
 }, TIMEOUT_MS)
 

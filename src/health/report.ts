@@ -3,8 +3,7 @@ import type { AiState } from "@/ai/insights"
 import { readAiState } from "@/ai/insights"
 import type { GmailConfig } from "@/gmail/config"
 import { causeChain } from "@/gmail/errors"
-import type { AccountStore } from "@/gmail/store"
-import { databasePath, withStore } from "@/gmail/store"
+import { databasePath, withReadOnlyStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
 
 const MS_PER_SECOND = 1000
@@ -25,17 +24,12 @@ interface AccountRound {
   aiState?: AiState
 }
 
-function fetchedAt(store: AccountStore) {
-  const stuck = store.authError() ?? store.syncError()
-  return stuck === undefined ? store.heartbeatAt() : store.lastSyncAt()
-}
-
 function accountRound(config: GmailConfig, accountId: string): AccountRound {
   const { addedAt } = loadAccountFile(config.accountsDir, accountId)
   if (!existsSync(databasePath(config.dataDir, accountId))) return { addedAt }
-  return withStore(config.dataDir, accountId, (store) => ({
+  return withReadOnlyStore(config.dataDir, accountId, (store) => ({
     addedAt,
-    fetchedAt: fetchedAt(store),
+    fetchedAt: store.lastSyncAt(),
     aiState: readAiState(store),
   }))
 }
@@ -53,7 +47,8 @@ function readRounds(config: GmailConfig) {
 
 function oldestRoundAge(rounds: Array<AccountRound>, now: number) {
   if (rounds.every((round) => round.fetchedAt === undefined)) return undefined
-  const times = rounds.map((round) => round.fetchedAt ?? round.addedAt ?? 0)
+  const times = rounds.map((round) => round.fetchedAt ?? round.addedAt ?? NaN)
+  if (times.some(Number.isNaN)) return undefined
   return Math.max(0, now - Math.min(...times))
 }
 

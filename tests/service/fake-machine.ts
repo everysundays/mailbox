@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process"
+import { execFile, execFileSync, spawn } from "node:child_process"
 import {
   chmodSync,
   cpSync,
@@ -15,6 +15,7 @@ import net from "node:net"
 import type { AddressInfo } from "node:net"
 import os from "node:os"
 import path from "node:path"
+import { setTimeout as sleep } from "node:timers/promises"
 import { REPO } from "../web/served-files"
 
 export const SYNC = "co.everysundays.mailbox.sync"
@@ -26,6 +27,7 @@ const EXECUTABLE = 0o755
 const REAL_LAUNCHCTL_DIR = "/bin"
 const IGNORED = "node_modules\ndist\n/data/\n/accounts/\n.env*\n"
 const POLLS_UNTIL_GONE = 2
+export const KILLED = -1
 
 const FAKE_HEADER = `#!${process.execPath}
 const { spawn, execFileSync } = require("node:child_process")
@@ -49,17 +51,23 @@ const file = stateOf(label)
 const fail = (status, text) => { console.error(text); process.exit(status) }
 const save = (state) => fs.writeFileSync(file, JSON.stringify(state))
 const load = () => JSON.parse(fs.readFileSync(file, "utf8"))
+const alive = (state) => {
+  if (state.closing || job !== "web") return !state.closing
+  try { process.kill(state.pid, 0); return true } catch { return false }
+}
 if (verb === "print") {
   if (!fs.existsSync(file)) fail(113, 'Could not find service "' + label + '"')
   const state = load()
   if (state.closing === 1) { fs.rmSync(file); log("gone " + job) }
   else if (state.closing) save({ ...state, closing: state.closing - 1 })
+  if (state.crashes) save({ ...state, pid: state.pid + 1 })
+  if (alive(state)) console.log("gui/0/" + label + " = {\\n\\tstate = running\\n\\tpid = " + state.pid + "\\n}")
 }
 if (verb === "bootout") {
   if (!fs.existsSync(file)) fail(3, "Boot-out failed: 3: No such process")
   log("stop " + job)
   const { pid } = load()
-  try { if (pid) process.kill(pid) } catch (error) { log("already dead " + job) }
+  try { if (job === "web") process.kill(pid) } catch (error) { log("already dead " + job) }
   save({ closing: ${POLLS_UNTIL_GONE} })
 }
 if (verb === "bootstrap") {
@@ -68,7 +76,7 @@ if (verb === "bootstrap") {
   if (refusals || fs.existsSync(file)) { log("refused " + job); fail(5, "Bootstrap failed: 5: Input/output error") }
   const web = job === "web" && spawn(process.execPath, [path.join(root, "web.cjs")], { cwd: live, detached: true, stdio: "ignore" })
   if (web) web.unref()
-  save({ pid: web ? web.pid : 0 })
+  save({ pid: web ? web.pid : 1000, crashes: !web && read(path.join(live, "worker")) === "crashes" })
   log("start " + job)
 }
 `
@@ -83,11 +91,38 @@ fs.writeFileSync(path.join(folder, "version"), read(path.join(process.cwd(), "ve
 if (!step.startsWith("ci")) fs.writeFileSync(path.join(folder, "commit"), execFileSync("git", ["rev-parse", "HEAD"]))
 `
 
+const FAKE_GIT = `${FAKE_HEADER}
+const args = process.argv.slice(2)
+const git = (...more) => execFileSync(process.env.REAL_GIT, more)
+const { pid, ppid } = process
+const breakMerge = () => {
+  const commit = args[args.length - 1]
+  for (const name of ["version", "added"]) fs.writeFileSync(name, git("show", commit + ":" + name))
+  fs.writeFileSync(path.join(".git", "index.lock"), "")
+}
+if (args.includes("merge")) {
+  const how = setting("merge")
+  if (how === "dies" || how === "kills-deploy") breakMerge()
+  if (how === "kills-deploy") process.kill(ppid, "SIGKILL")
+  if (how === "dies" || how === "kills-deploy") process.kill(pid, "SIGKILL")
+  if (how === "slow") {
+    fs.writeFileSync("version", "half")
+    fs.writeFileSync(path.join(root, "merging"), "")
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+    fs.writeFileSync("version", git("show", "HEAD:version"))
+  }
+}
+if (args.includes("restore") && setting("restore") === "fails") process.exit(1)
+const { status } = require("node:child_process").spawnSync(process.env.REAL_GIT, args, { stdio: "inherit" })
+process.exit(status ?? 1)
+`
+
 const FAKE_WEB = `
 const fs = require("node:fs")
 const commit = fs.readFileSync("dist/commit", "utf8").trim()
 if (fs.readFileSync("dist/version", "utf8").trim() === "broken") process.exit(1)
 require("node:http").createServer((request, response) => {
+  if (request.url === "/mailbox") return response.writeHead(301, { location: "/mailbox/" }).end()
   response.statusCode = request.url === "/mailbox/api/health" ? 503 : 200
   response.end(JSON.stringify({ commit, healthy: false }))
 }).listen(Number(process.env.PORT), "127.0.0.1")
@@ -108,6 +143,10 @@ export interface Outcome {
   output: string
 }
 
+function whichGit() {
+  return execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+}
+
 export async function makeMachine() {
   const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "mailbox-machine-")))
   const at = (...parts: Array<string>) => path.join(root, ...parts)
@@ -121,6 +160,7 @@ export async function makeMachine() {
     ].join(path.delimiter),
     PORT: String(await freePort()),
     FAKE_ROOT: root,
+    REAL_GIT: whichGit(),
     MAILBOX_DEPLOY_WAIT_MS: "1500",
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_AUTHOR_NAME: "t",
@@ -136,16 +176,18 @@ export async function makeMachine() {
     chmodSync(at("bin", name), EXECUTABLE)
   }
   const launchctl = (...args: Array<string>) => execFileSync("launchctl", args, { env, stdio: "ignore" })
-  const run = (file: string, args: Array<string>) =>
+  const run = (file: string, args: Array<string>, extraEnv: Record<string, string> = {}) =>
     new Promise<Outcome>((resolve) => {
-      execFile(process.execPath, [file, ...args], { env, cwd: root }, (error, stdout, stderr) =>
-        resolve({ code: error ? Number(error.code) : 0, output: stdout + stderr })
+      execFile(process.execPath, [file, ...args], { env: { ...env, ...extraEnv }, cwd: root }, (error, stdout, stderr) =>
+        resolve({ code: error ? Number(error.code ?? KILLED) : 0, output: stdout + stderr })
       )
     })
+  const deployScript = path.join(REPO, "scripts", "deploy.ts")
 
   ;["bin", "home/Library/LaunchAgents", "jobs", "seed"].forEach((dir) => mkdirSync(at(dir), { recursive: true }))
   executable("launchctl", FAKE_LAUNCHCTL)
   executable("npm", FAKE_NPM)
+  executable("git", FAKE_GIT)
   writeFileSync(at("web.cjs"), FAKE_WEB)
   ;[SYNC, WEB].forEach((label) => writeFileSync(at("home/Library/LaunchAgents", `${label}.plist`), ""))
 
@@ -185,8 +227,16 @@ export async function makeMachine() {
     set: (name: string, value: string) => writeFileSync(at(name), value),
     log: () => (existsSync(at("log")) ? readFileSync(at("log"), "utf8").trim().split("\n") : []),
     liveFile: (name: string) => readFileSync(path.join(live, name), "utf8"),
-    leftovers: () => ["next", "previous", "deploy.pid"].filter((name) => existsSync(at("live.release", name))),
-    deploy: () => run(path.join(REPO, "scripts", "deploy.ts"), [live]),
+    leftovers: () => ["next", "previous", "deploy.pid", "swap.json"].filter((name) => existsSync(at("live.release", name))),
+    deploy: (extraEnv?: Record<string, string>) => run(deployScript, [live], extraEnv),
+    deployThenCtrlC: async () => {
+      const child = spawn(process.execPath, [deployScript, live], { env, cwd: root, detached: true, stdio: "ignore" })
+      const ended = new Promise<number>((resolve) => child.once("exit", (code) => resolve(code ?? KILLED)))
+      while (!existsSync(at("merging"))) await sleep(10)
+      process.kill(-child.pid!, "SIGINT")
+      return ended
+    },
+    clear: (name: string) => rmSync(at(name)),
     installService: (name: string) => {
       const app = at("app")
       ;["scripts", "launchd", "src", "package.json"].forEach((entry) =>

@@ -9,8 +9,12 @@ export const WEB_LABEL = "co.everysundays.mailbox.web"
 export const AGENTS_DIR = path.join(os.homedir(), "Library", "LaunchAgents")
 export const WAIT_MS = Number(process.env.MAILBOX_DEPLOY_WAIT_MS) || 60_000
 export const PAUSE_MS = WAIT_MS / 120
+export const DETACHED = { detached: true }
 
 const DOMAIN = `gui/${process.getuid?.() ?? ""}`
+const FIRST_PID_WAIT_MS = WAIT_MS / 30
+const STAY_UP_MS = WAIT_MS / 6
+const PID_LINE = /^\s*pid = (\d+)/m
 const NOT_FOUND_STATUS = 113
 const NOT_FOUND_TEXT = /could not find service/i
 
@@ -24,22 +28,30 @@ export function plistFile(label: string) {
 }
 
 function launchctl(...args: Array<string>) {
-  execFileSync("launchctl", args, {
+  return execFileSync("launchctl", args, {
+    ...DETACHED,
     encoding: "utf8",
-    stdio: ["ignore", "ignore", "pipe"],
+    stdio: ["ignore", "pipe", "pipe"],
   })
 }
 
-export function isLoaded(label: string) {
+function describeJob(label: string) {
   try {
-    launchctl("print", `${DOMAIN}/${label}`)
-    return true
+    return launchctl("print", `${DOMAIN}/${label}`)
   } catch (cause) {
     const { status, stderr } = cause as CommandError
     if (status === NOT_FOUND_STATUS || NOT_FOUND_TEXT.test(stderr ?? ""))
-      return false
+      return undefined
     throw new Error(`cannot tell whether ${label} is running`, { cause })
   }
+}
+
+export function isLoaded(label: string) {
+  return describeJob(label) !== undefined
+}
+
+export function runningPid(label: string) {
+  return describeJob(label)?.match(PID_LINE)?.[1]
 }
 
 function bootout(label: string) {
@@ -79,5 +91,24 @@ export async function startJob(label: string) {
       console.log(`trying to start ${label} again: ${causeChain(cause)}`)
       await sleep(PAUSE_MS)
     }
+  }
+}
+
+async function firstPid(label: string) {
+  const deadline = Date.now() + FIRST_PID_WAIT_MS
+  for (;;) {
+    const pid = runningPid(label)
+    if (pid) return pid
+    if (Date.now() > deadline) throw new Error(`${label} has no process`)
+    await sleep(PAUSE_MS)
+  }
+}
+
+export async function assertStaysUp(label: string) {
+  const pid = await firstPid(label)
+  const until = Date.now() + STAY_UP_MS
+  while (Date.now() < until) {
+    await sleep(PAUSE_MS)
+    if (runningPid(label) !== pid) throw new Error(`${label} does not stay up`)
   }
 }

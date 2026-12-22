@@ -13,6 +13,7 @@ const SYNC_ERROR_KEY = "sync_error"
 const LAST_SYNC_KEY = "last_sync_at"
 const HEARTBEAT_KEY = "heartbeat_at"
 const BUSY_TIMEOUT_MS = 10_000
+const READ_TIMEOUT_MS = 1000
 const WAL_MODE = "wal"
 const SQLITE_BUSY = 5
 
@@ -147,7 +148,14 @@ export function databaseFiles(dataDir: string, accountId: string) {
 export class AccountStore {
   private readonly db: DatabaseSync
 
-  constructor(dataDir: string, accountId: string) {
+  constructor(dataDir: string, accountId: string, readOnly = false) {
+    if (readOnly) {
+      this.db = new DatabaseSync(databasePath(dataDir, accountId), {
+        readOnly,
+        timeout: READ_TIMEOUT_MS,
+      })
+      return
+    }
     mkdirSync(dataDir, { recursive: true, mode: DATA_DIR_MODE })
     this.db = new DatabaseSync(databasePath(dataDir, accountId), {
       timeout: BUSY_TIMEOUT_MS,
@@ -390,6 +398,19 @@ export function withStore<T>(
   use: (store: AccountStore) => T
 ) {
   const store = new AccountStore(dataDir, accountId)
+  try {
+    return use(store)
+  } finally {
+    store.close()
+  }
+}
+
+export function withReadOnlyStore<T>(
+  dataDir: string,
+  accountId: string,
+  use: (store: AccountStore) => T
+) {
+  const store = new AccountStore(dataDir, accountId, true)
   try {
     return use(store)
   } finally {
