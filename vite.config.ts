@@ -4,6 +4,7 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite"
 import viteReact from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
 import { BASE_PATH } from "./src/base-path.ts"
+import { builtCommit } from "./server/built-commit.ts"
 import { devFileGuard } from "./server/dev-file-guard.ts"
 
 const HOST = "127.0.0.1"
@@ -33,6 +34,11 @@ export default defineConfig({
   base: `${BASE_PATH}/`,
   server: fixedAddress,
   preview: fixedAddress,
+  define: {
+    "import.meta.env.MAILBOX_COMMIT": JSON.stringify(
+      builtCommit(import.meta.dirname)
+    ),
+  },
   resolve: { tsconfigPaths: true },
   plugins: [
     devFileGuard(),

@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ArchiveRouteImport } from './routes/archive'
 import { Route as ClearRouteImport } from './routes/clear'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as MoneyIndexRouteImport } from './routes/money.index'
 import { Route as MoneyKindRouteImport } from './routes/money.$kind'
 import { Route as ApiAccountsCallbackRouteImport } from './routes/api/accounts/callback'
@@ -36,6 +37,11 @@ const ClearRoute = ClearRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiHealthRoute = ApiHealthRouteImport.update({
+  id: '/api/health',
+  path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MoneyIndexRoute = MoneyIndexRouteImport.update({
@@ -64,6 +70,7 @@ export interface FileRoutesByFullPath {
   '/archive': typeof ArchiveRoute
   '/clear': typeof ClearRoute
   '/settings': typeof SettingsRoute
+  '/api/health': typeof ApiHealthRoute
   '/money/$kind': typeof MoneyKindRoute
   '/money/': typeof MoneyIndexRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
@@ -74,6 +81,7 @@ export interface FileRoutesByTo {
   '/archive': typeof ArchiveRoute
   '/clear': typeof ClearRoute
   '/settings': typeof SettingsRoute
+  '/api/health': typeof ApiHealthRoute
   '/money/$kind': typeof MoneyKindRoute
   '/money': typeof MoneyIndexRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
@@ -85,6 +93,7 @@ export interface FileRoutesById {
   '/archive': typeof ArchiveRoute
   '/clear': typeof ClearRoute
   '/settings': typeof SettingsRoute
+  '/api/health': typeof ApiHealthRoute
   '/money/$kind': typeof MoneyKindRoute
   '/money/': typeof MoneyIndexRoute
   '/api/accounts/callback': typeof ApiAccountsCallbackRoute
@@ -97,6 +106,7 @@ export interface FileRouteTypes {
     | '/archive'
     | '/clear'
     | '/settings'
+    | '/api/health'
     | '/money/$kind'
     | '/money/'
     | '/api/accounts/callback'
@@ -107,6 +117,7 @@ export interface FileRouteTypes {
     | '/archive'
     | '/clear'
     | '/settings'
+    | '/api/health'
     | '/money/$kind'
     | '/money'
     | '/api/accounts/callback'
@@ -117,6 +128,7 @@ export interface FileRouteTypes {
     | '/archive'
     | '/clear'
     | '/settings'
+    | '/api/health'
     | '/money/$kind'
     | '/money/'
     | '/api/accounts/callback'
@@ -128,6 +140,7 @@ export interface RootRouteChildren {
   ArchiveRoute: typeof ArchiveRoute
   ClearRoute: typeof ClearRoute
   SettingsRoute: typeof SettingsRoute
+  ApiHealthRoute: typeof ApiHealthRoute
   MoneyKindRoute: typeof MoneyKindRoute
   MoneyIndexRoute: typeof MoneyIndexRoute
   ApiAccountsCallbackRoute: typeof ApiAccountsCallbackRoute
@@ -162,6 +175,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/health': {
+      id: '/api/health'
+      path: '/api/health'
+      fullPath: '/api/health'
+      preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/money/': {
@@ -200,6 +220,7 @@ const rootRouteChildren: RootRouteChildren = {
   ArchiveRoute: ArchiveRoute,
   ClearRoute: ClearRoute,
   SettingsRoute: SettingsRoute,
+  ApiHealthRoute: ApiHealthRoute,
   MoneyKindRoute: MoneyKindRoute,
   MoneyIndexRoute: MoneyIndexRoute,
   ApiAccountsCallbackRoute: ApiAccountsCallbackRoute,

@@ -16,6 +16,7 @@ import {
   readAllAccounts,
   readInsights,
   readSuggestions,
+  saveAiState,
   saveInsight,
   saveSuggestion,
   toAiMail,
@@ -27,7 +28,10 @@ import type { AiRunner } from "./runner"
 type Log = (line: string) => void
 
 function isLive(message: StoredMessage) {
-  return !message.labels.includes(TRASH_LABEL) && !message.labels.includes(SENT_LABEL)
+  return (
+    !message.labels.includes(TRASH_LABEL) &&
+    !message.labels.includes(SENT_LABEL)
+  )
 }
 
 function recentSince(deps: AccountDeps) {
@@ -38,11 +42,17 @@ function unreadMail(store: AccountStore, since: number, limit: number) {
   const read = readInsights(store)
   return store
     .messagesSince(since)
-    .filter((message) => isLive(message) && !isCurrentInsight(read.get(message.id)))
+    .filter(
+      (message) => isLive(message) && !isCurrentInsight(read.get(message.id))
+    )
     .slice(0, limit)
 }
 
-function unsuggestedSenders(store: AccountStore, since: number, limit: number): Array<AiSender> {
+function unsuggestedSenders(
+  store: AccountStore,
+  since: number,
+  limit: number
+): Array<AiSender> {
   const ruled = store.senderRules()
   const suggested = readSuggestions(store)
   const senders = new Map<string, AiSender>()
@@ -52,8 +62,15 @@ function unsuggestedSenders(store: AccountStore, since: number, limit: number): 
     .forEach((message) => {
       const id = senderAddress(message.sender)
       if (ruled.has(id) || suggested.has(id)) return
-      const sender = senders.get(id) ?? { id, name: senderName(message.sender), subjects: [] }
-      senders.set(id, { ...sender, subjects: [...sender.subjects, message.subject] })
+      const sender = senders.get(id) ?? {
+        id,
+        name: senderName(message.sender),
+        subjects: [],
+      }
+      senders.set(id, {
+        ...sender,
+        subjects: [...sender.subjects, message.subject],
+      })
     })
   return [...senders.values()].slice(0, limit)
 }
@@ -87,7 +104,9 @@ export async function readNewMail(
     unreadMail(store, recentSince(deps), limit)
   )
   if (mails.length === 0) return
-  const api = deps.apiFor(loadAccountFile(deps.config.accountsDir, accountId).tokens)
+  const api = deps.apiFor(
+    loadAccountFile(deps.config.accountsDir, accountId).tokens
+  )
   await eachSafely(
     mails,
     async (message) => {
@@ -98,9 +117,12 @@ export async function readNewMail(
         ...(await classify(runner, mail)),
         version: INSIGHT_VERSION,
       }
-      withExistingStore(dataDir, accountId, (store) => saveInsight(store, message.id, insight))
+      withExistingStore(dataDir, accountId, (store) =>
+        saveInsight(store, message.id, insight)
+      )
     },
-    (message) => `AI could not read message ${message.id} of account ${accountId}`,
+    (message) =>
+      `AI could not read message ${message.id} of account ${accountId}`,
     log,
     () => recordHeartbeat({ ...deps, log })
   )
@@ -121,15 +143,21 @@ export async function suggestNewSenderRules(
     senders,
     async (sender) => {
       const rule = await suggestRule(runner, sender)
-      withExistingStore(dataDir, accountId, (store) => saveSuggestion(store, sender.id, rule))
+      withExistingStore(dataDir, accountId, (store) =>
+        saveSuggestion(store, sender.id, rule)
+      )
     },
-    (sender) => `AI could not suggest a rule for sender ${sender.id} of account ${accountId}`,
+    (sender) =>
+      `AI could not suggest a rule for sender ${sender.id} of account ${accountId}`,
     log,
     () => recordHeartbeat({ ...deps, log })
   )
 }
 
-export function storedKindOf(dataDir: string, accountIds: Array<string>): KindOf {
+export function storedKindOf(
+  dataDir: string,
+  accountIds: Array<string>
+): KindOf {
   const insights = readAllAccounts(dataDir, accountIds, readInsights)
   return (message) => {
     const insight = insights.get(message.id)
@@ -137,14 +165,48 @@ export function storedKindOf(dataDir: string, accountIds: Array<string>): KindOf
   }
 }
 
-export function aiReadingStep(runner: AiRunner, config: AiConfig, log: Log): ReadingStep {
+function countCalls(runner: AiRunner) {
+  const calls = { answered: 0, failed: 0 }
+  const counted: AiRunner = async (prompt) => {
+    try {
+      const text = await runner(prompt)
+      calls.answered += 1
+      return text
+    } catch (error) {
+      calls.failed += 1
+      throw error
+    }
+  }
+  return { calls, counted }
+}
+
+export function aiReadingStep(
+  runner: AiRunner,
+  config: AiConfig,
+  log: Log
+): ReadingStep {
   return async (deps, accountId) => {
-    await readNewMail(runner, deps, accountId, config.mailsPerRound, log)
-    await suggestNewSenderRules(runner, deps, accountId, config.mailsPerRound, log)
+    const { calls, counted } = countCalls(runner)
+    await readNewMail(counted, deps, accountId, config.mailsPerRound, log)
+    await suggestNewSenderRules(
+      counted,
+      deps,
+      accountId,
+      config.mailsPerRound,
+      log
+    )
+    if (calls.answered + calls.failed > 0)
+      withExistingStore(deps.config.dataDir, accountId, (store) =>
+        saveAiState(store, calls.answered === 0 ? "failing" : "ok")
+      )
   }
 }
 
-export function aiRulesStep(runner: AiRunner, config: AiConfig, log: Log): RulesStep {
+export function aiRulesStep(
+  runner: AiRunner,
+  config: AiConfig,
+  log: Log
+): RulesStep {
   const readStored = aiReadingStep(runner, config, log)
   return async (deps, accountId) => {
     await readStored(deps, accountId)

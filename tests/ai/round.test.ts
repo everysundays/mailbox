@@ -3,7 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { composeStoredReply, createAiGmailSource } from "@/ai/gmail"
-import { INSIGHT_VERSION, readInsights, saveInsight } from "@/ai/insights"
+import { INSIGHT_VERSION, readAiState, readInsights, saveInsight } from "@/ai/insights"
 import { aiRemoteComposer, validateCompose } from "@/ai/remote"
 import { aiReadingStep, aiRulesStep } from "@/ai/round"
 import { readAiConfig } from "@/ai/config"
@@ -141,6 +141,7 @@ test.each([
   }
   expect(await roundOf(deps)).toEqual({ state: "done", accounts: [{ accountId, state }] })
   expect(withStore(config.dataDir, accountId, readInsights).get("plain")?.summary).toBe(AI_SUMMARY)
+  expect(withStore(config.dataDir, accountId, readAiState)).toBe("ok")
   expect(gmail.calls).not.toContain("trashMessage")
   gmail.getMessage = getMessage
   await roundOf(deps)

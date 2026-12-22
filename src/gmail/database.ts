@@ -6,6 +6,7 @@ import { importLegacyFiles, importLeftFile, isLeftBehind } from "./legacy"
 const DATA_DIR_MODE = 0o700
 const DATABASE_FILE = "mailbox.sqlite"
 const BUSY_TIMEOUT_MS = 10_000
+const READ_TIMEOUT_MS = 1000
 const WAL_MODE = "wal"
 const SQLITE_BUSY = 5
 const SCHEMA_VERSION = 1
@@ -98,7 +99,7 @@ function useWriteAheadLog(db: DatabaseSync) {
   }
 }
 
-function isPrepared(db: DatabaseSync) {
+export function isPrepared(db: DatabaseSync) {
   const { user_version } = db.prepare("PRAGMA user_version").get() as {
     user_version: number
   }
@@ -128,6 +129,13 @@ export function openDatabase(dataDir: string) {
     db.close()
     throw error
   }
+}
+
+export function openReadOnlyDatabase(dataDir: string) {
+  return new DatabaseSync(databasePath(dataDir), {
+    readOnly: true,
+    timeout: READ_TIMEOUT_MS,
+  })
 }
 
 export function openAccountDatabase(dataDir: string, accountId: string) {

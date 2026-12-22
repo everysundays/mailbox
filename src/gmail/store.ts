@@ -1,10 +1,14 @@
+import { existsSync } from "node:fs"
 import type { DatabaseSync } from "node:sqlite"
 import type { GmailMessage } from "./api"
 import {
+  databasePath,
   forgetDeletedPages,
   inTransaction,
+  isPrepared,
   openAccountDatabase,
   openDatabase,
+  openReadOnlyDatabase,
 } from "./database"
 import type { UnsubscribeStatus } from "@/unsubscribe/model"
 
@@ -128,13 +132,16 @@ export class AccountStore {
   constructor(
     dataDir: string,
     accountId: string,
-    whenMissing: "create" | "refuse" = "create"
+    mode: "create" | "refuse" | "read" = "create"
   ) {
-    this.db = openAccountDatabase(dataDir, accountId)
+    this.db =
+      mode === "read"
+        ? openReadOnlyDatabase(dataDir)
+        : openAccountDatabase(dataDir, accountId)
     this.accountId = accountId
     const account =
       accountRow(this.db, accountId) ??
-      (whenMissing === "create" ? registerAccount(this.db, accountId) : undefined)
+      (mode === "create" ? registerAccount(this.db, accountId) : undefined)
     if (account === undefined) {
       this.db.close()
       throw removedError(accountId)
@@ -492,6 +499,24 @@ export function withExistingStore<T>(
   use: (store: AccountStore) => T
 ) {
   return useAndClose(new AccountStore(dataDir, accountId, "refuse"), use)
+}
+
+export function withReadOnlyStore<T>(
+  dataDir: string,
+  accountId: string,
+  use: (store: AccountStore) => T
+) {
+  return useAndClose(new AccountStore(dataDir, accountId, "read"), use)
+}
+
+export function hasReadableStore(dataDir: string, accountId: string) {
+  if (!existsSync(databasePath(dataDir))) return false
+  const db = openReadOnlyDatabase(dataDir)
+  try {
+    return isPrepared(db) && accountRow(db, accountId) !== undefined
+  } finally {
+    db.close()
+  }
 }
 
 export function hasStore(dataDir: string, accountId: string) {
