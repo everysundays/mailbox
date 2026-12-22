@@ -1,5 +1,6 @@
 import http from "node:http"
 import type { AddressInfo } from "node:net"
+import { text } from "node:stream/consumers"
 import type { FakeGmail } from "../gmail/fake-gmail"
 
 const MAILBOX_PATH = "/gmail/v1/users/me"
@@ -31,13 +32,20 @@ async function threadReply(gmail: FakeGmail, threadId: string) {
   return { id: threadId, messages: [{ labelIds: await gmail.threadLabels(threadId) }] }
 }
 
-async function answer(gmail: FakeGmail, url: URL) {
+async function sendReply(gmail: FakeGmail, request: http.IncomingMessage) {
+  const { raw, threadId } = JSON.parse(await text(request)) as { raw: string; threadId: string }
+  return { id: await gmail.sendMessage(raw, threadId), threadId }
+}
+
+async function answer(gmail: FakeGmail, request: http.IncomingMessage) {
+  const url = new URL(request.url ?? "", "http://127.0.0.1")
   const [resource, id, action] = url.pathname.slice(MAILBOX_PATH.length + 1).split("/")
   const pageToken = url.searchParams.get("pageToken") ?? undefined
   if (resource === "profile") return gmail.getProfile()
   if (resource === "history")
     return historyReply(gmail, url.searchParams.get("startHistoryId") ?? "", pageToken)
   if (resource === "threads") return threadReply(gmail, id)
+  if (id === "send") return sendReply(gmail, request)
   if (action === "trash") return gmail.trashMessage(id).then(() => ({ id }))
   if (id) return messageReply(gmail, id, url.searchParams.get("format"))
   const { ids, nextPageToken } = await gmail.listMessageIds(pageToken)
@@ -46,7 +54,7 @@ async function answer(gmail: FakeGmail, url: URL) {
 
 export async function serveGmail(gmail: FakeGmail) {
   const server = http.createServer((request, response) => {
-    answer(gmail, new URL(request.url ?? "", "http://127.0.0.1")).then(
+    answer(gmail, request).then(
       (reply) => {
         response.setHeader("content-type", "application/json")
         response.end(JSON.stringify(reply))

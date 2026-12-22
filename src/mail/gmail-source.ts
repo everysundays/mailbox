@@ -1,6 +1,7 @@
 import { appPath } from "@/base-path"
 import type { GmailApiFactory } from "@/gmail/accounts"
 import { removeAccountFiles } from "@/gmail/accounts"
+import { answeredCheck } from "@/gmail/answered"
 import type { GmailConfig } from "@/gmail/config"
 import type { Command } from "@/gmail/commands"
 import { recordCommand } from "@/gmail/commands"
@@ -122,6 +123,18 @@ export function createGmailSource(
 
   const recentMail = () =>
     allMail().filter((mail) => mail.message.date >= recentSince())
+
+  const unansweredMail = (): Array<AccountMail> =>
+    accountIds().flatMap((accountId) => {
+      const address = addressOf(accountId)
+      return withStore(config.dataDir, accountId, (store) => {
+        const messages = store.messagesSince(recentSince())
+        const isAnswered = answeredCheck(store, messages)
+        return messages
+          .filter((message) => !isAnswered(message))
+          .map((message) => ({ accountId, address, message }))
+      })
+    })
 
   const toAccount = (accountId: string): Account => {
     const status = accountStatus(config, accountId, now())
@@ -425,7 +438,7 @@ export function createGmailSource(
     accounts: async () => connectedIds().map(toAccount),
     removeAccount: async (accountId) => removeAccountFiles(config, accountId),
     peopleMails: async () =>
-      recentMail()
+      unansweredMail()
         .filter((mail) => isInbox(mail.message) && isPersonal(mail.message))
         .map(toPerson),
     financeSummary: async () => financeSummary(),

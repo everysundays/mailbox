@@ -1,8 +1,9 @@
 import type { AccountDeps } from "./accounts"
-import { recordCommand } from "./commands"
+import { rememberReply } from "./answered"
+import { recordCommand, writeCommand } from "./commands"
 import { senderAddress } from "./message"
 import { headerOf, replyMessage, toRaw } from "./reply-message"
-import { movedAccounts, withStore } from "./store"
+import { movedAccounts, withExistingStore, withStore } from "./store"
 import { listAccountIds, loadAccountFile } from "./tokens"
 
 function accountHolding(deps: AccountDeps, mailId: string, time: number) {
@@ -31,19 +32,31 @@ async function sendFrom(deps: AccountDeps, accountId: string, mailId: string, bo
     references: headerOf(original, "References"),
     body,
   })
-  await api.sendMessage(toRaw(message), original.threadId)
+  const sentId = await api.sendMessage(toRaw(message), original.threadId)
+  return { sentId, answered: { threadId: original.threadId, date: Number(original.internalDate) } }
+}
+
+type SentReply = Awaited<ReturnType<typeof sendFrom>>
+
+function recordSent(deps: AccountDeps, accountId: string, time: number, { sentId, answered }: SentReply) {
+  try {
+    withExistingStore(deps.config.dataDir, accountId, (store) => {
+      rememberReply(store, sentId, answered)
+      writeCommand(store, accountId, time, { command: "reply", count: 1, orderedBy: "page" })
+    })
+  } catch (cause) {
+    console.error(new Error(`reply ${sentId} was sent but not recorded`, { cause }))
+  }
 }
 
 export async function sendReply(deps: AccountDeps, mailId: string, body: string) {
   if (!body.trim()) throw new Error(`the reply to mail ${mailId} has no text`)
   const time = (deps.now ?? Date.now)()
   const accountId = accountHolding(deps, mailId, time)
-  try {
-    await sendFrom(deps, accountId, mailId, body)
-  } catch (cause) {
+  const sent = await sendFrom(deps, accountId, mailId, body).catch((cause: unknown) => {
     const failure = new Error(`sending the reply to mail ${mailId} failed`, { cause })
     recordCommand(deps.config.dataDir, accountId, time, { command: "reply", count: 0, orderedBy: "page", failure })
     throw failure
-  }
-  recordCommand(deps.config.dataDir, accountId, time, { command: "reply", count: 1, orderedBy: "page" })
+  })
+  recordSent(deps, accountId, time, sent)
 }
