@@ -4,7 +4,7 @@ import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { readAiConfig } from "@/ai/config"
-import { readInsights, saveInsight } from "@/ai/insights"
+import { INSIGHT_VERSION, readInsights, saveInsight } from "@/ai/insights"
 import { aiRulesStep } from "@/ai/round"
 import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
@@ -14,7 +14,7 @@ import type { ScheduleDeps } from "@/gmail/schedule"
 import { runRound } from "@/gmail/schedule"
 import { databasePath, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
-import { AUTOMATED_KINDS, GOVERNMENT_KIND, PROTECTED_KINDS } from "@/mail/archive"
+import { AUTOMATED_KINDS, GOVERNMENT_KIND, PROTECTED_KINDS, UNKNOWN_KIND } from "@/mail/archive"
 import { PLAIN_INSIGHTS, createGmailSource } from "@/mail/gmail-source"
 import { fakeAi } from "../ai/fake-ai"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
@@ -237,7 +237,13 @@ test("mail the machine failed to read is not trashed, an older reading of it inc
   receive("reread")
   await syncAccount({ config, apiFor: () => gmail, now: () => NOW }, accountId)
   withStore(config.dataDir, accountId, (store) =>
-    saveInsight(store, "reread", { summary: "from the snippet", kind: ADVERT_KIND, action: "", suspicious: false })
+    saveInsight(store, "reread", {
+      summary: "",
+      kind: ADVERT_KIND,
+      action: "",
+      suspicious: false,
+      version: INSIGHT_VERSION - 1,
+    })
   )
   await round({}, {}, () => {
     throw new Error("claude is logged out")
@@ -466,12 +472,43 @@ test("a refusal that is not about the quota does not stop the other moves", asyn
   expect(trashed()).toHaveLength(1)
 })
 
-test("clearing a sender leaves mail with an outdated reading, and takes the rest", async () => {
-  await storedOutsideInbox("outdated", "current")
+function readBefore(kind: string) {
   const isCurrent = (id: string) => id === "current"
-  const source = createGmailSource(config, () => NOW, () => gmail, () => ADVERT_KIND, { ...PLAIN_INSIGHTS, isCurrent })
-  const { senders } = await source.archiveSenders()
-  expect(senders).toMatchObject([{ kind: ADVERT_KIND, count: 2, kept: 1, unsubscribe: { guarded: false } }])
-  expect((await source.trashSender(SHOP)).ids).toEqual(["current"])
-  expect(trashed()).toEqual(["current"])
+  return createGmailSource(config, () => NOW, () => gmail, () => kind, { ...PLAIN_INSIGHTS, isCurrent })
+}
+
+async function storedFrom(sender: string) {
+  await storedOutsideInbox("outdated", "current")
+  withStore(config.dataDir, accountId, (store) =>
+    ["outdated", "current"].forEach((id) => store.upsertMessage({ ...store.messageById(id)!, sender }))
+  )
+}
+
+test.each(["tax@rd.go.th", "news@go.th", "info@army.mil.th", "info@mil.th", "Tax <Tax@RD.GO.TH>"])(
+  "clearing the government sender %s leaves mail with an outdated reading, and takes the rest",
+  async (sender) => {
+    await storedFrom(sender)
+    const source = readBefore(ADVERT_KIND)
+    const { senders } = await source.archiveSenders()
+    expect(senders).toMatchObject([{ kind: ADVERT_KIND, count: 2, kept: 1, unsubscribe: { guarded: false } }])
+    expect((await source.trashSender(senderAddress(sender))).ids).toEqual(["current"])
+    expect(trashed()).toEqual(["current"])
+  }
+)
+
+test.each([SHOP, "news@cargo.th", "news@go.th.example.test", "go.th@example.test", "news@shop.co.th"])(
+  "clearing %s takes mail with an outdated reading too",
+  async (sender) => {
+    await storedFrom(sender)
+    const source = readBefore(ADVERT_KIND)
+    expect((await source.archiveSenders()).senders).toMatchObject([{ count: 2, kept: 0 }])
+    await source.trashSender(sender)
+    expect(trashed()).toEqual(["outdated", "current"])
+  }
+)
+
+test("clearing a sender leaves mail with no reading", async () => {
+  await storedFrom(SHOP)
+  expect((await readBefore(UNKNOWN_KIND).trashSender(SHOP)).ids).toEqual([])
+  expect(trashed()).toEqual([])
 })

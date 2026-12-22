@@ -64,6 +64,12 @@ export interface TrashOptions {
 
 export const ALWAYS_DROP: TrashOptions = { alwaysDrop: true }
 
+const GOVERNMENT_ADDRESS = /[@.](go|mil)\.th$/
+
+export function isGovernmentAddress(address: string) {
+  return GOVERNMENT_ADDRESS.test(address)
+}
+
 export function isGuarded(mail: ArchiveMail) {
   return (
     mail.repliedTo || mail.outdated === true || mail.kind === UNKNOWN_KIND || PROTECTED_KINDS.includes(mail.kind)

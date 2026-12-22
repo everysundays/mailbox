@@ -7,7 +7,15 @@ import { recordCommand } from "@/gmail/commands"
 import { googleAccountDeps } from "@/gmail/google"
 import { INBOX_LABEL, SENT_LABEL, TRASH_LABEL, UNREAD_LABEL, senderAddress } from "@/gmail/message"
 import { sendReply } from "@/gmail/reply"
-import { ALWAYS_DROP, UNKNOWN_KIND, isGuarded, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
+import {
+  ALWAYS_DROP,
+  UNKNOWN_KIND,
+  isGovernmentAddress,
+  isGuarded,
+  restorableIds,
+  summarizeArchive,
+  trashableIds,
+} from "@/mail/archive"
 import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
@@ -253,7 +261,10 @@ export function createGmailSource(
   }
 
   const clearableMail = () =>
-    toArchiveMails(archiveMail()).map((mail) => ({ ...mail, outdated: !insights.isCurrent(mail.id) }))
+    toArchiveMails(archiveMail()).map((mail) => ({
+      ...mail,
+      outdated: isGovernmentAddress(mail.senderId) && !insights.isCurrent(mail.id),
+    }))
 
   const unsubscribeSources = (mails: Array<AccountMail>) => {
     const bySender = new Map<string, Map<string, AccountMail>>()

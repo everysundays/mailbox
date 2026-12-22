@@ -178,25 +178,28 @@ test("the gmail source shows AI summaries, kinds, suggestions and finance action
   expect(documents.map((doc) => [doc.id, doc.kind])).toEqual([["receipt", "ใบเสร็จ"]])
 })
 
-test("the clear page keeps mail read by an older version, the finance page still shows its kind", async () => {
+test("the clear page keeps government mail read by an older version, other mail and the finance page do not change", async () => {
   const { accountId, gmail, deps } = setUp()
-  gmail.messages.forEach((mail, id) => gmail.messages.set(id, { ...mail, labelIds: [] }))
+  const from = (value: string) => ({ labelIds: [], headers: [{ name: "From", value }] })
+  gmail.messages.clear()
+  gmail.messages.set("tax", fakeMessage("tax", from("tax@rd.go.th")))
+  gmail.messages.set("sale", fakeMessage("sale", from(SHOP_SENDER)))
+  gmail.messages.set("receipt", fakeMessage("receipt", from("bill@example.test")))
   await syncAccount(deps, accountId)
-  const read = (kind: string, version: number) => ({ summary: "", kind, action: "", suspicious: false, version })
   const [advert] = AUTOMATED_KINDS
-  const keptOf = async (version: number) => {
-    withStore(config.dataDir, accountId, (store) => {
-      gmail.messages.forEach((_mail, id) => saveInsight(store, id, read(advert, version)))
-      saveInsight(store, "receipt", read("ใบเสร็จ", version))
-    })
+  const clearable = async (version: number) => {
+    withStore(config.dataDir, accountId, (store) =>
+      Object.entries({ tax: advert, sale: advert, receipt: "ใบเสร็จ" }).forEach(([id, kind]) =>
+        saveInsight(store, id, { summary: "", kind, action: "", suspicious: false, version })
+      )
+    )
     const source = createAiGmailSource(config, () => NOW)
     expect((await source.financeDocuments({})).map((doc) => doc.id)).toEqual(["receipt"])
-    const { total, guarded } = await source.archiveSenders()
-    return { total, guarded }
+    const { senders } = await source.archiveSenders()
+    return senders.filter((sender) => sender.kept === 0).map((sender) => sender.id).sort()
   }
-  const total = gmail.messages.size
-  expect(await keptOf(INSIGHT_VERSION)).toEqual({ total, guarded: 1 })
-  expect(await keptOf(INSIGHT_VERSION - 1)).toEqual({ total, guarded: total })
+  expect(await clearable(INSIGHT_VERSION)).toEqual([SHOP_SENDER, "tax@rd.go.th"])
+  expect(await clearable(INSIGHT_VERSION - 1)).toEqual([SHOP_SENDER])
 })
 
 test("the summarizer reads the body of the mail, not the snippet", async () => {
