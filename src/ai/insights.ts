@@ -16,6 +16,8 @@ const INSIGHT_PREFIX = "ai_insight:"
 const SUGGESTION_PREFIX = "ai_rule:"
 const AI_STATE_PREFIX = "ai_state:"
 const LAST_ROUND = "last_round"
+const LAST_TURN = "last_turn"
+const FAILED_PREFIX = "ai_failed:"
 const AI_STATES = ["ok", "failing"] as const
 const UNSURE = ""
 
@@ -77,6 +79,19 @@ export function saveAiState(store: AccountStore, state: AiState) {
 export function readAiState(store: AccountStore): AiState | undefined {
   const value = store.metaByPrefix(AI_STATE_PREFIX).get(LAST_ROUND)
   return AI_STATES.find((state) => state === value)
+}
+
+export function saveTurn(store: AccountStore, itemId: string, at: number, failed: boolean) {
+  store.writeMeta(`${AI_STATE_PREFIX}${LAST_TURN}`, String(at))
+  store.writeMeta(`${FAILED_PREFIX}${itemId}`, failed ? String(at) : undefined)
+}
+
+export function readLastTurn(store: AccountStore) {
+  return Number(store.metaByPrefix(AI_STATE_PREFIX).get(LAST_TURN) ?? 0)
+}
+
+export function readFailures(store: AccountStore): Map<string, number> {
+  return new Map([...store.metaByPrefix(FAILED_PREFIX)].map(([itemId, at]) => [itemId, Number(at)]))
 }
 
 export function readAllAccounts<T>(

@@ -3,8 +3,6 @@ import os from "node:os"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
-import { readAiConfig } from "@/ai/config"
-import { aiRulesStep } from "@/ai/round"
 import type { AiRunner } from "@/ai/runner"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
@@ -13,6 +11,7 @@ import { runRound } from "@/gmail/schedule"
 import { withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { healthReport, healthResponse } from "@/health/report"
+import { aiSteps } from "../ai/fake-ai"
 import { FakeGmail, fakeMessage } from "../gmail/fake-gmail"
 import { legacyBytes, writeLegacyFile } from "../gmail/legacy-files"
 
@@ -51,7 +50,7 @@ function round(at: number | (() => number), runner: AiRunner, gmail = () => new 
       if (access_token === REVOKED) api.failWith = new Error("invalid_grant")
       return api
     },
-    applyRules: aiRulesStep(runner, readAiConfig({}), log),
+    ...aiSteps(runner, log),
   })
 }
 
@@ -97,21 +96,21 @@ test("an account whose fetch keeps failing shows, although each round leaves it 
   expect(report()).toMatchObject({ healthy: false, lastRoundAgeSeconds: 3600 })
 })
 
-test("an account that waits while claude is slow on another one shows, although its heartbeat is fresh", async () => {
+test("no account waits past 30 minutes while claude is slow on every mail", async () => {
   connect(FIRST, NOW - 90 * MINUTE)
-  const waiting = connect(SECOND, NOW - 80 * MINUTE)
-  fetched(waiting, 15)
+  fetched(connect(SECOND, NOW - 80 * MINUTE), 15)
   let clock = NOW
   const seen: Array<ReturnType<typeof report>> = []
   const mails = Array.from({ length: 10 }, (_, index) => fakeMessage(`mail-${index}`))
   const slowClaude: AiRunner = () => {
-    seen.push(report(clock))
     clock += 2 * MINUTE
+    seen.push(report(clock))
     return Promise.reject(new Error("no answer in time"))
   }
   await round(() => clock, slowClaude, () => new FakeGmail(mails))
-  const beforeSecondFetch = seen[9]
-  expect(beforeSecondFetch).toMatchObject({ healthy: false, lastRoundAgeSeconds: 33 * 60 })
+  expect(seen).toHaveLength(6)
+  expect(seen.every(({ healthy }) => healthy)).toBe(true)
+  expect(seen.at(-1)?.lastRoundAgeSeconds).toBe(12 * 60)
 })
 
 test("a held write lock neither delays nor changes the answer", () => {

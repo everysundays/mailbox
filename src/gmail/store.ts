@@ -196,10 +196,14 @@ export class AccountStore {
   deleteMessage(id: string) {
     this.write(() => {
       this.leaveQueue(id)
-      this.db
-        .prepare("DELETE FROM messages WHERE account = ? AND id = ?")
-        .run(this.account, id)
+      this.removeMessage(id)
     })
+  }
+
+  private removeMessage(id: string) {
+    this.db
+      .prepare("DELETE FROM messages WHERE account = ? AND id = ?")
+      .run(this.account, id)
   }
 
   startFullFetch(
@@ -209,7 +213,7 @@ export class AccountStore {
   ) {
     this.write(() => {
       if (this.historyId() !== replacedHistoryId) return
-      const waiting = this.queuedIds()
+      const waiting = [...this.queuedIds(), ...this.goneIds()]
       this.db.prepare("DELETE FROM fetch_queue WHERE account = ?").run(this.account)
       const add = this.db.prepare(
         "INSERT INTO fetch_queue (account, message_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
@@ -276,7 +280,8 @@ export class AccountStore {
     this.write(() =>
       this.db
         .prepare(
-          "UPDATE fetch_queue SET gone = 1 WHERE account = ? AND message_id = ?"
+          `INSERT INTO fetch_queue (account, message_id, gone) VALUES (?, ?, 1)
+           ON CONFLICT(account, message_id) DO UPDATE SET gone = 1`
         )
         .run(this.account, id)
     )
@@ -291,17 +296,14 @@ export class AccountStore {
     return rows.map((row) => row.message_id)
   }
 
-  finishFullFetch() {
-    return this.write(() => {
-      if (this.queuedIds().length > 0) return 0
+  deleteGone(id: string) {
+    this.write(() => {
       const { changes } = this.db
         .prepare(
-          `DELETE FROM messages WHERE account = ?1
-             AND id IN (SELECT message_id FROM fetch_queue WHERE account = ?1)`
+          "DELETE FROM fetch_queue WHERE account = ? AND message_id = ? AND gone = 1"
         )
-        .run(this.account)
-      this.db.prepare("DELETE FROM fetch_queue WHERE account = ?").run(this.account)
-      return Number(changes)
+        .run(this.account, id)
+      if (Number(changes) > 0) this.removeMessage(id)
     })
   }
 

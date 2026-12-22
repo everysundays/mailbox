@@ -5,7 +5,6 @@ import { DatabaseSync } from "node:sqlite"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { readAiConfig } from "@/ai/config"
 import { INSIGHT_VERSION, readInsights, saveInsight } from "@/ai/insights"
-import { aiRulesStep } from "@/ai/round"
 import { syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
@@ -16,7 +15,7 @@ import { saveSenderRules, withStore } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { AUTOMATED_KINDS, GOVERNMENT_KIND, PROTECTED_KINDS, UNKNOWN_KIND } from "@/mail/archive"
 import { PLAIN_INSIGHTS, createGmailSource } from "@/mail/gmail-source"
-import { fakeAi } from "../ai/fake-ai"
+import { aiSteps, fakeAi } from "../ai/fake-ai"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "./fake-gmail"
 import { legacyPath } from "./legacy-files"
 
@@ -76,7 +75,7 @@ function round(overrides: Partial<ScheduleDeps> = {}, env: Record<string, string
     apiFor: () => gmail,
     now: () => NOW,
     log: quiet,
-    applyRules: aiRulesStep(fakeAi(answer).runner, readAiConfig(env), quiet),
+    ...aiSteps(fakeAi(answer).runner, quiet, readAiConfig(env)),
     ...overrides,
   })
 }

@@ -51,7 +51,8 @@ export type RulesStep = (
 
 export type ReadingStep = (
   deps: AccountDeps,
-  accountId: string
+  accountIds: string[],
+  roundStartedAt: number
 ) => Promise<void>
 
 export type KindOf = (message: StoredMessage) => string
@@ -119,9 +120,11 @@ export function dropCandidates(
   const repliedThreads = repliedThreadsOf(messages)
   rememberAllTrashed(store, messages)
   const takenBack = trashedOnce(store)
+  const gone = new Set(store.goneIds())
   return messages
     .filter(
       (message) =>
+        !gone.has(message.id) &&
         !message.labels.includes(TRASH_LABEL) &&
         !message.labels.includes(SENT_LABEL) &&
         (senderId === undefined || onlySender(message.sender) === senderId) &&
@@ -139,6 +142,7 @@ function stillDropped(store: AccountStore, id: string) {
   const message = store.messageById(id)
   if (!message || message.labels.includes(TRASH_LABEL)) return undefined
   if (trashedOnce(store).has(id)) return undefined
+  if (store.goneIds().includes(id)) return undefined
   return isDropped(store.senderRules(), message) ? message : undefined
 }
 
@@ -283,46 +287,73 @@ export function releaseLock(deps: AccountDeps) {
   rmSync(lockPath(deps), { force: true })
 }
 
-async function readStoredMail(
+interface FetchedAccount {
+  accountId: string
+  state: AccountOutcome["state"]
+  complete: boolean
+}
+
+async function fetchAccount(
   deps: ScheduleDeps,
   accountId: string,
   log: (line: string) => void
-) {
+): Promise<FetchedAccount> {
   try {
-    await deps.readStored?.(deps, accountId)
-  } catch (error) {
-    log(`account ${accountId}: stored mail not read: ${causeChain(error)}`)
-  }
-}
-
-async function runAccount(
-  deps: ScheduleDeps,
-  accountId: string
-): Promise<AccountOutcome> {
-  const log = deps.log ?? console.log
-  const syncOne = deps.syncOne ?? syncAccount
-  const applyRules = deps.applyRules ?? applySenderRules
-  try {
-    const result = await syncOne(deps, accountId)
+    const result = await (deps.syncOne ?? syncAccount)(deps, accountId)
     if (result === undefined) {
       log(`account ${accountId}: needs login, skipped`)
-      return { accountId, state: "needs_login" }
+      return { accountId, state: "needs_login", complete: false }
     }
-    if (result.passedOver) {
+    log(`account ${accountId}: fetched ${result.fetched}`)
+    if (result.passedOver)
       log(
         `account ${accountId}: ${result.passedOver} mails could not be fetched and are tried again next round, always-delete rules wait`
       )
-      await readStoredMail(deps, accountId, log)
-      return { accountId, state: "synced" }
-    }
-    const rules = await applyRules(deps, accountId)
-    log(`account ${accountId}: synced, rules ${JSON.stringify(rules)}`)
-    return { accountId, state: "synced", rules }
+    return { accountId, state: "synced", complete: !result.passedOver }
   } catch (error) {
     log(`account ${accountId}: failed: ${causeChain(error)}`)
-    await readStoredMail(deps, accountId, log)
+    return { accountId, state: "failed", complete: false }
+  }
+}
+
+async function applyAccountRules(
+  deps: ScheduleDeps,
+  { accountId, state, complete }: FetchedAccount,
+  log: (line: string) => void
+): Promise<AccountOutcome> {
+  if (!complete) return { accountId, state }
+  try {
+    const rules = await (deps.applyRules ?? applySenderRules)(deps, accountId)
+    log(`account ${accountId}: synced, rules ${JSON.stringify(rules)}`)
+    return { accountId, state, rules }
+  } catch (error) {
+    log(`account ${accountId}: failed: ${causeChain(error)}`)
     return { accountId, state: "failed" }
   }
+}
+
+async function runAccounts(deps: ScheduleDeps): Promise<AccountOutcome[]> {
+  const log = deps.log ?? console.log
+  const startedAt = (deps.now ?? Date.now)()
+  const fetched: FetchedAccount[] = []
+  for (const accountId of listAccountIds(deps.config.accountsDir)) {
+    fetched.push(await fetchAccount(deps, accountId, log))
+    recordHeartbeat(deps)
+  }
+  const readable = fetched
+    .filter(({ state }) => state !== "needs_login")
+    .map(({ accountId }) => accountId)
+  try {
+    await deps.readStored?.(deps, readable, startedAt)
+  } catch (error) {
+    log(`stored mail not read: ${causeChain(error)}`)
+  }
+  const outcomes: AccountOutcome[] = []
+  for (const account of fetched) {
+    outcomes.push(await applyAccountRules(deps, account, log))
+    recordHeartbeat(deps)
+  }
+  return outcomes
 }
 
 export function recordHeartbeat(deps: ScheduleDeps) {
@@ -356,12 +387,7 @@ export async function runRound(deps: ScheduleDeps): Promise<RoundResult> {
     const blocked = takeFileLock(deps)
     if (blocked) return skipped(deps, blocked)
     try {
-      const accounts: AccountOutcome[] = []
-      for (const accountId of listAccountIds(deps.config.accountsDir)) {
-        accounts.push(await runAccount(deps, accountId))
-        recordHeartbeat(deps)
-      }
-      return { state: "done", accounts }
+      return { state: "done", accounts: await runAccounts(deps) }
     } finally {
       releaseLock(deps)
     }
