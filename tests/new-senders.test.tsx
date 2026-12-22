@@ -5,6 +5,7 @@ import { HomeScreen } from "@/home/home-screen"
 import { exampleComposer } from "@/mail/compose"
 import { createFixtureSource } from "@/mail/fixtures"
 import { loadHome } from "@/mail/index"
+import type { HomeData } from "@/mail/index"
 import { OneClickError } from "@/unsubscribe/one-click-error"
 import type { OneClickPost } from "@/unsubscribe/one-click-error"
 
@@ -77,6 +78,20 @@ test("บุคคล takes the sender off the list and shows its mail as person
   expect(screen.getAllByTestId("person-card")).toHaveLength(4)
   expect(screen.getAllByText("สมชาย ใจดี")).toHaveLength(2)
   expect(screen.queryByRole("status")).toBeNull()
+})
+
+test("a new person's mail that is gone when the page loads again leaves the page", async () => {
+  const source = createFixtureSource("normal", async () => {})
+  const page = (data: HomeData) => (
+    <HomeScreen data={data} day="พฤ. 17 ธ.ค." source={source} composer={exampleComposer} />
+  )
+  const { rerender } = render(page(await loadHome(source)))
+  await open("สมชาย ใจดี")
+  fireEvent.click(button("บุคคล"))
+  await waitFor(() => expect(screen.getAllByTestId("person-card")).toHaveLength(4))
+  await source.sendReply("n3-0", "ได้")
+  rerender(page(await loadHome(source)))
+  expect(screen.getAllByTestId("person-card")).toHaveLength(3)
 })
 
 test("เก็บไว้ remembers the sender and removes it from the list at once", async () => {

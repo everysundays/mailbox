@@ -26,14 +26,14 @@ interface Snoozing {
 }
 
 export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
-  const [newPeople, setNewPeople] = useState<Array<PersonMail>>([])
+  const [current, setCurrent] = useState({ loaded: data.people, people: data.people })
   const [answered, setAnswered] = useState<Array<string>>([])
   const [returnDays, setReturnDays] = useState<Record<string, string | undefined>>({})
   const [snoozing, setSnoozing] = useState<Snoozing>()
 
   const isAway = (mail: PersonMail) => (returnDays[mail.id] ?? "") > thaiDay(Date.now())
-  const added = newPeople.filter(({ id }) => !data.people.some((p) => p.id === id))
-  const people = [...data.people, ...added].filter((p) => !answered.includes(p.id) && !isAway(p))
+  const listed = current.loaded === data.people ? current.people : data.people
+  const people = listed.filter((p) => !answered.includes(p.id) && !isAway(p))
   const setReturnDay = (mail: PersonMail, returnDay?: string) =>
     setReturnDays((days) => ({ ...days, [mail.id]: returnDay }))
   const closeCalendar = () => setSnoozing((current) => current && { ...current, open: false })
@@ -61,7 +61,8 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
   const showPeople = async (mailIds: Array<string>) => {
     try {
       const fresh = await source.peopleMails()
-      setNewPeople((list) => [...list, ...fresh.filter(({ id }) => mailIds.includes(id))])
+      const added = fresh.filter(({ id }) => mailIds.includes(id) && !listed.some((p) => p.id === id))
+      setCurrent({ loaded: data.people, people: [...listed, ...added] })
     } catch (cause) {
       console.error(new Error(`showing ${mailIds.length} mails of a new person failed`, { cause }))
     }
