@@ -5,8 +5,7 @@ const SEARCH_VIEW = "#search/"
 const MOBILE_THREAD_VIEW = "#cv/All%20Mail/"
 const MOBILE_SEARCH_VIEW = "#tl/search/"
 const ANDROID = /Android/
-const WEB_SCHEME = "https://"
-const CHROME_PACKAGE = "com.android.chrome"
+const SCHEME_NO_APP_OPENS = "mailbox-browser-only"
 
 export function gmailThreadUrl(account: string, threadId: string) {
   return `${GMAIL_URL}?${ACCOUNT_PARAM}=${encodeURIComponent(account)}${THREAD_VIEW}${threadId}`
@@ -19,11 +18,9 @@ export function gmailSearchUrl(text: string) {
 export function gmailUrlForDevice(url: string, userAgent: string) {
   if (!ANDROID.test(userAgent)) return url
   const mobileUrl = url.replace(THREAD_VIEW, MOBILE_THREAD_VIEW).replace(SEARCH_VIEW, MOBILE_SEARCH_VIEW)
-  return openInChrome(mobileUrl)
+  return stayInBrowser(mobileUrl)
 }
 
-function openInChrome(url: string) {
-  const address = url.slice(WEB_SCHEME.length)
-  const fallback = encodeURIComponent(url)
-  return `intent://${address}#Intent;scheme=https;package=${CHROME_PACKAGE};S.browser_fallback_url=${fallback};end`
+function stayInBrowser(url: string) {
+  return `intent://open/#Intent;scheme=${SCHEME_NO_APP_OPENS};S.browser_fallback_url=${encodeURIComponent(url)};end`
 }

@@ -9,7 +9,7 @@ import { GmailAnchor } from "@/mail/gmail-anchor"
 import { loadHome } from "@/mail/index"
 
 const ANDROID_PHONE = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36"
-const OPENS_ON_THE_MAIL = /^intent:\/\/mail\.google\.com\/mail\/\?authuser=.+#cv\/All%20Mail\/[^#]+#Intent;scheme=https;package=com\.android\.chrome;/
+const OPENS_ON_THE_MAIL = /^https:\/\/mail\.google\.com\/mail\/\?authuser=[^#]+#cv\/All%20Mail\/[^#]+$/
 const WEB_LINK = "https://mail.google.com/mail/?authuser=someone%40example.test#all/18c0ffee"
 
 afterEach(() => {
@@ -19,17 +19,20 @@ afterEach(() => {
 
 const onAndroid = () => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ANDROID_PHONE)
 
+const pageInBrowser = (link: HTMLElement) =>
+  decodeURIComponent(link.getAttribute("href")!.match(/^intent:.*;S\.browser_fallback_url=([^;]+);end$/)![1])
+
 function expectMailLinks(count: number) {
   const links = screen.getAllByRole("link", { name: "ดูใน Gmail" })
   expect(links).toHaveLength(count)
   links.forEach((link) => {
-    expect(link.getAttribute("href")).toMatch(OPENS_ON_THE_MAIL)
+    expect(pageInBrowser(link)).toMatch(OPENS_ON_THE_MAIL)
     expect(link.getAttribute("target")).toBe("_blank")
     expect(link.getAttribute("rel")).toBe("noreferrer")
   })
 }
 
-test("on android person cards and new senders open their mail in chrome", async () => {
+test("on android person cards and new senders open their mail in the browser", async () => {
   onAndroid()
   const source = createFixtureSource("normal")
   render(<HomeScreen data={await loadHome(source)} day="พฤ. 17 ธ.ค." source={source} composer={exampleComposer} />)
@@ -45,7 +48,7 @@ test("on android finance documents open their mail and the search line opens the
   render(<FinanceScreen actions={[]} docs={await source.financeDocuments({})} source={source} />)
   fireEvent.change(screen.getByPlaceholderText("ค้นร้าน ผู้ส่ง หรือจำนวนเงิน"), { target: { value: "ร้านกาแฟ" } })
   const search = await screen.findByRole("link", { name: "ไม่พบที่หา? ค้นใน Gmail ด้วยคำเดิม" })
-  expect(search.getAttribute("href")).toContain(`#tl/search/${encodeURIComponent("ร้านกาแฟ")}#Intent;`)
+  expect(pageInBrowser(search)).toBe(`https://mail.google.com/mail/#tl/search/${encodeURIComponent("ร้านกาแฟ")}`)
   expectMailLinks(screen.getAllByTestId("finance-document").length)
 })
 
