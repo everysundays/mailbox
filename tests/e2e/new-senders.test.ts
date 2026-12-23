@@ -123,7 +123,7 @@ test.each([PHONE, SMALL_PHONE])("the open mail has three buttons in one row, eac
   await sender("Shop").click()
   const actions = page.getByTestId("sender-actions").locator("> *")
   await actions.first().waitFor()
-  expect(await actions.allTextContents()).toEqual(["unsub", "ไปดู", "priority"])
+  expect(await actions.allTextContents()).toEqual(["unsub", "ไปดู", "เลื่อน priority ขึ้น"])
   const boxes = await Promise.all((await actions.all()).map((action) => action.boundingBox()))
   expect(new Set(boxes.map((box) => box?.y)).size).toBe(1)
   boxes.forEach((box) => expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(FINGER))
@@ -133,11 +133,23 @@ test.each([PHONE, SMALL_PHONE])("the open mail has three buttons in one row, eac
 }, 30_000)
 
 test("priority takes the sender off the list and puts its mail on a card", async () => {
-  await choose("Somchai", "priority")
+  await choose("Somchai", "เลื่อน priority ขึ้น")
   await heading(3)
   const card = page.getByTestId("person-card")
   await card.waitFor()
   expect(await card.textContent()).toContain("สรุป-letter")
+}, 30_000)
+
+test("a raised sender still has the button to release it on a page opened later, and released it is a new sender again", async () => {
+  await openPage()
+  const release = page.getByRole("button", { name: "ปลด priority" })
+  await release.click()
+  await heading(4)
+  expect(await page.getByTestId("person-card").count()).toBe(0)
+  await openPage()
+  await heading(4)
+  await choose("Somchai", "เลื่อน priority ขึ้น")
+  await release.waitFor()
 }, 30_000)
 
 test("unsub unsubscribes, trashes the adverts, old and archived ones too, keeps the receipt and takes the sender off the list", async () => {

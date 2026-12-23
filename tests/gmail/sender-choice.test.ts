@@ -165,6 +165,25 @@ test("a sender chosen as a person shows as cards, also mail that comes later, an
   expect(post).not.toHaveBeenCalled()
 })
 
+test("a raised sender can be released and is a new sender again, and releasing does not touch a dropped one", async () => {
+  put(HOME, "letter")
+  put(WORK, "other-letter")
+  await sync()
+  const { source } = openSource()
+  await source.setLowPriority(NEWS, true)
+  await source.saveSenderRules([{ senderId: NEWS, rule: "person" }])
+  expect((await source.peopleMails()).map(({ raised, lowPriority }) => [raised, lowPriority])).toEqual([
+    [true, false],
+    [true, false],
+  ])
+  await source.releaseSender(NEWS)
+  expect(await source.peopleMails()).toEqual([])
+  expect((await source.newSenders()).map(({ id }) => id)).toEqual([NEWS])
+  await source.saveSenderRules([{ senderId: NEWS, rule: "drop" }])
+  await source.releaseSender(NEWS)
+  expect(senderRules(config.dataDir).get(NEWS)).toBe("drop")
+})
+
 test("the card of a sender chosen as a person can be put off to another day", async () => {
   put(HOME, "first")
   await sync()

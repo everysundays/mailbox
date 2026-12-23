@@ -18,15 +18,17 @@ function needsNote({ outcomes, kept }: DroppedSender) {
 }
 
 export function useNewSenders(
-  listed: Array<NewSender>,
+  loaded: Array<NewSender>,
   source: MailSource,
-  onPerson: (mailIds: Array<string>) => Promise<void>
+  onRaise: (senderId: string, mailIds: Array<string>) => Promise<void>
 ) {
+  const [listing, setListing] = useState({ loaded, senders: loaded })
   const [decided, setDecided] = useState<Array<string>>([])
   const [open, setOpen] = useState<OpenSender>()
   const [running, setRunning] = useState<SenderChoice>()
   const [note, setNote] = useState<ChoiceNote>()
 
+  const listed = listing.loaded === loaded ? listing.senders : loaded
   const senders = listed.filter(({ id }) => !decided.includes(id))
 
   const show = (next: OpenSender) => setOpen((current) => (current?.id === next.id ? next : current))
@@ -53,7 +55,7 @@ export function useNewSenders(
     try {
       const dropped = await save(sender.id, choice)
       setNote(dropped && needsNote(dropped) ? { senderName: sender.name, dropped } : undefined)
-      if (choice === "person") await onPerson(open?.mails?.map((mail) => mail.id) ?? [])
+      if (choice === "person") await onRaise(sender.id, open?.mails?.map((mail) => mail.id) ?? [])
       setDecided((ids) => [...ids, sender.id])
       setOpen((current) => (current?.id === sender.id ? undefined : current))
     } catch (cause) {
@@ -64,5 +66,14 @@ export function useNewSenders(
     }
   }
 
-  return { senders, open, running, note, toggle, choose, closeNote: () => setNote(undefined) }
+  const bringBack = async (senderId: string) => {
+    setDecided((ids) => ids.filter((id) => id !== senderId))
+    try {
+      setListing({ loaded, senders: await source.newSenders() })
+    } catch (cause) {
+      console.error(new Error("showing a released sender among the new ones failed", { cause }))
+    }
+  }
+
+  return { senders, open, running, note, toggle, choose, bringBack, closeNote: () => setNote(undefined) }
 }

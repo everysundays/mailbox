@@ -224,7 +224,7 @@ export function createGmailSource(
       : account
   }
 
-  const toPerson = ({ address, message }: AccountMail, low: Set<string>): PersonMail => ({
+  const toPerson = ({ address, message }: AccountMail, low: Set<string>, raised: boolean): PersonMail => ({
     id: message.id,
     senderId: senderAddress(message.sender),
     from: senderName(message.sender),
@@ -233,6 +233,7 @@ export function createGmailSource(
     draft: "",
     gmailUrl: gmailThreadUrl(address, message.threadId),
     lowPriority: low.has(senderAddress(message.sender)),
+    raised,
   })
 
   const newSenders = (): Array<NewSender> => {
@@ -317,8 +318,12 @@ export function createGmailSource(
     ).length
   }
 
-  const saveSenderRules = async (choices: Array<SenderRuleChoice>) =>
+  const saveSenderRules = async (choices: Array<SenderRuleChoice>) => {
     storeRules(config.dataDir, choices.map(({ senderId, rule }) => [senderId, rule]))
+    choices
+      .filter(({ rule }) => rule === "person")
+      .forEach(({ senderId }) => saveLowPriority(config.dataDir, senderId, false))
+  }
 
   const mailInArchive = (): Array<AccountMail> =>
     allMail().filter(
@@ -594,11 +599,10 @@ export function createGmailSource(
     peopleMails: async () => {
       const known = rules()
       const low = lowPrioritySenders(config.dataDir)
-      const isPerson = ({ message }: AccountMail) =>
-        isPersonal(message) || known.get(senderAddress(message.sender)) === "person"
+      const isRaised = ({ message }: AccountMail) => known.get(senderAddress(message.sender)) === "person"
       return mailOnPage()
-        .filter((mail) => isInbox(mail.message) && isPerson(mail))
-        .map((mail) => toPerson(mail, low))
+        .filter((mail) => isInbox(mail.message) && (isPersonal(mail.message) || isRaised(mail)))
+        .map((mail) => toPerson(mail, low, isRaised(mail)))
     },
     financeSummary: async () => financeSummary(),
     financeDocuments: async (query) => financeDocuments(query),
@@ -620,5 +624,8 @@ export function createGmailSource(
     archiveMail: (mailId) => relabelOne(mailId, ARCHIVE_STEP),
     restoreMail: (mailId) => relabelOne(mailId, RETURN_STEP),
     setLowPriority: async (senderId, low) => saveLowPriority(config.dataDir, senderId, low),
+    releaseSender: async (senderId) => {
+      if (ruleOf(senderId) === "person") restoreRule(senderId, undefined)
+    },
   }
 }

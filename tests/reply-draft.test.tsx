@@ -14,6 +14,7 @@ const MAIL: PersonMail = {
   draft: "",
   gmailUrl: "https://mail.google.com/",
   lowPriority: false,
+  raised: false,
 }
 
 interface Request {
@@ -40,7 +41,7 @@ function renderCard(composer: ReplyComposer, onSend = vi.fn(() => Promise.resolv
       mail={MAIL}
       open={open}
       away={away}
-      low={false}
+      priorityMove="lower"
       composer={composer}
       onOpen={vi.fn()}
       onSend={onSend}

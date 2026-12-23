@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { cn } from "@/lib/utils"
 import { MailActions } from "@/home/mail-actions"
+import type { PriorityMove } from "@/home/mail-actions"
 import { ReplyBox } from "@/home/reply-box"
 import type { RemoveWay } from "@/home/use-mail-list"
 import { useReplyDraft } from "@/home/use-reply-draft"
@@ -55,13 +56,13 @@ interface PersonCardProps extends MailHandlers {
   mail: PersonMail
   open: boolean
   away: boolean
-  low: boolean
+  priorityMove: PriorityMove
   tone?: AccountTone
   composer: ReplyComposer
   className?: string
 }
 
-export function PersonCard({ mail, open, away, low, tone, composer, className, ...on }: PersonCardProps) {
+export function PersonCard({ mail, open, away, priorityMove, tone, composer, className, ...on }: PersonCardProps) {
   const [replying, setReplying] = useState(false)
   const [sending, setSending] = useState(false)
   const { gist, draft, type, writeAgain } = useReplyDraft(mail, composer, away)
@@ -94,7 +95,7 @@ export function PersonCard({ mail, open, away, low, tone, composer, className, .
           <MailActions
             gmailUrl={mail.gmailUrl}
             replying={replying}
-            low={low}
+            priorityMove={priorityMove}
             onTrash={() => on.onRemove(mail, "trash")}
             onArchive={() => on.onRemove(mail, "archive")}
             onReply={toggleReply}
