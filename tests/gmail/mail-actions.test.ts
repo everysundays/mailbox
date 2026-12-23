@@ -107,6 +107,8 @@ test("a mail Gmail does not move stays on the page, and an unknown mail is refus
   await expect(source().trashMail("a")).rejects.toThrow(/moving message a/)
   expect(await listed()).toEqual(["a", "b", "c"])
   await expect(source().trashMail("missing")).rejects.toThrow(/not in any connected account/)
+  const results = inDatabase((db) => db.prepare("SELECT DISTINCT result FROM command_log").all().map((row) => row.result))
+  expect(results).toEqual(["failed"])
 })
 
 test("a low priority holds for the sender in every account and for mail that comes later, and can be taken off", async () => {

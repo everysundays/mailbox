@@ -6,11 +6,13 @@ import { createFixtureSource } from "@/mail/fixtures"
 import { validateLowPriority, validateMailId } from "@/mail/gmail-remote"
 import { loadHome } from "@/mail/index"
 import type { PersonMail } from "@/mail/source"
+import { waitOutDoubleTap } from "./after-double-tap"
 
 const ACTIONS = ["ลบ", "ตอบกลับ", "ไปดู", "ลด priority", "snooze"]
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -44,13 +46,28 @@ const openName = () => {
   return within(open[0]).getByTestId("from").textContent
 }
 const actions = () => [...screen.getByTestId("mail-actions").children].map((action) => action.textContent)
-const press = (name: string) =>
+const tap = (name: string) =>
   fireEvent.click(within(screen.getByTestId("mail-actions")).getByRole("button", { name }))
+const press = (name: string) => {
+  waitOutDoubleTap()
+  tap(name)
+}
 const openRow = (name: string) => fireEvent.click(screen.getByText(name))
 const title = () => screen.getByRole("heading", { level: 1 }).textContent
 const lowHeading = () => screen.queryByRole("heading", { name: /^priority ต่ำ/ })?.textContent
 const settled = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
 const isPressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed")
+
+const noteText = () => screen.queryByRole("status")?.textContent
+const closeNote = () => fireEvent.click(within(screen.getByRole("status")).getAllByRole("button")[0])
+
+function answers() {
+  const waiting: Array<{ resolve: () => void; reject: (cause: Error) => void }> = []
+  return {
+    waiting,
+    ask: () => new Promise<void>((resolve, reject) => void waiting.push({ resolve, reject })),
+  }
+}
 
 function failing() {
   vi.spyOn(console, "error").mockImplementation(() => {})
@@ -116,8 +133,10 @@ test("a mail that cannot be trashed or brought back says so, and the first is on
   openRow("หนึ่ง")
   press("ลบ")
   fireEvent.click(await screen.findByRole("button", { name: "ย้อน" }))
-  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("เอาเมลของ หนึ่ง กลับมาไม่สำเร็จ"))
+  await waitFor(() => expect(noteText()).toBe("เอาเมลของ หนึ่ง กลับมาไม่สำเร็จ"))
   expect(names()).toEqual(["สอง", "สาม"])
+  closeNote()
+  expect(noteText()).toBe("ลบเมลของ หนึ่ง แล้วย้อน")
 })
 
 test("ลด priority is a toggle: on and off with the same word, and the mail stays in its place while it is open", async () => {
@@ -178,10 +197,10 @@ test("quick presses are saved in the order they were made", async () => {
   expect(isPressed("ลด priority")).toBe("true")
 })
 
-async function writeReply() {
+async function writeReply(name = "หนึ่ง") {
   press("ตอบกลับ")
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "ส่งพฤหัส" } })
-  await waitFor(() => expect(screen.getByTestId("draft").textContent).toBe("สวัสดีครับ หนึ่ง ส่งพฤหัส ครับ"))
+  await waitFor(() => expect(screen.getByTestId("draft").textContent).toBe(`สวัสดีครับ ${name} ส่งพฤหัส ครับ`))
 }
 
 test("the reply is sent as shown, its mail leaves and the next one opens", async () => {
@@ -222,4 +241,93 @@ test("the server takes only a mail id, and a sender with on or off", () => {
   ;[null, { senderId: "", low: true }, { senderId: "a" }, { senderId: "a", low: "true" }].forEach((input) =>
     expect(() => validateLowPriority(input)).toThrow("priority needs")
   )
+})
+
+test("a second tap in the same place does nothing to the mail that has just opened there", async () => {
+  const source = await renderHome()
+  press("ลบ")
+  tap("ลบ")
+  tap("ลด priority")
+  await settled()
+  expect(names()).toEqual(["สอง", "สาม"])
+  expect(source.trash).toEqual(["a"])
+  expect(isPressed("ลด priority")).toBe("false")
+})
+
+test("a tap that throws the draft away does not also press the button under it", async () => {
+  await renderHome()
+  await writeReply()
+  const discard = within(screen.getByTestId("draft-tooltip")).getByRole("button", { name: "ลบ" })
+  fireEvent.click(discard)
+  tap("ลด priority")
+  expect(isPressed("ลด priority")).toBe("false")
+})
+
+test("every trashed mail can be brought back, the last one trashed first, whatever answer comes first", async () => {
+  const source = await renderHome()
+  const { ask, waiting } = answers()
+  source.trashMail = ask
+  press("ลบ")
+  press("ลบ")
+  await act(async () => waiting[1].resolve())
+  await act(async () => waiting[0].resolve())
+  expect(noteText()).toContain("ลบเมลของ สอง แล้ว")
+  fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
+  await waitFor(() => expect(names()).toEqual(["สอง", "สาม"]))
+  expect(noteText()).toContain("ลบเมลของ หนึ่ง แล้ว")
+  fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
+  await waitFor(() => expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"]))
+  expect(noteText()).toBeUndefined()
+})
+
+test("a failure stays on the page until it is read, also when another mail is trashed after it", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const source = await renderHome()
+  const { ask, waiting } = answers()
+  source.trashMail = ask
+  press("ลบ")
+  press("ลบ")
+  await act(async () => waiting[0].reject(new Error("no network")))
+  await act(async () => waiting[1].resolve())
+  expect(noteText()).toBe("ลบเมลของ หนึ่ง ไม่สำเร็จ")
+  closeNote()
+  expect(noteText()).toContain("ลบเมลของ สอง แล้ว")
+})
+
+test("a reply being written is still there when its mail could not be trashed", async () => {
+  const source = await renderHome()
+  source.trashMail = failing()
+  await writeReply()
+  press("ลบ")
+  await waitFor(() => expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"]))
+  openRow("หนึ่ง")
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("ส่งพฤหัส")
+})
+
+test("the priority shown is the one saved when an earlier press fails and the last one does not", async () => {
+  const source = await renderHome()
+  const { setLowPriority } = source
+  const fail = failing()
+  source.setLowPriority = vi.fn(setLowPriority).mockImplementationOnce(fail)
+  press("ลด priority")
+  press("ลด priority")
+  press("ลด priority")
+  await settled()
+  expect([...source.lowPriority]).toEqual(["หนึ่ง@example.com"])
+  expect(isPressed("ลด priority")).toBe("true")
+})
+
+test("a reply sent late opens the mail after it as the list is now", async () => {
+  const source = await renderHome([...THREE, mail("d", "สี่")])
+  const { ask, waiting } = answers()
+  source.sendReply = ask
+  openRow("สอง")
+  await writeReply("สอง")
+  fireEvent.click(screen.getByRole("button", { name: "ส่ง" }))
+  openRow("สาม")
+  press("ลบ")
+  openRow("สอง")
+  await act(async () => waiting[0].resolve())
+  expect(names()).toEqual(["หนึ่ง", "สี่"])
+  expect(openName()).toBe("สี่")
 })

@@ -6,6 +6,7 @@ import { thaiDay } from "@/mail/day"
 import { createFixtureSource } from "@/mail/fixtures"
 import { validateSnooze } from "@/mail/gmail-remote"
 import { loadHome } from "@/mail/index"
+import { waitOutDoubleTap } from "./after-double-tap"
 
 const THAI_NOON = "2026-12-20T12:00:00+07:00"
 
@@ -33,6 +34,7 @@ async function openCalendar(card = 0) {
   const wanted = screen.getAllByTestId("person-card")[card]
   const row = within(wanted).queryByRole("button", { expanded: false })
   if (row) fireEvent.click(row)
+  waitOutDoubleTap()
   fireEvent.click(within(wanted).getByRole("button", { name: "snooze" }))
   return screen.findByRole("dialog")
 }
@@ -123,6 +125,7 @@ test("a card that was put off is back on its day in a page that stayed open, and
   )
   const { rerender } = render(await page())
   fireEvent.click(dayButton(await openCalendar(), 24))
+  waitOutDoubleTap()
   fireEvent.click(screen.getByRole("button", { name: "ตอบกลับ", hidden: true }))
   fireEvent.change(screen.getByPlaceholderText("พิมพ์แค่ใจความ"), { target: { value: "ได้" } })
   vi.setSystemTime(Date.parse("2026-12-23T23:59:59+07:00"))

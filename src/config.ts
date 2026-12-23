@@ -5,6 +5,7 @@ export const BODY_SOURCE_MAX_CHARS = 100_000
 export const GIST_MAX_CHARS = 2000
 export const MAX_REPLY_CHARS = 20_000
 export const DRAFT_DELAY_MS = 600
+export const DOUBLE_TAP_MS = 400
 export const DISPLAY_LOCALE = "th-TH"
 export const DISPLAY_TIME_ZONE = "Asia/Bangkok"
 export const DEFAULT_MAIL_SOURCE = "fixtures"

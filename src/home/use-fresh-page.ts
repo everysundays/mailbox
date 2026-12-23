@@ -6,7 +6,7 @@ interface LoadedPage {
 }
 
 function isWriting() {
-  return [...document.querySelectorAll("textarea")].some((field) => field.value !== "")
+  return document.querySelector("[data-writing]") !== null
 }
 
 export function useFreshPage<TPage extends LoadedPage>(opened: TPage, load: () => Promise<TPage>) {

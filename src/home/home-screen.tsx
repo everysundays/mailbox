@@ -48,6 +48,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
           accounts={data.accounts}
           normal={list.normal}
           low={list.low}
+          away={list.away}
           openId={list.openId}
           chosenId={list.chosenId}
           isLow={list.isLow}
@@ -68,7 +69,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
               running={running}
               onToggle={(id) => void toggle(id)}
               onChoose={(sender, choice) => {
-                list.closeNote()
+                list.forgetTrashed()
                 void choose(sender, choice)
               }}
             />
@@ -84,7 +85,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
         />
       )}
       {list.note ? (
-        <MailNoteBar note={list.note} onClose={list.closeNote} />
+        <MailNoteBar note={list.note} />
       ) : (
         note && <UnsubscribeNote note={note} onClose={closeNote} />
       )}

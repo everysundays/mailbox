@@ -39,6 +39,12 @@ async function sendReply(gmail: FakeGmail, request: http.IncomingMessage) {
   return { id: await gmail.sendMessage(raw, threadId), threadId }
 }
 
+async function modifyReply(gmail: FakeGmail, id: string, request: http.IncomingMessage) {
+  const { addLabelIds, removeLabelIds } = (await json(request)) as Record<string, string[]>
+  gmail.changeLabels(id, addLabelIds, removeLabelIds)
+  return { id }
+}
+
 async function answer(gmail: FakeGmail, request: http.IncomingMessage) {
   const url = new URL(request.url ?? "", "http://127.0.0.1")
   const [resource, id, action] = url.pathname.slice(MAILBOX_PATH.length + 1).split("/")
@@ -49,7 +55,7 @@ async function answer(gmail: FakeGmail, request: http.IncomingMessage) {
   if (resource === "threads") return threadReply(gmail, id)
   if (id === "send") return sendReply(gmail, request)
   if (action === "trash") return gmail.trashMessage(id).then(() => ({ id }))
-  if (action === "modify") return gmail.returnToInbox(id).then(() => ({ id }))
+  if (action === "modify") return modifyReply(gmail, id, request)
   if (id) return messageReply(gmail, id, url.searchParams.get("format"))
   const { ids, nextPageToken } = await gmail.listMessageIds(pageToken)
   return { messages: ids.map((messageId) => ({ id: messageId })), nextPageToken }

@@ -5,6 +5,7 @@ import { chromium } from "playwright-core"
 import type { Browser, Page } from "playwright-core"
 import { afterAll, beforeAll, expect, test, vi } from "vitest"
 import { BASE_PATH } from "@/base-path"
+import { DOUBLE_TAP_MS } from "@/config"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
 import { startServer } from "../web/served-files"
@@ -46,7 +47,11 @@ let page: Page
 const openPage = () => page.goto(`http://127.0.0.1:${web.port}${BASE_PATH}/`, { waitUntil: "networkidle" })
 const names = () => page.getByTestId("from").allTextContents()
 const actions = () => page.getByTestId("mail-actions")
-const press = (name: string) => actions().getByRole("button", { name }).click()
+const waitOutDoubleTap = () => page.waitForTimeout(DOUBLE_TAP_MS)
+const press = async (name: string) => {
+  await waitOutDoubleTap()
+  await actions().getByRole("button", { name }).click()
+}
 const openMail = (name: string) => page.getByRole("button", { name }).click()
 const labels = (id: string) => gmail.messages.get(id)?.labelIds
 
@@ -90,8 +95,10 @@ test("a mail trashed on the page is in the Gmail trash, and ย้อน puts it
   await openPage()
   expect(await names()).toEqual(["Ann", "Cat"])
   await openMail("Cat")
-  await press("ลบ")
+  await waitOutDoubleTap()
+  await actions().getByRole("button", { name: "ลบ" }).dblclick()
   await page.getByRole("button", { name: "ย้อน" }).click()
+  expect(labels("Ann")).toEqual(["INBOX"])
   await vi.waitFor(() => expect(labels("Cat")).toEqual(["INBOX"]))
   await vi.waitFor(async () => expect(await names()).toEqual(["Ann", "Cat"]))
   await openPage()

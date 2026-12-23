@@ -1,7 +1,9 @@
-import type { ComponentProps } from "react"
+import { useEffect, useRef } from "react"
+import type { ComponentProps, MouseEvent } from "react"
 import { ArrowDown, Clock, ExternalLink, Reply, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { DOUBLE_TAP_MS } from "@/config"
 import { COPY } from "@/home/copy"
 import { GmailAnchor } from "@/mail/gmail-anchor"
 
@@ -32,8 +34,23 @@ interface MailActionsProps {
 }
 
 export function MailActions({ gmailUrl, replying, low, onTrash, onReply, onPriority, onSnooze }: MailActionsProps) {
+  const shownAt = useRef(0)
+  useEffect(() => {
+    shownAt.current = Date.now()
+  }, [replying])
+
+  const dropSecondTap = (event: MouseEvent) => {
+    if (Date.now() - shownAt.current >= DOUBLE_TAP_MS) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
   return (
-    <div className={cn("grid grid-cols-5 border-t", !replying && "overflow-hidden rounded-b-xl")} data-testid="mail-actions">
+    <div
+      className={cn("grid grid-cols-5 border-t", !replying && "overflow-hidden rounded-b-xl")}
+      onClickCapture={dropSecondTap}
+      data-testid="mail-actions"
+    >
       <Action onClick={onTrash}>
         <Trash2 />
         {COPY.trash}

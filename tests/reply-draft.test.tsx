@@ -4,6 +4,7 @@ import { DRAFT_DELAY_MS } from "@/config"
 import { PersonCard } from "@/home/person-card"
 import type { ReplyComposer } from "@/mail/compose"
 import type { PersonMail } from "@/mail/source"
+import { waitOutDoubleTap } from "./after-double-tap"
 
 const MAIL: PersonMail = {
   id: "m1",
@@ -39,6 +40,7 @@ function renderCard(composer: ReplyComposer, onSend = vi.fn(() => Promise.resolv
     <PersonCard
       mail={MAIL}
       open={open}
+      away={false}
       low={false}
       composer={composer}
       onOpen={vi.fn()}
@@ -48,9 +50,10 @@ function renderCard(composer: ReplyComposer, onSend = vi.fn(() => Promise.resolv
       onSnooze={vi.fn()}
     />
   )
-  const { rerender } = render(card(true))
+  const { rerender, unmount } = render(card(true))
+  waitOutDoubleTap()
   fireEvent.click(button("ตอบกลับ"))
-  return { onSend, setOpen: (open: boolean) => rerender(card(open)) }
+  return { onSend, unmount, setOpen: (open: boolean) => rerender(card(open)) }
 }
 
 const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name })
@@ -168,6 +171,7 @@ test("ลบ in the tooltip throws the draft and the text away and closes the fi
   fireEvent.click(discard())
   expect(tooltip()).toBeNull()
   expect(screen.queryByRole("textbox")).toBeNull()
+  waitOutDoubleTap()
   fireEvent.click(button("ตอบกลับ"))
   expect(field().value).toBe("")
   expect(onSend).not.toHaveBeenCalled()
@@ -200,4 +204,24 @@ test("a reply under way is still there when the mail is closed and opened again"
   setOpen(true)
   expect(field().value).toBe("ได้")
   expect(shownDraft()).toBe("ได้ครับ")
+})
+
+test("a rewrite that fails still says which draft was not wanted when it is asked for again", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const { composer, requests } = controlledComposer()
+  renderCard(composer)
+  await writeDraft(requests, "ได้", "ได้ครับ")
+  fireEvent.click(button("เขียนใหม่"))
+  await act(async () => requests[1].reject(new Error("offline")))
+  fireEvent.click(button("เขียนใหม่"))
+  expect(requests[2]).toMatchObject({ gist: "ได้", previous: "ได้ครับ" })
+})
+
+test("a card that leaves the page asks for no draft", async () => {
+  const { composer, requests } = controlledComposer()
+  const { unmount } = renderCard(composer)
+  type("ได้")
+  unmount()
+  await pass(DRAFT_DELAY_MS)
+  expect(requests).toHaveLength(0)
 })

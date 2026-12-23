@@ -489,7 +489,7 @@ export function createGmailSource(
     return { moved }
   }
 
-  const relabel = async (ids: Array<string>, step: Relabel): Promise<Moved> => {
+  const relabel = async (ids: Array<string>, step: Relabel, notHeld?: Error): Promise<Moved> => {
     const wanted = new Set(ids)
     const held = accountIds()
       .map((accountId) => ({
@@ -501,9 +501,14 @@ export function createGmailSource(
       .filter(({ mine }) => mine.length > 0)
     if (held.length === 0) {
       accountIds().forEach((accountId) =>
-        recordCommand(config.dataDir, accountId, now(), { command: step.command, count: 0, orderedBy: "page" })
+        recordCommand(config.dataDir, accountId, now(), {
+          command: step.command,
+          count: 0,
+          orderedBy: "page",
+          failure: notHeld,
+        })
       )
-      return { moved: [] }
+      return { moved: [], failure: notHeld }
     }
     const moved: Array<string> = []
     for (const { accountId, mine } of held) {
@@ -521,9 +526,8 @@ export function createGmailSource(
   }
 
   const relabelOne = async (mailId: string, step: Relabel) => {
-    const { moved, failure } = await relabel([mailId], step)
+    const { failure } = await relabel([mailId], step, new Error(`mail ${mailId} is not in any connected account`))
     if (failure) throw failure
-    if (moved.length === 0) throw new Error(`mail ${mailId} is not in any connected account`)
   }
 
   const ruleOf = (senderId: string) => rules().get(senderId) as SenderRule | undefined

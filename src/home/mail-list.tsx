@@ -23,13 +23,14 @@ interface MailListProps extends MailHandlers {
   accounts: Array<Account>
   normal: Array<PersonMail>
   low: Array<PersonMail>
+  away: Array<PersonMail>
   openId?: string
   chosenId?: string
   isLow: (mail: PersonMail) => boolean
   composer: ReplyComposer
 }
 
-export function MailList({ accounts, normal, low, openId, chosenId, isLow, composer, ...on }: MailListProps) {
+export function MailList({ accounts, normal, low, away, openId, chosenId, isLow, composer, ...on }: MailListProps) {
   const list = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -38,12 +39,13 @@ export function MailList({ accounts, normal, low, openId, chosenId, isLow, compo
     if (card && "scrollIntoView" in card) card.scrollIntoView({ block: "nearest" })
   }, [chosenId])
 
-  const cards = (mails: Array<PersonMail>) =>
+  const cards = (mails: Array<PersonMail>, areAway = false) =>
     mails.map((mail, index) => (
       <PersonCard
         key={mail.id}
         mail={mail}
         open={mail.id === openId}
+        away={areAway}
         low={isLow(mail)}
         tone={accountToneFor(accounts, mail.account)}
         composer={composer}
@@ -58,6 +60,7 @@ export function MailList({ accounts, normal, low, openId, chosenId, isLow, compo
         ...cards(normal),
         ...(low.length > 0 ? [<SectionHeading key="low" title={COPY.lowPriorityTitle(low.length)} />] : []),
         ...cards(low),
+        ...cards(away, true),
       ]}
     </div>
   )

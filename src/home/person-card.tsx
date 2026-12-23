@@ -53,13 +53,14 @@ export interface MailHandlers {
 interface PersonCardProps extends MailHandlers {
   mail: PersonMail
   open: boolean
+  away: boolean
   low: boolean
   tone?: AccountTone
   composer: ReplyComposer
   className?: string
 }
 
-export function PersonCard({ mail, open, low, tone, composer, className, ...on }: PersonCardProps) {
+export function PersonCard({ mail, open, away, low, tone, composer, className, ...on }: PersonCardProps) {
   const [replying, setReplying] = useState(false)
   const [sending, setSending] = useState(false)
   const { gist, draft, type, writeAgain } = useReplyDraft(mail, composer)
@@ -78,8 +79,14 @@ export function PersonCard({ mail, open, low, tone, composer, className, ...on }
     setSending(false)
   }
 
+  if (away) return null
   return (
-    <div className={cn("bg-card", className)} data-testid="person-card" data-mail={mail.id}>
+    <div
+      className={cn("bg-card", className)}
+      data-testid="person-card"
+      data-mail={mail.id}
+      data-writing={gist ? "" : undefined}
+    >
       {open ? (
         <>
           <MailText mail={mail} tone={tone} />
