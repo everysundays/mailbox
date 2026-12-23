@@ -59,12 +59,12 @@ function SenderActions({ gmailUrl, running, onChoose }: ChoicesProps & { gmailUr
 interface MailRowProps {
   mail: SenderMail
   open: boolean
-  onOpen: () => void
+  onToggle: () => void
 }
 
-function MailRow({ mail, open, onOpen }: MailRowProps) {
+function MailRow({ mail, open, onToggle }: MailRowProps) {
   return (
-    <button type="button" aria-expanded={open} onClick={onOpen} className="block w-full space-y-1 py-3 text-left">
+    <button type="button" aria-expanded={open} onClick={onToggle} className="block w-full space-y-1 py-3 text-left">
       <span className="flex justify-between gap-2">
         <span className={cn("min-w-0 text-base", open ? "font-medium wrap-anywhere" : "truncate")}>{mail.subject}</span>
         <span className="shrink-0 text-sm text-muted-foreground">{formatMailDate(new Date(mail.date))}</span>
@@ -86,7 +86,11 @@ function SenderMails({ mails, ...choices }: ChoicesProps & { mails: Array<Sender
       {shown.map((mail, i) => (
         <div key={mail.id} data-testid="sender-mail">
           {i > 0 && <Separator />}
-          <MailRow mail={mail} open={mail.id === openId} onOpen={() => setOpenId(mail.id)} />
+          <MailRow
+            mail={mail}
+            open={mail.id === openId}
+            onToggle={() => setOpenId(mail.id === openId ? undefined : mail.id)}
+          />
           {mail.id === openId && <SenderActions gmailUrl={mail.gmailUrl} {...choices} />}
         </div>
       ))}

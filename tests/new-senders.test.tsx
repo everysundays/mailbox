@@ -64,6 +64,8 @@ test("the open mail has unsub, ไปดู and priority under it, and a tap on 
   expect(screen.getByText("มี 5 คนเปิดดูโปรไฟล์ในสัปดาห์นี้")).toBeTruthy()
   expect(screen.queryByText("มีตำแหน่งงานออกแบบใหม่ 24 ตำแหน่งในกรุงเทพ")).toBeNull()
   expect(document.body.textContent).not.toMatch(/บุคคล|จดหมายข่าว|เก็บไว้|ดูใน Gmail|ลบและยกเลิกการรับ/)
+  fireEvent.click(button(/^มีคนดูโปรไฟล์ของคุณ/))
+  expect(screen.queryByTestId("sender-actions")).toBeNull()
 })
 
 test("a long sender opens with ten mails and the rest on a button", async () => {
