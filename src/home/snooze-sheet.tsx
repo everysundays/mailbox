@@ -13,7 +13,7 @@ const PARTS = {
   month_caption: "flex h-10 items-center justify-center",
   caption_label: "text-base font-medium",
   weekday: "flex-1 py-1 text-sm font-normal text-muted-foreground",
-  week: "flex w-full",
+  week: "flex h-11 w-full",
   day: "flex-1 p-0 text-center",
   day_button: "aspect-auto h-11 min-w-0 rounded-lg text-base font-medium",
   today: "",
@@ -35,6 +35,7 @@ function ReturnCalendar({ onPick }: ReturnCalendarProps) {
       startMonth={tomorrow}
       disabled={{ before: tomorrow }}
       showOutsideDays={false}
+      fixedWeeks
       className="w-full bg-transparent p-0 [--cell-size:--spacing(11)]"
       classNames={PARTS}
       formatters={{ formatCaption: formatPickerMonth, formatWeekdayName: formatPickerWeekday }}

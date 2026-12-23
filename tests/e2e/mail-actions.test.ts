@@ -16,6 +16,8 @@ const run = promisify(execFile)
 const MS_PER_MINUTE = 60_000
 const PHONE = { width: 390, height: 844 }
 const FINGER = 44
+const MONTHS_AHEAD = 14
+const SHEET_OPENING_MS = 800
 const ACTIONS = ["ลบ", "ตอบกลับ", "ไปดู", "ลด priority", "snooze"]
 const NAMES = ["Ann", "Ben", "Cat"]
 
@@ -137,4 +139,27 @@ test("the draft is above the field, can be written again, and is sent once even 
   await vi.waitFor(async () => expect(await names()).toEqual(["Ann"]))
   expect(gmail.sent).toHaveLength(1)
   expect(gmail.sent[0].threadId).toBe("thread-Cat")
+}, 60_000)
+
+test("the month buttons stay under the finger, so pressing on in the same place never picks a day", async () => {
+  await openPage()
+  const before = await names()
+  await press("snooze")
+  const sheet = page.getByRole("dialog")
+  const next = sheet.getByRole("button", { name: "ไปเดือนถัดไป" })
+  const previous = sheet.getByRole("button", { name: "ไปเดือนก่อนหน้า" })
+  await page.waitForTimeout(SHEET_OPENING_MS)
+  const places = await Promise.all([next.boundingBox(), previous.boundingBox()])
+  const rows = new Set<number>()
+  for (const place of places) {
+    for (let month = 0; month < MONTHS_AHEAD; month++) {
+      await page.mouse.click(place!.x + place!.width / 2, place!.y + place!.height / 2)
+      rows.add(await sheet.locator("tbody tr").filter({ has: page.locator("button") }).count())
+      expect(await Promise.all([next.boundingBox(), previous.boundingBox()])).toEqual(places)
+    }
+  }
+  expect([...rows]).toEqual(expect.arrayContaining([5, 6]))
+  await sheet.getByRole("button", { name: "ยกเลิก" }).click()
+  await sheet.waitFor({ state: "detached" })
+  expect(await names()).toEqual(before)
 }, 60_000)
