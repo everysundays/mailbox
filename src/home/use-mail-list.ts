@@ -20,6 +20,7 @@ interface TrashedMail {
 }
 
 export interface MailNote {
+  id: string
   text: string
   close: () => void
   undo?: () => void
@@ -196,10 +197,12 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
 
   const { failure, lastTrashed } = notes
   const failedNote: MailNote | undefined = failure && {
+    id: failure.key,
     text: failure.text,
     close: () => notes.forgetFailure(failure.key),
   }
   const trashedNote: MailNote | undefined = lastTrashed && {
+    id: `trashed ${lastTrashed.order}`,
     text: COPY.trashed(lastTrashed.mail.from),
     close: notes.forgetTrashed,
     undo: () => void restore(lastTrashed),

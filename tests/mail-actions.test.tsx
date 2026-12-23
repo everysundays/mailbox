@@ -263,6 +263,13 @@ test("a tap in another place, or in the same place a little later, does its work
   expect(screen.queryAllByTestId("person-card")).toHaveLength(0)
 })
 
+test("the same button can be pressed twice quickly, so a toggle goes on and off", async () => {
+  await renderHome()
+  tap(action("ลด priority"))
+  tap(action("ลด priority"))
+  expect(isPressed("ลด priority")).toBe("false")
+})
+
 test("a tap that throws the draft away does not also press the button under it", async () => {
   await renderHome()
   await writeReply()
