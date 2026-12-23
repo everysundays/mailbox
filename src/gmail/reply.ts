@@ -1,9 +1,10 @@
-import { BODY_MAX_CHARS } from "@/config"
+import { setTimeout as sleep } from "node:timers/promises"
+import { MAX_REPLY_CHARS } from "@/config"
 import type { SentReply } from "@/mail/source"
 import { oneLine } from "@/mail/text"
 import type { AccountDeps } from "./accounts"
 import type { GmailApi, GmailMessage } from "./api"
-import { rememberReply, replyFromPage } from "./answered"
+import { rememberReply, repliedFromPage, replyFromPage } from "./answered"
 import { recordCommand, writeCommand } from "./commands"
 import { senderAddress } from "./message"
 import { headerOf, replyMessage, toRaw } from "./reply-message"
@@ -19,6 +20,7 @@ interface MailToAnswer {
   original: GmailMessage
 }
 
+const SECOND_LOOK_MS = 3000
 const lastSend = new Map<string, Promise<unknown>>()
 
 function accountHolding(deps: AccountDeps, mailId: string, time: number) {
@@ -52,22 +54,39 @@ function recordSent({ deps, accountId, original }: MailToAnswer, time: number, s
   }
 }
 
-async function sentByLostAttempt({ api, original }: MailToAnswer, sentBefore: Array<string>) {
+function recipientOf(original: GmailMessage) {
+  return senderAddress(headerOf(original, "Reply-To") || headerOf(original, "From"))
+}
+
+function answers(sent: GmailMessage, original: GmailMessage) {
+  const sameTo = senderAddress(headerOf(sent, "To")) === recipientOf(original)
   const messageId = headerOf(original, "Message-ID")
-  const sentSince = (await api.sentInThread(original.threadId)).filter((id) => !sentBefore.includes(id))
+  return headerOf(sent, "In-Reply-To") === messageId && (messageId !== "" || sameTo)
+}
+
+async function findReply({ api, original }: MailToAnswer, otherSent: Array<string>) {
+  const sentSince = (await api.sentInThread(original.threadId)).filter((id) => !otherSent.includes(id))
   for (const id of sentSince) {
-    if (id !== original.id && headerOf(await api.getMessage(id), "In-Reply-To") === messageId) return id
+    if (id !== original.id && answers(await api.getMessage(id), original)) return id
   }
+}
+
+async function sentByLostAttempt(mail: MailToAnswer, otherSent: Array<string>) {
+  const found = await findReply(mail, otherSent)
+  if (found) return found
+  await (mail.deps.pause ?? sleep)(SECOND_LOOK_MS)
+  return findReply(mail, otherSent)
 }
 
 async function earlierReply(mail: MailToAnswer, time: number) {
   const { deps, accountId, original } = mail
-  const { recorded, sentBefore } = withExistingStore(deps.config.dataDir, accountId, (store) => ({
+  const { recorded, sentBefore, otherReplies } = withExistingStore(deps.config.dataDir, accountId, (store) => ({
     recorded: replyFromPage(store, toStoredMessage(original)),
     sentBefore: sentBeforeAttempt(store, original.id),
+    otherReplies: repliedFromPage(store),
   }))
   if (recorded || !sentBefore) return recorded
-  const found = await sentByLostAttempt(mail, sentBefore)
+  const found = await sentByLostAttempt(mail, [...sentBefore, ...otherReplies])
   if (found) recordSent(mail, time, found)
   return found
 }
@@ -78,11 +97,10 @@ async function startAttempt({ deps, api, accountId, original }: MailToAnswer) {
 }
 
 function rawReply({ emailAddress, original }: MailToAnswer, body: string) {
-  const recipient = headerOf(original, "Reply-To") || headerOf(original, "From")
   return toRaw(
     replyMessage({
       from: emailAddress,
-      to: senderAddress(recipient),
+      to: recipientOf(original),
       subject: headerOf(original, "Subject"),
       messageId: headerOf(original, "Message-ID"),
       references: headerOf(original, "References"),
@@ -92,8 +110,7 @@ function rawReply({ emailAddress, original }: MailToAnswer, body: string) {
 }
 
 async function hasText(api: GmailApi, sentId: string, body: string) {
-  const text = Array.from(oneLine(body)).slice(0, BODY_MAX_CHARS).join("")
-  return (await api.getMessageBody(sentId)) === text
+  return (await api.getMessageBody(sentId, MAX_REPLY_CHARS)) === oneLine(body)
 }
 
 async function sendOnce(deps: AccountDeps, accountId: string, mailId: string, body: string): Promise<SentReply> {

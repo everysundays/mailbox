@@ -42,7 +42,7 @@ export interface GmailApi {
   getProfile: () => Promise<GmailProfile>
   listMessageIds: (pageToken?: string) => Promise<MessagePage>
   getMessage: (id: string) => Promise<GmailMessage>
-  getMessageBody: (id: string) => Promise<string>
+  getMessageBody: (id: string, max?: number) => Promise<string>
   threadLabels: (threadId: string) => Promise<string[]>
   sentInThread: (threadId: string) => Promise<string[]>
   listHistory: (
@@ -57,6 +57,7 @@ export interface GmailApi {
 
 export const MESSAGE_HEADERS = [
   "From",
+  "To",
   "Subject",
   "Date",
   "List-Unsubscribe",
@@ -68,6 +69,7 @@ export const MESSAGE_HEADERS = [
 ]
 const PAGE_SIZE = 500
 const READ_OPTIONS = { timeout: 30_000 }
+const SEND_OPTIONS = { timeout: 60_000 }
 
 function toHeaders(headers: gmail_v1.Schema$MessagePartHeader[] | undefined) {
   return (headers ?? []).map((header) => ({
@@ -151,11 +153,12 @@ export function createGmailApi(auth: OAuth2Client): GmailApi {
       })
     },
     async sendMessage(raw, threadId) {
-      const { data } = await gmail.users.messages.send({
-        userId,
-        requestBody: { raw, threadId },
-      })
-      return data.id ?? ""
+      const { data } = await gmail.users.messages.send(
+        { userId, requestBody: { raw, threadId } },
+        SEND_OPTIONS
+      )
+      if (!data.id) throw new Error("Gmail answered the send with no id of the sent mail")
+      return data.id
     },
     async getMessage(id) {
       const { data } = await gmail.users.messages.get(
@@ -169,12 +172,12 @@ export function createGmailApi(auth: OAuth2Client): GmailApi {
       )
       return toMessage(data)
     },
-    async getMessageBody(id) {
+    async getMessageBody(id, max) {
       const { data } = await gmail.users.messages.get(
         { userId, id, format: "full" },
         READ_OPTIONS
       )
-      return messageBody(data.payload)
+      return messageBody(data.payload, max)
     },
     async threadLabels(threadId) {
       return (await threadMessages(threadId)).flatMap((message) => message.labelIds ?? [])

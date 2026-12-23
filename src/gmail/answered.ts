@@ -4,13 +4,14 @@ import type { AccountStore, StoredMessage } from "./store"
 const REPLY_PREFIX = "reply:"
 
 interface PageReply {
+  mailId?: string
   threadId: string
   senderId: string
   date: number
 }
 
-export function rememberReply(store: AccountStore, sentId: string, { threadId, sender, date }: StoredMessage) {
-  const reply: PageReply = { threadId, senderId: senderAddress(sender), date }
+export function rememberReply(store: AccountStore, sentId: string, { id, threadId, sender, date }: StoredMessage) {
+  const reply: PageReply = { mailId: id, threadId, senderId: senderAddress(sender), date }
   store.writeMeta(`${REPLY_PREFIX}${sentId}`, JSON.stringify(reply))
 }
 
@@ -20,10 +21,16 @@ function pageReplies(store: AccountStore) {
   )
 }
 
-export function replyFromPage(store: AccountStore, { threadId, sender, date }: StoredMessage) {
+export function repliedFromPage(store: AccountStore) {
+  return [...pageReplies(store).keys()]
+}
+
+export function replyFromPage(store: AccountStore, { id, threadId, sender, date }: StoredMessage) {
   const senderId = senderAddress(sender)
   const answersIt = (reply: PageReply) =>
-    reply.threadId === threadId && reply.senderId === senderId && reply.date === date
+    reply.mailId
+      ? reply.mailId === id
+      : reply.threadId === threadId && reply.senderId === senderId && reply.date === date
   return [...pageReplies(store)].find(([, reply]) => answersIt(reply))?.[0]
 }
 

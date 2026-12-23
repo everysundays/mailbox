@@ -1,4 +1,5 @@
 import type { GmailApi, GmailMessage, HistoryPage } from "@/gmail/api"
+import { BODY_MAX_CHARS } from "@/config"
 import { oneLine } from "@/mail/text"
 
 export const FAKE_ADDRESS = "someone@example.test"
@@ -114,10 +115,10 @@ export class FakeGmail implements GmailApi {
     return message
   }
 
-  async getMessageBody(id: string) {
+  async getMessageBody(id: string, max = BODY_MAX_CHARS) {
     this.guard("getMessageBody")
     if (!this.messages.has(id)) throw Object.assign(new Error("Not Found"), { status: 404 })
-    return this.bodies.get(id) ?? ""
+    return Array.from(this.bodies.get(id) ?? "").slice(0, max).join("")
   }
 
   async threadLabels(threadId: string) {
