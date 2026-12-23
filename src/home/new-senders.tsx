@@ -1,10 +1,12 @@
 import { useState } from "react"
-import { ChevronDown, ChevronUp } from "lucide-react"
+import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, MailX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
+import { cn } from "@/lib/utils"
 import { COPY } from "@/home/copy"
 import { formatCount, formatMailDate } from "@/home/format"
+import { Action } from "@/home/mail-actions"
 import type { OpenSender } from "@/home/use-new-senders"
 import { GmailAnchor } from "@/mail/gmail-anchor"
 import type { NewSender, SenderChoice, SenderMail } from "@/mail/source"
@@ -27,40 +29,69 @@ function SenderRow({ sender, open, onToggle }: { sender: NewSender; open: boolea
   )
 }
 
-function MailRow({ mail }: { mail: SenderMail }) {
+interface ChoicesProps {
+  running?: SenderChoice
+  onChoose: (choice: SenderChoice) => void
+}
+
+function SenderActions({ gmailUrl, running, onChoose }: ChoicesProps & { gmailUrl: string }) {
+  const busy = running !== undefined
   return (
-    <div className="space-y-1 py-3" data-testid="sender-mail">
-      <div className="flex justify-between gap-2">
-        <p className="min-w-0 text-base font-medium wrap-anywhere">{mail.subject}</p>
-        <p className="shrink-0 text-sm text-muted-foreground">{formatMailDate(new Date(mail.date))}</p>
-      </div>
-      {mail.summary && (
-        <p className="text-base leading-relaxed wrap-anywhere text-muted-foreground">{mail.summary}</p>
-      )}
-      <GmailAnchor
-        href={mail.gmailUrl}
-        className="relative inline-block text-sm underline after:absolute after:-inset-x-3 after:-inset-y-3"
-      >
-        {COPY.openInGmail}
-      </GmailAnchor>
+    <div className="-mx-4 -mb-px grid grid-cols-3 border-y" data-testid="sender-actions">
+      <Action disabled={busy} onClick={() => onChoose("drop")}>
+        <MailX />
+        {running === "drop" ? COPY.unsubbing : COPY.unsub}
+      </Action>
+      <Action asChild>
+        <GmailAnchor href={gmailUrl}>
+          <ExternalLink />
+          {COPY.goSee}
+        </GmailAnchor>
+      </Action>
+      <Action disabled={busy} onClick={() => onChoose("person")}>
+        <ArrowUp />
+        {COPY.priority}
+      </Action>
     </div>
   )
 }
 
-function SenderMails({ mails }: { mails: Array<SenderMail> }) {
+interface MailRowProps {
+  mail: SenderMail
+  open: boolean
+  onOpen: () => void
+}
+
+function MailRow({ mail, open, onOpen }: MailRowProps) {
+  return (
+    <button type="button" aria-expanded={open} onClick={onOpen} className="block w-full space-y-1 py-3 text-left">
+      <span className="flex justify-between gap-2">
+        <span className={cn("min-w-0 text-base", open ? "font-medium wrap-anywhere" : "truncate")}>{mail.subject}</span>
+        <span className="shrink-0 text-sm text-muted-foreground">{formatMailDate(new Date(mail.date))}</span>
+      </span>
+      {open && mail.summary && (
+        <span className="block text-base leading-relaxed wrap-anywhere text-muted-foreground">{mail.summary}</span>
+      )}
+    </button>
+  )
+}
+
+function SenderMails({ mails, ...choices }: ChoicesProps & { mails: Array<SenderMail> }) {
   const [all, setAll] = useState(false)
+  const [openId, setOpenId] = useState(mails.at(0)?.id)
   const shown = all ? mails : mails.slice(0, FIRST_MAILS)
   const hidden = mails.length - shown.length
   return (
     <div>
       {shown.map((mail, i) => (
-        <div key={mail.id}>
+        <div key={mail.id} data-testid="sender-mail">
           {i > 0 && <Separator />}
-          <MailRow mail={mail} />
+          <MailRow mail={mail} open={mail.id === openId} onOpen={() => setOpenId(mail.id)} />
+          {mail.id === openId && <SenderActions gmailUrl={mail.gmailUrl} {...choices} />}
         </div>
       ))}
       {hidden > 0 && (
-        <Button variant="ghost" className="mb-2 h-11 w-full" onClick={() => setAll(true)}>
+        <Button variant="ghost" className="my-1 h-11 w-full" onClick={() => setAll(true)}>
           {COPY.moreMails(formatCount(hidden))}
         </Button>
       )}
@@ -68,45 +99,10 @@ function SenderMails({ mails }: { mails: Array<SenderMail> }) {
   )
 }
 
-interface ChoicesProps {
-  running?: SenderChoice
-  onChoose: (choice: SenderChoice) => void
-}
-
-function Choices({ running, onChoose }: ChoicesProps) {
-  const choice = (value: SenderChoice, className: string, label: string) => (
-    <Button
-      variant="outline"
-      className={`h-11 ${className}`}
-      disabled={running !== undefined}
-      onClick={() => onChoose(value)}
-    >
-      {label}
-    </Button>
-  )
-  return (
-    <div className="space-y-2">
-      {choice("person", "w-full", COPY.person)}
-      <p className="text-sm text-muted-foreground">{COPY.newsletter}</p>
-      <div className="flex gap-2">
-        {choice("keep", "flex-1", COPY.keep)}
-        {choice("drop", "flex-1", running === "drop" ? COPY.dropping : COPY.drop)}
-      </div>
-    </div>
-  )
-}
-
-function OpenedSender({ open, running, onChoose }: ChoicesProps & { open: OpenSender }) {
+function OpenedSender({ open, ...choices }: ChoicesProps & { open: OpenSender }) {
   if (open.failed) return <p className="py-3 text-muted-foreground">{COPY.mailsNotOpened}</p>
   if (!open.mails) return <p className="py-3 text-muted-foreground">{COPY.openingMails}</p>
-  return (
-    <>
-      <SenderMails mails={open.mails} />
-      <div className="pb-3">
-        <Choices running={running} onChoose={onChoose} />
-      </div>
-    </>
-  )
+  return <SenderMails mails={open.mails} {...choices} />
 }
 
 interface NewSendersProps {

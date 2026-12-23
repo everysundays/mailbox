@@ -22,14 +22,14 @@ async function renderHome(post?: OneClickPost) {
 }
 
 const row = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) })
-const button = (name: string) => screen.getByRole("button", { name })
+const button = (name: string | RegExp) => screen.getByRole("button", { name })
 
 async function open(name: string) {
   fireEvent.click(row(name))
   await screen.findAllByTestId("sender-mail")
 }
 
-test("a sender's name opens its mail newest first with subject, date, summary and ดูใน Gmail", async () => {
+test("a sender's name opens its mail newest first with subject, date and the summary of the open one", async () => {
   await renderHome()
   expect(screen.queryAllByTestId("sender-mail")).toHaveLength(0)
   expect(row("LinkedIn").getAttribute("aria-expanded")).toBe("false")
@@ -41,24 +41,29 @@ test("a sender's name opens its mail newest first with subject, date, summary an
   expect(within(mails[0]).getByText("งานใหม่ที่ตรงกับคุณ 24 ตำแหน่ง")).toBeTruthy()
   expect(within(mails[0]).getByText("20 ธ.ค.")).toBeTruthy()
   expect(within(mails[0]).getByText("มีตำแหน่งงานออกแบบใหม่ 24 ตำแหน่งในกรุงเทพ")).toBeTruthy()
-  expect(within(mails[0]).getByRole("link", { name: "ดูใน Gmail" }).getAttribute("href")).toContain("n1-0")
   expect(within(mails[2]).getByText("2 ธ.ค.")).toBeTruthy()
   fireEvent.click(row("LinkedIn"))
   expect(screen.queryAllByTestId("sender-mail")).toHaveLength(0)
 })
 
-test("under the mails are only บุคคล and, under จดหมายข่าว, เก็บไว้ and ลบและยกเลิกการรับ", async () => {
+test("the open mail has unsub, ไปดู and priority under it, and a tap on another mail moves them there", async () => {
   await renderHome()
   await open("LinkedIn")
-  const opened = screen.getAllByTestId("new-sender")[0]
-  expect(within(opened).getAllByRole("button").slice(1).map((b) => b.textContent)).toEqual([
-    "บุคคล",
-    "เก็บไว้",
-    "ลบและยกเลิกการรับ",
-  ])
-  expect(within(opened).getByText("จดหมายข่าว")).toBeTruthy()
-  expect(document.body.textContent).not.toMatch(/เก็บเสมอ|ให้ดู|ลบเสมอ|เลิกรับ|ใช้ตามนี้/)
-  expect(screen.queryAllByRole("radio")).toHaveLength(0)
+  const mails = screen.getAllByTestId("sender-mail")
+  const bar = () => screen.getByTestId("sender-actions")
+  const words = () => [...bar().children].map((action) => action.textContent)
+  const goSee = () => within(bar()).getByRole("link", { name: "ไปดู" }).getAttribute("href")
+  expect(mails[0].contains(bar())).toBe(true)
+  expect(words()).toEqual(["unsub", "ไปดู", "priority"])
+  expect(goSee()).toContain("n1-0")
+  expect(screen.queryByText("มี 5 คนเปิดดูโปรไฟล์ในสัปดาห์นี้")).toBeNull()
+  fireEvent.click(button(/^มีคนดูโปรไฟล์ของคุณ/))
+  expect(mails[1].contains(bar())).toBe(true)
+  expect(words()).toEqual(["unsub", "ไปดู", "priority"])
+  expect(goSee()).toContain("n1-1")
+  expect(screen.getByText("มี 5 คนเปิดดูโปรไฟล์ในสัปดาห์นี้")).toBeTruthy()
+  expect(screen.queryByText("มีตำแหน่งงานออกแบบใหม่ 24 ตำแหน่งในกรุงเทพ")).toBeNull()
+  expect(document.body.textContent).not.toMatch(/บุคคล|จดหมายข่าว|เก็บไว้|ดูใน Gmail|ลบและยกเลิกการรับ/)
 })
 
 test("a long sender opens with ten mails and the rest on a button", async () => {
@@ -69,10 +74,10 @@ test("a long sender opens with ten mails and the rest on a button", async () => 
   expect(screen.getAllByTestId("sender-mail")).toHaveLength(12)
 })
 
-test("บุคคล takes the sender off the list and shows its mail as person cards", async () => {
+test("priority takes the sender off the list and shows its mail as person cards", async () => {
   const source = await renderHome()
   await open("สมชาย ใจดี")
-  fireEvent.click(button("บุคคล"))
+  fireEvent.click(button("priority"))
   await waitFor(() => expect(screen.getByRole("heading", { name: "ผู้ส่งใหม่ 2" })).toBeTruthy())
   expect(source.rules).toEqual([{ senderId: "n3", rule: "person" }])
   expect(screen.getAllByTestId("person-card")).toHaveLength(4)
@@ -87,25 +92,14 @@ test("a new person's mail that is gone when the page loads again leaves the page
   )
   const { rerender } = render(page(await loadHome(source)))
   await open("สมชาย ใจดี")
-  fireEvent.click(button("บุคคล"))
+  fireEvent.click(button("priority"))
   await waitFor(() => expect(screen.getAllByTestId("person-card")).toHaveLength(4))
   await source.sendReply("n3-0", "ได้")
   rerender(page(await loadHome(source)))
   expect(screen.getAllByTestId("person-card")).toHaveLength(3)
 })
 
-test("เก็บไว้ remembers the sender and removes it from the list at once", async () => {
-  const source = await renderHome()
-  await open("บัตรเครดิต")
-  fireEvent.click(button("เก็บไว้"))
-  await waitFor(() => expect(screen.getByRole("heading", { name: "ผู้ส่งใหม่ 2" })).toBeTruthy())
-  expect(source.rules).toEqual([{ senderId: "n2", rule: "keep" }])
-  expect(source.trash).toEqual([])
-  expect(source.unsubscribes.has("n2/me@example.com")).toBe(false)
-  expect(screen.queryAllByTestId("sender-mail")).toHaveLength(0)
-})
-
-test("ลบและยกเลิกการรับ says which account was not unsubscribed", async () => {
+test("unsub says which account was not unsubscribed", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {})
   let calls = 0
   const source = await renderHome(async () => {
@@ -113,9 +107,9 @@ test("ลบและยกเลิกการรับ says which account was
     if (calls === 2) throw new OneClickError("http-status", "answered 500")
   })
   await open("LinkedIn")
-  fireEvent.click(button("ลบและยกเลิกการรับ"))
-  expect(button("กำลังยกเลิกการรับ").hasAttribute("disabled")).toBe(true)
-  expect(button("บุคคล").hasAttribute("disabled")).toBe(true)
+  fireEvent.click(button("unsub"))
+  expect(button("กำลัง unsub").hasAttribute("disabled")).toBe(true)
+  expect(button("priority").hasAttribute("disabled")).toBe(true)
   const note = await screen.findByRole("status")
   expect(note.textContent).toContain("ยกเลิกการรับ LinkedIn ได้ 1 จาก 3 บัญชี")
   expect(note.textContent).toContain("studio@example.com: ผู้ส่งตอบว่าไม่สำเร็จ")
@@ -131,11 +125,11 @@ test("ลบและยกเลิกการรับ says which account was
 test("no note when every account was unsubscribed, and a plain one when none was", async () => {
   await renderHome()
   await open("สมชาย ใจดี")
-  fireEvent.click(button("ลบและยกเลิกการรับ"))
+  fireEvent.click(button("unsub"))
   await waitFor(() => expect(screen.getByRole("heading", { name: "ผู้ส่งใหม่ 2" })).toBeTruthy())
   expect(screen.queryByRole("status")).toBeNull()
   await open("บัตรเครดิต")
-  fireEvent.click(button("ลบและยกเลิกการรับ"))
+  fireEvent.click(button("unsub"))
   const note = await screen.findByRole("status")
   expect(note.textContent).toContain("ยกเลิกการรับ บัตรเครดิต ไม่สำเร็จ")
   expect(note.textContent).toContain("me@example.com: ผู้ส่งไม่มีทางให้ยกเลิก")
@@ -146,7 +140,7 @@ test("a note says how many mails stay when guarded or unread mail is kept", asyn
   const drop = source.dropSender
   source.dropSender = async (senderId) => ({ ...(await drop(senderId)), kept: 11 })
   await open("สมชาย ใจดี")
-  fireEvent.click(button("ลบและยกเลิกการรับ"))
+  fireEvent.click(button("unsub"))
   const note = await screen.findByRole("status")
   expect(note.textContent).toBe("ยกเลิกการรับ สมชาย ใจดี แล้วเมลที่กันไว้หรือยังไม่ได้อ่าน 11 ฉบับ ไม่ได้ลบ")
 })
@@ -164,11 +158,11 @@ test("a choice that could not be saved says so and the sender stays", async () =
     throw new Error("offline")
   }
   await open("LinkedIn")
-  fireEvent.click(button("ลบและยกเลิกการรับ"))
+  fireEvent.click(button("unsub"))
   const note = await screen.findByRole("status")
   expect(note.textContent).toBe("บันทึก LinkedIn ไม่สำเร็จ")
   expect(screen.getByRole("heading", { name: "ผู้ส่งใหม่ 3" })).toBeTruthy()
-  expect(button("ลบและยกเลิกการรับ").hasAttribute("disabled")).toBe(false)
+  expect(button("unsub").hasAttribute("disabled")).toBe(false)
 })
 
 test("when the mail cannot be opened the page says so", async () => {

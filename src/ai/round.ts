@@ -14,9 +14,11 @@ import type { AiConfig } from "./config"
 import {
   INSIGHT_VERSION,
   isCurrentInsight,
-  kindOfInsight,
+  kindReader,
+  mayTrashByKind,
   readAllAccounts,
   readFailures,
+  readGuesses,
   readInsights,
   readSuggestions,
   saveAiState,
@@ -173,10 +175,9 @@ export function storedKindOf(
   accountIds: Array<string>
 ): KindOf {
   const insights = readAllAccounts(dataDir, accountIds, readInsights)
-  return (message) => {
-    const insight = insights.get(message.id)
-    return isCurrentInsight(insight) ? kindOfInsight(insight) : UNKNOWN_KIND
-  }
+  const kindOf = kindReader(insights, readAllAccounts(dataDir, accountIds, readGuesses))
+  return (message) =>
+    mayTrashByKind(insights.get(message.id), message) ? kindOf(message) : UNKNOWN_KIND
 }
 
 function accountTasks(

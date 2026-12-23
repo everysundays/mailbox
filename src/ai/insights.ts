@@ -1,6 +1,7 @@
+import { senderAddress } from "@/gmail/message"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
 import { hasStore, movedAccounts, withStore } from "@/gmail/store"
-import { SUSPICIOUS_KIND, UNKNOWN_KIND } from "@/mail/archive"
+import { SUSPICIOUS_KIND, UNKNOWN_KIND, isGovernmentAddress } from "@/mail/archive"
 import { SENDER_RULES } from "@/mail/source"
 import type { SenderRule } from "@/mail/source"
 import type { AiMail, Classification } from "./mail-ai"
@@ -40,6 +41,17 @@ export function isCurrentInsight(insight: MailInsight | undefined) {
 export function kindOfInsight(insight: MailInsight | undefined) {
   if (!insight) return UNKNOWN_KIND
   return insight.suspicious ? SUSPICIOUS_KIND : insight.kind
+}
+
+export function kindReader(
+  insights: Map<string, MailInsight>,
+  guesses: Map<string, string>
+): (message: StoredMessage) => string {
+  return ({ id }) => (insights.has(id) ? kindOfInsight(insights.get(id)) : (guesses.get(id) ?? UNKNOWN_KIND))
+}
+
+export function mayTrashByKind(insight: MailInsight | undefined, { sender }: StoredMessage) {
+  return insight ? isCurrentInsight(insight) : !isGovernmentAddress(senderAddress(sender))
 }
 
 export function saveInsight(store: AccountStore, messageId: string, insight: MailInsight) {
