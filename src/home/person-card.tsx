@@ -8,6 +8,7 @@ import { COPY } from "@/home/copy"
 import { useReplyDraft } from "@/home/use-reply-draft"
 import type { AccountTone } from "@/mail/account-tone"
 import type { ReplyComposer } from "@/mail/compose"
+import { GmailAnchor } from "@/mail/gmail-anchor"
 import type { PersonMail } from "@/mail/source"
 
 interface PersonCardProps {
@@ -68,9 +69,9 @@ export function PersonCard({ mail, tone, composer, onSend, onLater }: PersonCard
             {COPY.later}
           </Button>
           <Button variant="ghost" size="icon" className="size-11" aria-label={COPY.openInGmail} asChild>
-            <a href={mail.gmailUrl} target="_blank" rel="noreferrer">
+            <GmailAnchor href={mail.gmailUrl}>
               <ExternalLink />
-            </a>
+            </GmailAnchor>
           </Button>
         </div>
       </CardContent>
