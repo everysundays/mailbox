@@ -107,6 +107,30 @@ test("a raised sender can be released: its mail leaves the top and it is a new s
   expect(button("ปลด priority")).toBeTruthy()
 })
 
+test("a released sender is on the list again also when the list cannot be read anew", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const source = await renderHome()
+  await open("สมชาย ใจดี")
+  fireEvent.click(button("เลื่อน priority ขึ้น"))
+  await waitFor(() => expect(screen.getAllByTestId("person-card")).toHaveLength(4))
+  source.newSenders = () => Promise.reject(new Error("no network"))
+  fireEvent.click(screen.getAllByText("สมชาย ใจดี")[0])
+  fireEvent.click(button("ปลด priority"))
+  await waitFor(() => expect(screen.getByRole("heading", { name: "ผู้ส่งใหม่ 3" })).toBeTruthy())
+})
+
+test("a raise that fails says so and leaves the sender where it is", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const source = await renderHome()
+  source.saveSenderRules = () => Promise.reject(new Error("no network"))
+  await open("สมชาย ใจดี")
+  fireEvent.click(button("เลื่อน priority ขึ้น"))
+  expect((await screen.findByRole("status")).textContent).toContain("สมชาย ใจดี")
+  expect(screen.getByRole("heading", { name: "ผู้ส่งใหม่ 3" })).toBeTruthy()
+  expect(screen.getAllByTestId("person-card")).toHaveLength(2)
+  expect(button("เลื่อน priority ขึ้น").hasAttribute("disabled")).toBe(false)
+})
+
 test("raising a sender takes its low priority off", async () => {
   const source = await renderHome()
   source.lowPriority.add("n3")

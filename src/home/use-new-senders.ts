@@ -46,7 +46,6 @@ export function useNewSenders(
 
   const save = async (senderId: string, choice: SenderChoice) => {
     if (choice === "drop") return source.dropSender(senderId)
-    await source.setLowPriority(senderId, false)
     await source.saveSenderRules([{ senderId, rule: choice }])
     return undefined
   }
@@ -68,9 +67,9 @@ export function useNewSenders(
   }
 
   const bringBack = async (senderId: string) => {
+    setDecided((ids) => ids.filter((id) => id !== senderId))
     try {
       setListing({ loaded, senders: await source.newSenders() })
-      setDecided((ids) => ids.filter((id) => id !== senderId))
     } catch (cause) {
       console.error(new Error("showing a released sender among the new ones failed", { cause }))
     }

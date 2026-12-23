@@ -533,3 +533,19 @@ test("mail of a released sender that is on the page by itself stays, with the bu
   openRow("ห้า")
   expect(priorityWord()).toBe(LOWER)
 })
+
+test("a mail trashed before its sender was released does not come back on top when the trash is undone", async () => {
+  const source = await renderHome([...RAISED, ...THREE])
+  const { ask, waiting } = answers()
+  source.trashMail = ask
+  press("ลบ")
+  openRow("ห้า")
+  pressPriority()
+  await waitFor(() => expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"]))
+  await settled()
+  await act(async () => waiting[0].resolve())
+  pressUndo()
+  await settled()
+  expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"])
+  expect(notes()).toEqual([])
+})

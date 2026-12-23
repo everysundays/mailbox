@@ -389,6 +389,7 @@ export function createFixtureSource(
     archiveBacklog: async () => data.archiveBacklog,
     saveSenderRules: async (choices) => {
       rules.push(...choices.filter((c) => !hasRule(c.senderId)))
+      choices.filter((c) => c.rule === "person").forEach((c) => lowPriority.delete(c.senderId))
     },
     dropSender: async (senderId) => {
       setRule(senderId, "drop")

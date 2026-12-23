@@ -115,6 +115,7 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     notes.fail(mail, `saving the priority of the sender of mail ${mail.id}`, COPY.priorityFailed(mail.from), cause)
   )
   const removeOrder = useRef(0)
+  const released = useRef(new Set<string>())
 
   const listed = current.loaded === loaded ? current.mails : loaded
   const isAway = (mail: PersonMail) =>
@@ -183,6 +184,7 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
 
   const addRaised = async (senderId: string, mailIds: Array<string>) => {
     priorities.markRaised(senderId)
+    released.current.delete(senderId)
     try {
       const fresh = await source.peopleMails()
       const wanted = fresh.filter(({ id }) => mailIds.includes(id))
@@ -202,6 +204,7 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     notes.dropRemoved(removed)
     try {
       await source.restoreMail(mail.id)
+      if (released.current.has(mail.senderId)) return
       changeListed((mails) => (mails.some(({ id }) => id === mail.id) ? mails : [mail, ...mails]))
       comeBack(mail)
       open(mail)
@@ -247,6 +250,7 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     setReleasing((ids) => [...ids, senderId])
     try {
       await source.releaseSender(senderId)
+      released.current.add(senderId)
       const left = await stillListed(mail)
       changeListed((mails) =>
         mails.flatMap((one) => (one.senderId === senderId ? left.filter(({ id }) => id === one.id) : [one]))

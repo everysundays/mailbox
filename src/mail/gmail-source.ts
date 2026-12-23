@@ -318,8 +318,12 @@ export function createGmailSource(
     ).length
   }
 
-  const saveSenderRules = async (choices: Array<SenderRuleChoice>) =>
+  const saveSenderRules = async (choices: Array<SenderRuleChoice>) => {
     storeRules(config.dataDir, choices.map(({ senderId, rule }) => [senderId, rule]))
+    choices
+      .filter(({ rule }) => rule === "person")
+      .forEach(({ senderId }) => saveLowPriority(config.dataDir, senderId, false))
+  }
 
   const mailInArchive = (): Array<AccountMail> =>
     allMail().filter(

@@ -170,8 +170,12 @@ test("a raised sender can be released and is a new sender again, and releasing d
   put(WORK, "other-letter")
   await sync()
   const { source } = openSource()
+  await source.setLowPriority(NEWS, true)
   await source.saveSenderRules([{ senderId: NEWS, rule: "person" }])
-  expect((await source.peopleMails()).map(({ raised }) => raised)).toEqual([true, true])
+  expect((await source.peopleMails()).map(({ raised, lowPriority }) => [raised, lowPriority])).toEqual([
+    [true, false],
+    [true, false],
+  ])
   await source.releaseSender(NEWS)
   expect(await source.peopleMails()).toEqual([])
   expect((await source.newSenders()).map(({ id }) => id)).toEqual([NEWS])
