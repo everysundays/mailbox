@@ -106,6 +106,13 @@ const TRASH_STEP: Relabel = {
   save: saveTrashed,
 }
 
+const ARCHIVE_STEP: Relabel = {
+  command: "archive",
+  move: (api, id) => api.archiveMessage(id),
+  save: (store, message) =>
+    store.upsertMessage({ ...message, labels: message.labels.filter((label) => label !== INBOX_LABEL) }),
+}
+
 const RETURN_STEP: Relabel = {
   command: "undo",
   move: (api, id) => api.returnToInbox(id),
@@ -311,7 +318,7 @@ export function createGmailSource(
   const saveSenderRules = async (choices: Array<SenderRuleChoice>) =>
     storeRules(config.dataDir, choices.map(({ senderId, rule }) => [senderId, rule]))
 
-  const archiveMail = (): Array<AccountMail> =>
+  const mailInArchive = (): Array<AccountMail> =>
     allMail().filter(
       ({ message }) =>
         !isInbox(message) &&
@@ -338,7 +345,7 @@ export function createGmailSource(
   }
 
   const clearableMail = () =>
-    toArchiveMails(archiveMail()).map((mail) => ({
+    toArchiveMails(mailInArchive()).map((mail) => ({
       ...mail,
       outdated: isGovernmentAddress(mail.senderId) && !insights.isCurrent(mail.id),
     }))
@@ -606,6 +613,7 @@ export function createGmailSource(
     sendReply: (mailId, body) => sendReply({ config, apiFor, now }, mailId, body),
     snooze,
     trashMail: (mailId) => relabelOne(mailId, TRASH_STEP),
+    archiveMail: (mailId) => relabelOne(mailId, ARCHIVE_STEP),
     restoreMail: (mailId) => relabelOne(mailId, RETURN_STEP),
     setLowPriority: async (senderId, low) => saveLowPriority(config.dataDir, senderId, low),
   }

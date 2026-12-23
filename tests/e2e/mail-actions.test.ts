@@ -3,7 +3,7 @@ import path from "node:path"
 import { promisify } from "node:util"
 import { chromium } from "playwright-core"
 import type { Browser, Page } from "playwright-core"
-import { afterAll, beforeAll, expect, test, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest"
 import { BASE_PATH } from "@/base-path"
 import { DOUBLE_TAP_MS } from "@/config"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
@@ -15,10 +15,11 @@ import { serveGmail } from "./gmail-server"
 const run = promisify(execFile)
 const MS_PER_MINUTE = 60_000
 const PHONE = { width: 390, height: 844 }
+const SMALL_PHONE = { width: 360, height: 640 }
 const FINGER = 44
 const MONTHS_AHEAD = 14
 const SHEET_OPENING_MS = 800
-const ACTIONS = ["ลบ", "ตอบกลับ", "ไปดู", "ลด priority", "snooze"]
+const ACTIONS = ["ลบ", "archive", "ตอบกลับ", "ไปดู", "ลด priority", "snooze"]
 const NAMES = ["Ann", "Ben", "Cat"]
 
 const gmail = new FakeGmail(
@@ -70,6 +71,8 @@ beforeAll(async () => {
   page = await browser.newPage({ viewport: PHONE })
 }, 100_000)
 
+afterEach(() => page.setViewportSize(PHONE))
+
 afterAll(async () => {
   await browser.close()
   web.stop()
@@ -77,7 +80,8 @@ afterAll(async () => {
   folder.remove()
 })
 
-test("one mail is open with five buttons in one row, each big enough for a finger", async () => {
+test.each([PHONE, SMALL_PHONE])("one mail is open with six buttons in one row, each big enough for a finger, at $width", async (size) => {
+  await page.setViewportSize(size)
   await openPage()
   expect(await names()).toEqual(NAMES)
   expect(await actions().count()).toBe(1)
@@ -85,7 +89,11 @@ test("one mail is open with five buttons in one row, each big enough for a finge
   const boxes = await Promise.all((await actions().locator("> *").all()).map((action) => action.boundingBox()))
   expect(new Set(boxes.map((box) => box?.y)).size).toBe(1)
   boxes.forEach((box) => expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(FINGER))
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width)
+  const spilling = await actions()
+    .locator("> *")
+    .evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent))
+  expect(spilling).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width)
 }, 60_000)
 
 test("a mail trashed on the page is in the Gmail trash, and ย้อน puts it in the Inbox and on the page again", async () => {
@@ -108,6 +116,22 @@ test("a mail trashed on the page is in the Gmail trash, and ย้อน puts it
   await vi.waitFor(async () => expect(await names()).toEqual(["Ann", "Cat"]))
   await openPage()
   expect(await names()).toEqual(["Ann", "Cat"])
+}, 60_000)
+
+test("an archived mail is out of the Inbox and not in the trash, also when the page is opened again, until ย้อน", async () => {
+  await openPage()
+  await press("archive")
+  const undo = page.getByRole("button", { name: "ย้อน" })
+  await undo.waitFor()
+  expect(labels("Ann")).toEqual([])
+  const other = await browser.newPage({ viewport: PHONE })
+  await other.goto(page.url(), { waitUntil: "networkidle" })
+  expect(await other.getByTestId("from").allTextContents()).toEqual(["Cat"])
+  await other.close()
+  await waitOutDoubleTap()
+  await undo.click()
+  await vi.waitFor(() => expect(labels("Ann")).toEqual(["INBOX"]))
+  await vi.waitFor(async () => expect(await names()).toEqual(["Ann", "Cat"]))
 }, 60_000)
 
 test("a lowered priority is remembered when the page is opened again", async () => {

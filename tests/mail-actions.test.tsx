@@ -8,7 +8,7 @@ import { validateLowPriority, validateMailId } from "@/mail/gmail-remote"
 import { loadHome } from "@/mail/index"
 import type { PersonMail } from "@/mail/source"
 
-const ACTIONS = ["ลบ", "ตอบกลับ", "ไปดู", "ลด priority", "snooze"]
+const ACTIONS = ["ลบ", "archive", "ตอบกลับ", "ไปดู", "ลด priority", "snooze"]
 
 afterEach(() => {
   cleanup()
@@ -82,7 +82,7 @@ test("one mail is open, the first one to begin with, and a tap on another opens 
   expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"])
 })
 
-test("the open mail has the same five buttons in the same order, also while a reply is written and in the low group", async () => {
+test("the open mail has the same six buttons in the same order, also while a reply is written and in the low group", async () => {
   await renderHome([...THREE, mail("d", "สี่", true)])
   expect(actions()).toEqual(ACTIONS)
   expect(screen.queryByRole("textbox")).toBeNull()
@@ -107,6 +107,52 @@ test("ลบ takes the mail away at once, opens the next one and ย้อน br
   expect(openName()).toBe("สอง")
   expect(source.trash).toEqual([])
   expect(screen.queryByRole("status")).toBeNull()
+})
+
+test("archive takes the mail away at once without trashing it, opens the next one and ย้อน brings it back", async () => {
+  const source = await renderHome()
+  openRow("สอง")
+  press("archive")
+  expect(names()).toEqual(["หนึ่ง", "สาม"])
+  expect(openName()).toBe("สาม")
+  await waitFor(() => expect(notes()).toEqual(["archive เมลของ สอง แล้วย้อน"]))
+  expect([...source.archived]).toEqual(["b"])
+  expect(source.trash).toEqual([])
+  pressUndo()
+  await waitFor(() => expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"]))
+  expect(openName()).toBe("สอง")
+  expect([...source.archived]).toEqual([])
+  expect(notes()).toEqual([])
+})
+
+test("an archived sample mail is off the page when it is opened again, until it is brought back", async () => {
+  const source = createFixtureSource("normal")
+  const listed = async () => (await loadHome(source)).people.map(({ id }) => id)
+  expect(await listed()).toEqual(["p1", "p2"])
+  await source.archiveMail("p1")
+  expect(await listed()).toEqual(["p2"])
+  await source.restoreMail("p1")
+  expect(await listed()).toEqual(["p1", "p2"])
+})
+
+test("a mail that cannot be archived is on the page again and the page says so", async () => {
+  const source = await renderHome()
+  source.archiveMail = failing()
+  press("archive")
+  await waitFor(() => expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"]))
+  expect(notes()).toEqual(["archive เมลของ หนึ่ง ไม่สำเร็จ"])
+})
+
+test("one mail archived and one trashed are brought back one by one, the last one first", async () => {
+  await renderHome()
+  press("archive")
+  await settled()
+  press("ลบ")
+  await waitFor(() => expect(notes()).toEqual(["ลบเมลของ สอง แล้วย้อน"]))
+  pressUndo()
+  await waitFor(() => expect(notes()).toEqual(["archive เมลของ หนึ่ง แล้วย้อน"]))
+  pressUndo()
+  await waitFor(() => expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"]))
 })
 
 test("after the last mail in the list is trashed the first one is open, and after the only one none is", async () => {

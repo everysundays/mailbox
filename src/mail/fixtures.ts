@@ -261,6 +261,7 @@ export interface FixtureMailSource extends MailSource {
   rules: Array<SenderRuleChoice>
   trash: Array<string>
   lowPriority: Set<string>
+  archived: Set<string>
   unsubscribes: Map<string, UnsubscribeStatus>
 }
 
@@ -330,6 +331,7 @@ export function createFixtureSource(
   const snoozed = new Map<string, string>()
   const trash: Array<string> = []
   const lowPriority = new Set<string>()
+  const archived = new Set<string>()
   const unsubscribes = new Map<string, UnsubscribeStatus>()
   const mailboxesOf = (senderId: string) =>
     (MAILBOX_SEEDS[senderId] ?? []).map((seed) =>
@@ -359,6 +361,7 @@ export function createFixtureSource(
     snoozed,
     trash,
     lowPriority,
+    archived,
     unsubscribes,
     accounts: async () => [...accounts],
     removeAccount: async (accountId) => {
@@ -371,6 +374,7 @@ export function createFixtureSource(
       return [...data.people, ...data.newSenders.filter((s) => isPerson(s.id)).flatMap(toPeople)]
         .filter((p) => !sent.some((s) => s.mailId === p.id))
         .filter((p) => !trash.includes(p.id))
+        .filter((p) => !archived.has(p.id))
         .filter((p) => isOnPage(now, snoozed.get(p.id), 0, now))
         .map((p) => ({ ...p, lowPriority: lowPriority.has(p.senderId) }))
     },
@@ -405,7 +409,11 @@ export function createFixtureSource(
     trashMail: async (mailId) => {
       trash.push(mailId)
     },
+    archiveMail: async (mailId) => {
+      archived.add(mailId)
+    },
     restoreMail: async (mailId) => {
+      archived.delete(mailId)
       trash.splice(0, trash.length, ...trash.filter((id) => id !== mailId))
     },
     setLowPriority: async (senderId, low) => {

@@ -44,7 +44,7 @@ function renderCard(composer: ReplyComposer, onSend = vi.fn(() => Promise.resolv
       composer={composer}
       onOpen={vi.fn()}
       onSend={onSend}
-      onTrash={vi.fn()}
+      onRemove={vi.fn()}
       onPriority={vi.fn()}
       onSnooze={vi.fn()}
     />

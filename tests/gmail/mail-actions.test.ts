@@ -81,10 +81,25 @@ test("a trashed mail goes to the Gmail trash, only that one, and undo puts it ba
   expect(await listed()).toEqual(["a", "b", "c"])
 })
 
-test("trash and undo are in the command log of the account the mail is in", async () => {
+test("an archived mail leaves the Inbox but not Gmail, stays away after a round, and undo puts it back", async () => {
+  await round()
+  await source().archiveMail("a")
+  expect(labelsInGmail(HOME, "a")).toEqual([])
+  expect(labelsInGmail(HOME, "b")).toEqual(["INBOX"])
+  expect(await listed()).toEqual(["b", "c"])
+  boxes[HOME].history = [{ changedIds: ["a"], deletedIds: [], historyId: "101" }]
+  await round()
+  expect(await listed()).toEqual(["b", "c"])
+  await source().restoreMail("a")
+  expect(labelsInGmail(HOME, "a")).toEqual(["INBOX"])
+  expect(await listed()).toEqual(["a", "b", "c"])
+})
+
+test("trash, archive and undo are in the command log of the account the mail is in", async () => {
   await round()
   await source().trashMail("c")
   await source().restoreMail("c")
+  await source().archiveMail("c")
   const logged = inDatabase((db) =>
     db
       .prepare(
@@ -98,6 +113,7 @@ test("trash and undo are in the command log of the account the mail is in", asyn
   expect(logged).toEqual([
     { ...entry, command: "trash" },
     { ...entry, command: "undo" },
+    { ...entry, command: "archive" },
   ])
 })
 
@@ -105,6 +121,7 @@ test("a mail Gmail does not move stays on the page, and an unknown mail is refus
   await round()
   boxes[HOME].failWith = new Error("Gmail answered 503")
   await expect(source().trashMail("a")).rejects.toThrow(/moving message a/)
+  await expect(source().archiveMail("a")).rejects.toThrow(/moving message a/)
   expect(await listed()).toEqual(["a", "b", "c"])
   await expect(source().trashMail("missing")).rejects.toThrow(/not in any connected account/)
   const results = inDatabase((db) => db.prepare("SELECT DISTINCT result FROM command_log").all().map((row) => row.result))
