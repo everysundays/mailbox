@@ -4,12 +4,12 @@ import { readGmailConfig } from "@/gmail/config"
 import { googleAccountDeps } from "@/gmail/google"
 import { movedAccounts, withStore } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
-import { UNKNOWN_KIND } from "@/mail/archive"
 import { PLAIN_INSIGHTS, createGmailSource } from "@/mail/gmail-source"
 import type { MailSource } from "@/mail/source"
 import {
   isCurrentInsight,
-  kindOfInsight,
+  kindReader,
+  mayTrashByKind,
   readAllAccounts,
   readGuesses,
   readInsights,
@@ -31,11 +31,12 @@ export function createAiGmailSource(
     config,
     now,
     googleAccountDeps(config).apiFor,
-    ({ id }) => (insights.has(id) ? kindOfInsight(insights.get(id)) : (guesses.get(id) ?? UNKNOWN_KIND)),
+    kindReader(insights, guesses),
     {
       askOf: (message) => insights.get(message.id)?.summary || PLAIN_INSIGHTS.askOf(message),
       actionOf: (message) => insights.get(message.id)?.action ?? "",
       isCurrent: (messageId) => isCurrentInsight(insights.get(messageId)),
+      mayTrashByKind: (message) => mayTrashByKind(insights.get(message.id), message),
     }
   )
 }

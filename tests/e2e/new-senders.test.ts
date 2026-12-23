@@ -3,7 +3,7 @@ import path from "node:path"
 import { promisify } from "node:util"
 import { chromium } from "playwright-core"
 import type { Browser, Page } from "playwright-core"
-import { afterAll, beforeAll, expect, test, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest"
 import { BASE_PATH } from "@/base-path"
 import { senderRules } from "@/gmail/store"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
@@ -14,7 +14,10 @@ import { serveGmail } from "./gmail-server"
 
 const run = promisify(execFile)
 const MS_PER_MINUTE = 60_000
+const MINUTES_PER_DAY = 1_440
+const FINGER = 44
 const PHONE = { width: 390, height: 844 }
+const SMALL_PHONE = { width: 360, height: 640 }
 const UNSUBSCRIBE_HOST = "https://stop.letters.example.test/unsubscribe"
 const senderId = (name: string) => `${name.toLowerCase()}@letters.example.test`
 
@@ -32,11 +35,12 @@ let web: Awaited<ReturnType<typeof startServer>>
 let browser: Browser
 let page: Page
 
-function receive(name: string, id: string, kind: string, minutesAgo: number) {
+function receive(name: string, id: string, kind: string, minutesAgo: number, labelIds = ["INBOX"]) {
   gmail.messages.set(
     id,
     fakeMessage(id, {
       internalDate: String(Date.now() - minutesAgo * MS_PER_MINUTE),
+      labelIds,
       headers: [
         { name: "From", value: `${name} <${senderId(name)}>` },
         { name: "Subject", value: `Subject ${id}` },
@@ -60,7 +64,7 @@ const heading = (left: number) => page.getByRole("heading", { name: `ผู้�
 async function choose(name: string, choice: string) {
   await sender(name).click()
   await page.getByTestId("sender-mail").first().waitFor()
-  await page.getByRole("button", { name: choice }).click()
+  await page.getByRole("button", { name: choice, exact: true }).click()
   await sender(name).waitFor({ state: "detached" })
 }
 
@@ -75,6 +79,8 @@ beforeAll(async () => {
   receive("Weekly", "weekly", "จดหมายข่าว", 40)
   receive("Shop", "sale-old", "โฆษณา", 30)
   receive("Shop", "sale-new", "โฆษณา", 5)
+  receive("Shop", "sale-last-year", "โฆษณา", 400 * MINUTES_PER_DAY)
+  receive("Shop", "sale-archived", "โฆษณา", 60 * MINUTES_PER_DAY, [])
   receive("Shop", "receipt", "ใบเสร็จ", 20)
   receive("Refuser", "advert", "โฆษณา", 10)
   await round()
@@ -83,6 +89,8 @@ beforeAll(async () => {
   browser = await chromium.launch({ channel: "chrome" })
   page = await browser.newPage({ viewport: PHONE })
 }, 90_000)
+
+afterEach(() => page.setViewportSize(PHONE))
 
 afterAll(async () => {
   await browser.close()
@@ -97,47 +105,57 @@ test("pressing a sender's name opens its mails, newest first, over the choices",
   await sender("Shop").click()
   const mails = page.getByTestId("sender-mail")
   await mails.first().waitFor()
-  expect(await mails.locator("p:first-child").allTextContents()).toEqual([
+  expect(await mails.locator("button > span:first-child > span:first-child").allTextContents()).toEqual([
     "Subject sale-new",
     "Subject receipt",
     "Subject sale-old",
+    "Subject sale-archived",
+    "Subject sale-last-year",
   ])
   expect(await mails.first().textContent()).toContain("สรุป-sale-new")
   await sender("Shop").click()
   await mails.first().waitFor({ state: "detached" })
 }, 30_000)
 
-test("บุคคล takes the sender off the list and puts its mail on a card", async () => {
-  await choose("Somchai", "บุคคล")
+test.each([PHONE, SMALL_PHONE])("the open mail has three buttons in one row, each big enough for a finger, at $width", async (size) => {
+  await page.setViewportSize(size)
+  await openPage()
+  await sender("Shop").click()
+  const actions = page.getByTestId("sender-actions").locator("> *")
+  await actions.first().waitFor()
+  expect(await actions.allTextContents()).toEqual(["unsub", "ไปดู", "priority"])
+  const boxes = await Promise.all((await actions.all()).map((action) => action.boundingBox()))
+  expect(new Set(boxes.map((box) => box?.y)).size).toBe(1)
+  boxes.forEach((box) => expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(FINGER))
+  const spilling = await actions.evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).length)
+  expect(spilling).toBe(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width)
+}, 30_000)
+
+test("priority takes the sender off the list and puts its mail on a card", async () => {
+  await choose("Somchai", "priority")
   await heading(3)
   const card = page.getByTestId("person-card")
   await card.waitFor()
   expect(await card.textContent()).toContain("สรุป-letter")
 }, 30_000)
 
-test("เก็บไว้ takes the sender off the list and leaves its mail", async () => {
-  await choose("Weekly", "เก็บไว้")
+test("unsub unsubscribes, trashes the adverts, old and archived ones too, keeps the receipt and takes the sender off the list", async () => {
+  await choose("Shop", "unsub")
   await heading(2)
-  expect(trashed()).toEqual([])
-  expect(fake.unsubscribed).toEqual([])
-}, 30_000)
-
-test("ลบและยกเลิกการรับ unsubscribes, trashes the adverts, keeps the receipt and takes the sender off the list", async () => {
-  await choose("Shop", "ลบและยกเลิกการรับ")
-  await heading(1)
   expect(fake.unsubscribed).toEqual([{ path: "/unsubscribe/sale-new", body: "List-Unsubscribe=One-Click" }])
-  await vi.waitFor(() => expect(trashed()).toEqual(["sale-old", "sale-new"]), 10_000)
+  await vi.waitFor(() => expect(trashed()).toEqual(["sale-old", "sale-new", "sale-last-year", "sale-archived"]), 10_000)
   expect(await page.getByRole("status").textContent()).toBe(
     "ยกเลิกการรับ Shop แล้วเมลที่กันไว้หรือยังไม่ได้อ่าน 1 ฉบับ ไม่ได้ลบ"
   )
 }, 30_000)
 
 test("a refused unsubscribe is shown on the page", async () => {
-  await choose("Refuser", "ลบและยกเลิกการรับ")
+  await choose("Refuser", "unsub")
   const note = await page.getByRole("status").textContent()
   expect(note).toContain("ยกเลิกการรับ Refuser ไม่สำเร็จ")
   expect(note).toContain("ผู้ส่งตอบว่าไม่สำเร็จ")
-  expect(await page.getByTestId("new-sender").count()).toBe(0)
+  expect(await page.getByTestId("new-sender").count()).toBe(1)
 }, 30_000)
 
 test("the choices are remembered when the page opens again and for mail that comes after the next round", async () => {
@@ -149,11 +167,18 @@ test("the choices are remembered when the page opens again and for mail that com
   await openPage()
   await page.getByText("สรุป-letter-next").waitFor()
   expect(await page.getByTestId("person-card").count()).toBe(2)
-  expect(await page.getByTestId("new-sender").count()).toBe(0)
-  expect(trashed().sort()).toEqual(["advert", "sale-new", "sale-next", "sale-old"])
+  expect(await sender("Weekly").textContent()).toContain("2 ฉบับ")
+  expect(await page.getByTestId("new-sender").count()).toBe(1)
+  expect(trashed().sort()).toEqual([
+    "advert",
+    "sale-archived",
+    "sale-last-year",
+    "sale-new",
+    "sale-next",
+    "sale-old",
+  ])
   expect(Object.fromEntries(senderRules(dataDir))).toEqual({
     [senderId("Somchai")]: "person",
-    [senderId("Weekly")]: "keep",
     [senderId("Shop")]: "drop",
     [senderId("Refuser")]: "drop",
   })

@@ -15,7 +15,12 @@ process.stdin.on("end", () => {
   const prompt = Buffer.concat(chunks).toString("utf8")
   const [, kind] = prompt.match(/kind-is-([^\\s"\\\\]+)/) ?? []
   const [, summary] = prompt.match(/summary-is-([^\\s"\\\\]+)/) ?? []
-  const answer = prompt.includes('"reply"')
+  const heads = prompt.includes("Sort each numbered email")
+    ? JSON.parse(prompt.slice(prompt.indexOf("<mail_data>\\n") + 12, prompt.lastIndexOf("</mail_data>")))
+    : undefined
+  const answer = heads
+    ? Object.fromEntries(Object.keys(heads).map((number) => [number, heads[number].includes("sale-") ? "โฆษณา" : ""]))
+    : prompt.includes('"reply"')
     ? { reply: prompt.includes('"previous"') ? "ยินดีครับ" : "ได้ครับ" }
     : prompt.includes("Suggest a rule")
     ? { rule: "look" }

@@ -75,12 +75,14 @@ export interface MailInsights {
   askOf: (message: StoredMessage) => string
   actionOf: (message: StoredMessage) => string
   isCurrent: (messageId: string) => boolean
+  mayTrashByKind: (message: StoredMessage) => boolean
 }
 
 export const PLAIN_INSIGHTS: MailInsights = {
   askOf: (message) => message.subject,
   actionOf: () => "",
   isCurrent: () => true,
+  mayTrashByKind: () => true,
 }
 
 interface AccountMail {
@@ -411,11 +413,13 @@ export function createGmailSource(
 
   const readKindOf = (message: StoredMessage) => (insights.isCurrent(message.id) ? kindOf(message) : UNKNOWN_KIND)
 
+  const trashKindOf = (message: StoredMessage) => (insights.mayTrashByKind(message) ? kindOf(message) : UNKNOWN_KIND)
+
   const mailToTrash = (senderId: string) =>
     new Set(
       accountIds().flatMap((accountId) =>
         withStore(config.dataDir, accountId, (store) =>
-          dropCandidates(store, readKindOf, senderId)
+          dropCandidates(store, trashKindOf, senderId)
             .filter(({ guarded }) => !guarded)
             .map(({ message }) => message.id)
         )
@@ -456,7 +460,7 @@ export function createGmailSource(
     withStore(config.dataDir, accountId, (store) => !store.authError() && store.queuedIds().length === 0)
 
   const trashDropped = async (senderId: string) => {
-    const step = senderRulesStep(readKindOf, console.error, { orderedBy: "page", senderId })
+    const step = senderRulesStep(trashKindOf, console.error, { orderedBy: "page", senderId })
     for (const accountId of accountIds().filter(isUpToDate)) await step({ config, apiFor, now }, accountId)
   }
 

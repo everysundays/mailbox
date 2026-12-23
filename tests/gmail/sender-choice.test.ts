@@ -77,6 +77,7 @@ function openSource(post: OneClickPost = async () => {}) {
     askOf: (message: StoredMessage) => (unread.has(message.id) ? message.subject : `summary ${message.id}`),
     actionOf: () => "",
     isCurrent: (id: string) => !unread.has(id),
+    mayTrashByKind: ({ id }: StoredMessage) => !unread.has(id),
   }
   const fake = vi.fn(post)
   return { post: fake, source: createGmailSource(config, Date.now, apiFor, kindOf, insights, fake) }

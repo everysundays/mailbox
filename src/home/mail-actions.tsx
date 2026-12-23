@@ -7,7 +7,7 @@ import { GmailAnchor } from "@/mail/gmail-anchor"
 
 const ACTIVE = "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground"
 
-function Action({ active = false, className, ...props }: ComponentProps<typeof Button> & { active?: boolean }) {
+export function Action({ active = false, className, ...props }: ComponentProps<typeof Button> & { active?: boolean }) {
   return (
     <Button
       variant="ghost"

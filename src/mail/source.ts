@@ -62,7 +62,7 @@ export const SENDER_RULES = [...SUGGESTED_RULES, "person"] as const
 
 export type SenderRule = (typeof SENDER_RULES)[number]
 
-export type SenderChoice = Exclude<SenderRule, "look">
+export type SenderChoice = Extract<SenderRule, "person" | "drop">
 
 export interface DroppedSender {
   outcomes: Array<UnsubscribeOutcome>

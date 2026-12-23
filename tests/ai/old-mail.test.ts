@@ -204,15 +204,44 @@ test("a mail with the same address but another sender name does not decide the k
   expect(guesses()).toEqual({ bank: "ธนาคาร", forged: ADVERT })
 })
 
-test("a kind guessed from sender and subject never lets an always-delete rule trash a mail", async () => {
-  saveSenderRules(config.dataDir, [[SHOP, "drop"]])
-  oldMail(...differentSubjects(3))
-  await round(sortAs(() => ADVERT))
-  await round(sortAs(() => ADVERT))
-  expect(Object.keys(guesses())).toHaveLength(3)
+const OFFICE = "news@office.go.th"
+const shopAndOffice = () =>
+  oldMail(
+    ["advert", `Shop <${SHOP}>`, "Sale"],
+    ["receipt", `Shop <${SHOP}>`, "Receipt"],
+    ["unsure", `Shop <${SHOP}>`, "Hm"],
+    ["office", `Office <${OFFICE}>`, "News"]
+  )
+const sortShop = sortAs((head) => (head.includes("Receipt") ? "ใบเสร็จ" : head.includes("Hm") ? "" : ADVERT))
+const inTrash = () =>
+  [...gmail.messages.values()].filter(({ labelIds }) => labelIds.includes("TRASH")).map(({ id }) => id)
+
+test("dropping a sender counts and offers its old adverts for the trash, not its receipts, unsorted or government mail", async () => {
+  shopAndOffice()
+  await round(sortShop)
   const source = createAiGmailSource(config, () => NOW)
-  expect((await source.dropSender(SHOP)).kept).toBe(3)
-  expect(gmail.calls).not.toContain("trashMessage")
+  expect((await source.dropSender(SHOP)).kept).toBe(2)
+  expect((await source.dropSender(OFFICE)).kept).toBe(1)
+})
+
+test("the round trashes the old adverts of a dropped sender, also when they are sorted after the choice", async () => {
+  saveSenderRules(config.dataDir, [[SHOP, "drop"], [OFFICE, "drop"]])
+  shopAndOffice()
+  await round(() => {
+    throw new Error("claude is down")
+  })
+  expect(inTrash()).toEqual([])
+  await round(sortShop)
+  expect(inTrash()).toEqual(["advert"])
+  await round(sortShop)
+  expect(inTrash()).toEqual(["advert"])
+})
+
+test("a kind guessed from sender and subject is not enough to contact a sender", async () => {
+  oldMail(["advert", `Shop <${SHOP}>`, "Sale"])
+  await round(sortShop)
+  const { outcomes } = await createAiGmailSource(config, () => NOW).dropSender(SHOP)
+  expect(outcomes).toMatchObject([{ status: { state: "failed", reason: "unknown-kind" } }])
 })
 
 test("the clear page keeps old mail nobody has sorted, and offers it once it is sorted as advertising", async () => {

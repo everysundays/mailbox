@@ -39,7 +39,7 @@ test("on android the open mail and new senders open their mail in the browser", 
   expectMailLinks(1)
   fireEvent.click(screen.getByRole("button", { name: /^LinkedIn/ }))
   await screen.findAllByTestId("sender-mail")
-  expectMailLinks(4)
+  expectMailLinks(2)
 })
 
 test("on android finance documents open their mail and the search line opens the results", async () => {
