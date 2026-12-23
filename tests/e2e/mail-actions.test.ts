@@ -143,7 +143,11 @@ test("a lowered priority is remembered when the page is opened again", async () 
   expect(await names()).toEqual(["Cat", "Ann"])
   await page.getByRole("heading", { name: "priority ต่ำ 1" }).waitFor()
   await openMail("Ann")
-  expect(await actions().getByRole("button", { name: "ลด priority" }).getAttribute("aria-pressed")).toBe("true")
+  const raise = actions().getByRole("button", { name: "เลื่อน priority ขึ้น" })
+  for (const size of [PHONE, SMALL_PHONE]) {
+    await page.setViewportSize(size)
+    expect(await raise.evaluate((one) => [one.scrollWidth <= one.clientWidth, one.scrollHeight <= one.clientHeight])).toEqual([true, true])
+  }
 }, 60_000)
 
 test("the draft is above the field, can be written again, and is sent once even when pressed twice", async () => {

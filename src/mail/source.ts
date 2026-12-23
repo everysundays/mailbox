@@ -21,6 +21,7 @@ export interface PersonMail {
   draft: string
   gmailUrl: string
   lowPriority: boolean
+  raised: boolean
 }
 
 export interface FinanceAction {
@@ -114,6 +115,7 @@ export interface MailSource {
   archiveMail: (mailId: string) => Promise<void>
   restoreMail: (mailId: string) => Promise<void>
   setLowPriority: (senderId: string, low: boolean) => Promise<void>
+  releaseSender: (senderId: string) => Promise<void>
   archiveSenders: () => Promise<ArchiveSummary>
   trashSender: (senderId: string, options?: TrashOptions) => Promise<TrashBatch>
   undoTrash: (batch: TrashBatch) => Promise<void>

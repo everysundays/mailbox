@@ -39,7 +39,8 @@ export const COPY = {
   moreMails: (n: string) => `ดูอีก ${n} ฉบับ`,
   unsub: "unsub",
   unsubbing: "กำลัง unsub",
-  priority: "priority",
+  raisePriority: "เลื่อน priority ขึ้น",
+  releasePriority: "ปลด priority",
   autoHandled: (n: number) => `จัดให้เองแล้ว ${n} ฉบับ จากผู้ส่งที่จำไว้`,
   autoHandledSplit: (deleted: number, kept: number) => `ลบ ${deleted} · เก็บ ${kept} · ไม่มีผู้ส่งใหม่`,
 } as const

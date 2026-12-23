@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { COPY } from "@/home/copy"
+import type { PriorityMove } from "@/home/mail-actions"
 import { thaiDay } from "@/mail/day"
 import type { MailSource, PersonMail } from "@/mail/source"
 
@@ -95,12 +96,18 @@ function useSenderPriorities(source: MailSource, onFailure: (mail: PersonMail, c
     saving.current = saving.current.then(save)
   }
 
-  return { isLow, toggle }
+  const markRaised = (senderId: string) => {
+    saved.current[senderId] = false
+    setPriorities((all) => ({ ...all, [senderId]: false }))
+  }
+
+  return { isLow, toggle, markRaised }
 }
 
 export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
   const [current, setCurrent] = useState({ loaded, mails: loaded })
   const [gone, setGone] = useState<Array<string>>([])
+  const [releasing, setReleasing] = useState<Array<string>>([])
   const [returnDays, setReturnDays] = useState<Record<string, string | undefined>>({})
   const [opened, setOpened] = useState<PlacedMail>()
   const notes = useMailNotes()
@@ -111,7 +118,7 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
 
   const listed = current.loaded === loaded ? current.mails : loaded
   const isAway = (mail: PersonMail) =>
-    gone.includes(mail.id) || (returnDays[mail.id] ?? "") > thaiDay(Date.now())
+    gone.includes(mail.id) || releasing.includes(mail.senderId) || (returnDays[mail.id] ?? "") > thaiDay(Date.now())
   const isPlacedLow = (mail: PersonMail) => (mail.id === opened?.id ? opened.low : priorities.isLow(mail))
 
   const shown = listed.filter((mail) => !isAway(mail))
@@ -130,10 +137,11 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
 
   const open = (mail: PersonMail) => setOpened({ id: mail.id, low: isPlacedLow(mail) })
 
-  const openNextAfter = (mail: PersonMail) => {
+  const openNextAfter = (mail: PersonMail, leaving = [mail.id]) => {
     const mails = onScreen.current
-    const next = mails.at(mails.findIndex(({ id }) => id === mail.id) + 1) ?? mails.find(({ id }) => id !== mail.id)
-    setOpened((now) => (now && now.id !== mail.id ? now : next))
+    const stays = ({ id }: PlacedMail) => !leaving.includes(id)
+    const next = mails.slice(mails.findIndex(({ id }) => id === mail.id) + 1).find(stays) ?? mails.find(stays)
+    setOpened((now) => (now && stays(now) ? now : next))
   }
 
   const leave = (mail: PersonMail) => {
@@ -173,11 +181,15 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
   const changeListed = (change: (mails: Array<PersonMail>) => Array<PersonMail>) =>
     setCurrent((now) => ({ loaded, mails: change(now.loaded === loaded ? now.mails : loaded) }))
 
-  const add = async (mailIds: Array<string>) => {
+  const addRaised = async (senderId: string, mailIds: Array<string>) => {
+    priorities.markRaised(senderId)
     try {
       const fresh = await source.peopleMails()
       const wanted = fresh.filter(({ id }) => mailIds.includes(id))
-      changeListed((mails) => [...mails, ...wanted.filter(({ id }) => !mails.some((mail) => mail.id === id))])
+      changeListed((mails) => [
+        ...mails.map((mail) => wanted.find(({ id }) => id === mail.id) ?? mail),
+        ...wanted.filter(({ id }) => !mails.some((mail) => mail.id === id)),
+      ])
     } catch (cause) {
       console.error(new Error(`showing ${mailIds.length} mails of a new person failed`, { cause }))
     }
@@ -212,9 +224,47 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     }
   }
 
-  const togglePriority = (mail: PersonMail) => {
+  const priorityMoveOf = (mail: PersonMail): PriorityMove => {
+    if (priorities.isLow(mail)) return "raise"
+    return mail.raised ? "release" : "lower"
+  }
+
+  const stillListed = async ({ senderId }: PersonMail) => {
+    try {
+      return (await source.peopleMails()).filter((mail) => mail.senderId === senderId)
+    } catch (cause) {
+      console.error(new Error("reading the mail left by a released sender failed", { cause }))
+      return []
+    }
+  }
+
+  const release = async (mail: PersonMail) => {
+    const { senderId } = mail
+    const ofSender = listed.filter((one) => one.senderId === senderId)
+    notes.forgetRemoved()
+    ofSender.forEach(notes.forgetFailuresOf)
+    openNextAfter(mail, ofSender.map(({ id }) => id))
+    setReleasing((ids) => [...ids, senderId])
+    try {
+      await source.releaseSender(senderId)
+      const left = await stillListed(mail)
+      changeListed((mails) =>
+        mails.flatMap((one) => (one.senderId === senderId ? left.filter(({ id }) => id === one.id) : [one]))
+      )
+      return true
+    } catch (cause) {
+      notes.fail(mail, `releasing the priority of the sender of mail ${mail.id}`, COPY.priorityFailed(mail.from), cause)
+      return false
+    } finally {
+      setReleasing((ids) => ids.filter((id) => id !== senderId))
+    }
+  }
+
+  const movePriority = async (mail: PersonMail) => {
+    if (priorityMoveOf(mail) === "release") return release(mail)
     open(mail)
     priorities.toggle(mail)
+    return false
   }
 
   const { failure, lastRemoved } = notes
@@ -238,13 +288,13 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     chosenId: opened?.id,
     failedNote,
     removedNote,
-    isLow: priorities.isLow,
+    priorityMoveOf,
     open,
     send,
     snooze,
     remove,
-    togglePriority,
-    add,
+    movePriority,
+    addRaised,
     forgetRemoved: notes.forgetRemoved,
   }
 }

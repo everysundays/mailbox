@@ -16,7 +16,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function mail(id: string, from: string, lowPriority = false): PersonMail {
+function mail(id: string, from: string, lowPriority = false, raised = false): PersonMail {
   return {
     id,
     senderId: `${from}@example.com`,
@@ -26,6 +26,7 @@ function mail(id: string, from: string, lowPriority = false): PersonMail {
     draft: "",
     gmailUrl: `https://mail.google.com/${id}`,
     lowPriority,
+    raised,
   }
 }
 
@@ -54,7 +55,11 @@ const openRow = (name: string) => fireEvent.click(screen.getByText(name))
 const title = () => screen.getByRole("heading", { level: 1 }).textContent
 const lowHeading = () => screen.queryByRole("heading", { name: /^priority ต่ำ/ })?.textContent
 const settled = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
-const isPressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed")
+const LOWER = "ลด priority"
+const RAISE = "เลื่อน priority ขึ้น"
+const RELEASE = "ปลด priority"
+const priorityWord = () => actions()[4]
+const pressPriority = () => press(priorityWord())
 
 const notes = () => screen.queryAllByRole("status").map((note) => note.textContent)
 const pressUndo = () => fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
@@ -90,7 +95,7 @@ test("the open mail has the same six buttons in the same order, also while a rep
   expect(actions()).toEqual(ACTIONS)
   expect(screen.getByRole("textbox")).toBeTruthy()
   openRow("สี่")
-  expect(actions()).toEqual(ACTIONS)
+  expect(actions()).toEqual(ACTIONS.map((word) => (word === LOWER ? RAISE : word)))
   expect(screen.getByRole("link", { name: "ไปดู" }).getAttribute("href")).toBe("https://mail.google.com/d")
 })
 
@@ -183,23 +188,23 @@ test("a mail that cannot be trashed or brought back says so, and the first is on
   expect(names()).toEqual(["สอง", "สาม"])
 })
 
-test("ลด priority is a toggle: on and off with the same word, and the mail stays in its place while it is open", async () => {
+test("the priority button says what a press does: lower, then raise again, and the mail stays in its place while it is open", async () => {
   const source = await renderHome()
-  expect(isPressed("ลด priority")).toBe("false")
-  press("ลด priority")
-  expect(isPressed("ลด priority")).toBe("true")
+  expect(priorityWord()).toBe(LOWER)
+  pressPriority()
+  expect(priorityWord()).toBe(RAISE)
   expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"])
   await settled()
   expect([...source.lowPriority]).toEqual(["หนึ่ง@example.com"])
-  press("ลด priority")
-  expect(isPressed("ลด priority")).toBe("false")
+  pressPriority()
+  expect(priorityWord()).toBe(LOWER)
   await settled()
   expect([...source.lowPriority]).toEqual([])
 })
 
 test("a sender with low priority is in its own group at the end once another mail is opened, with all its mail", async () => {
   await renderHome([...THREE, mail("a2", "หนึ่ง")])
-  press("ลด priority")
+  pressPriority()
   expect(lowHeading()).toBe("priority ต่ำ 1")
   openRow("สอง")
   expect(names()).toEqual(["สอง", "สาม", "หนึ่ง", "หนึ่ง"])
@@ -211,8 +216,8 @@ test("a sender lowered before is in the group when the page opens, and comes out
   await renderHome([mail("d", "สี่", true), ...THREE])
   expect(names()).toEqual(["หนึ่ง", "สอง", "สาม", "สี่"])
   openRow("สี่")
-  expect(isPressed("ลด priority")).toBe("true")
-  press("ลด priority")
+  expect(priorityWord()).toBe(RAISE)
+  pressPriority()
   openRow("หนึ่ง")
   expect(names()).toEqual(["สี่", "หนึ่ง", "สอง", "สาม"])
   expect(lowHeading()).toBeUndefined()
@@ -221,8 +226,8 @@ test("a sender lowered before is in the group when the page opens, and comes out
 test("a priority that cannot be saved goes back and says so", async () => {
   const source = await renderHome()
   source.setLowPriority = failing()
-  press("ลด priority")
-  await waitFor(() => expect(isPressed("ลด priority")).toBe("false"))
+  pressPriority()
+  await waitFor(() => expect(priorityWord()).toBe(LOWER))
   expect(screen.getByRole("status").textContent).toBe("เปลี่ยน priority ของ หนึ่ง ไม่สำเร็จ")
 })
 
@@ -234,11 +239,11 @@ test("quick presses are saved in the order they were made", async () => {
     await new Promise((resolve) => setTimeout(resolve, waits.shift()))
     saved.push(low)
   }
-  press("ลด priority")
-  press("ลด priority")
-  press("ลด priority")
+  pressPriority()
+  pressPriority()
+  pressPriority()
   await waitFor(() => expect(saved).toEqual([true, false, true]))
-  expect(isPressed("ลด priority")).toBe("true")
+  expect(priorityWord()).toBe(RAISE)
 })
 
 async function writeReply(name = "หนึ่ง") {
@@ -309,8 +314,8 @@ test("a tap in another place, or in the same place a little later, does its work
   vi.useFakeTimers({ toFake: ["Date"] })
   await renderHome()
   tap(action("ลบ"))
-  tap(action("ลด priority"), { x: SPOT.x + DOUBLE_TAP_PX + 1, y: SPOT.y })
-  expect(isPressed("ลด priority")).toBe("true")
+  tap(action(LOWER), { x: SPOT.x + DOUBLE_TAP_PX + 1, y: SPOT.y })
+  expect(priorityWord()).toBe(RAISE)
   tap(action("ลบ"))
   expect(names()).toEqual(["สาม"])
   vi.setSystemTime(Date.now() + DOUBLE_TAP_MS)
@@ -320,17 +325,17 @@ test("a tap in another place, or in the same place a little later, does its work
 
 test("the same button can be pressed twice quickly, so a toggle goes on and off", async () => {
   await renderHome()
-  tap(action("ลด priority"))
-  tap(action("ลด priority"))
-  expect(isPressed("ลด priority")).toBe("false")
+  tap(action(priorityWord()))
+  tap(action(priorityWord()))
+  expect(priorityWord()).toBe(LOWER)
 })
 
 test("a tap that throws the draft away does not also press the button under it", async () => {
   await renderHome()
   await writeReply()
   tap(within(screen.getByTestId("draft-tooltip")).getByRole("button", { name: "ลบ" }))
-  tap(action("ลด priority"))
-  expect(isPressed("ลด priority")).toBe("false")
+  tap(action(priorityWord()))
+  expect(priorityWord()).toBe(LOWER)
 })
 
 test("a double tap that closes a note does not also press what was under the note", async () => {
@@ -389,12 +394,12 @@ test("the priority shown is the one saved when an earlier press fails and the la
   const { setLowPriority } = source
   const fail = failing()
   source.setLowPriority = vi.fn(setLowPriority).mockImplementationOnce(fail)
-  press("ลด priority")
-  press("ลด priority")
-  press("ลด priority")
+  pressPriority()
+  pressPriority()
+  pressPriority()
   await settled()
   expect([...source.lowPriority]).toEqual(["หนึ่ง@example.com"])
-  expect(isPressed("ลด priority")).toBe("true")
+  expect(priorityWord()).toBe(RAISE)
 })
 
 test("a reply sent late opens the mail after it as the list is now", async () => {
@@ -464,12 +469,12 @@ test("while saves are slow the priority shown is that of the last press, also wh
   const source = await renderHome()
   const { ask, waiting } = answers()
   source.setLowPriority = ask
-  press("ลด priority")
-  press("ลด priority")
-  press("ลด priority")
+  pressPriority()
+  pressPriority()
+  pressPriority()
   await settled()
   await act(async () => waiting[0].reject(new Error("no network")))
-  expect(isPressed("ลด priority")).toBe("true")
+  expect(priorityWord()).toBe(RAISE)
 })
 
 test("a last press that fails goes back to what was saved, not to the opposite of the press", async () => {
@@ -477,14 +482,54 @@ test("a last press that fails goes back to what was saved, not to the opposite o
   const source = await renderHome()
   const { ask, waiting } = answers()
   source.setLowPriority = ask
-  for (const _ of [1, 2, 3]) press("ลด priority")
+  for (const _ of [1, 2, 3]) pressPriority()
   for (const index of [0, 1, 2]) {
     await settled()
     await act(async () => (index === 0 ? waiting[index].resolve() : waiting[index].reject(new Error("no network"))))
   }
-  expect(isPressed("ลด priority")).toBe("true")
-  press("ลด priority")
+  expect(priorityWord()).toBe(RAISE)
+  pressPriority()
   await settled()
   await act(async () => waiting[3].reject(new Error("no network")))
-  expect(isPressed("ลด priority")).toBe("true")
+  expect(priorityWord()).toBe(RAISE)
+})
+
+const RAISED = [mail("r1", "ห้า", false, true), mail("r2", "ห้า", false, true)]
+
+test("a raised sender's mail has a button to release it, and it says so on a page opened later", async () => {
+  await renderHome([...RAISED, ...THREE])
+  expect(priorityWord()).toBe(RELEASE)
+  openRow("หนึ่ง")
+  expect(priorityWord()).toBe(LOWER)
+})
+
+test("a raised sender that is low as well is raised again first", async () => {
+  const source = await renderHome([mail("r1", "ห้า", true, true)])
+  expect(priorityWord()).toBe(RAISE)
+  pressPriority()
+  await settled()
+  expect([...source.lowPriority]).toEqual([])
+  expect(priorityWord()).toBe(RELEASE)
+})
+
+test("a release that fails puts all the sender's mail back and says so", async () => {
+  const source = await renderHome([...RAISED, ...THREE])
+  source.releaseSender = failing()
+  pressPriority()
+  expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"])
+  expect(openName()).toBe("หนึ่ง")
+  await waitFor(() => expect(names()).toEqual(["ห้า", "ห้า", "หนึ่ง", "สอง", "สาม"]))
+  expect(notes()).toEqual(["เปลี่ยน priority ของ ห้า ไม่สำเร็จ"])
+  openRow("หนึ่ง")
+  expect(names()).toHaveLength(5)
+})
+
+test("mail of a released sender that is on the page by itself stays, with the button to lower it", async () => {
+  const source = await renderHome([...RAISED, ...THREE])
+  source.releaseSender = async () => {}
+  source.peopleMails = async () => [{ ...RAISED[1], raised: false }]
+  pressPriority()
+  await waitFor(() => expect(names()).toEqual(["ห้า", "หนึ่ง", "สอง", "สาม"]))
+  openRow("ห้า")
+  expect(priorityWord()).toBe(LOWER)
 })

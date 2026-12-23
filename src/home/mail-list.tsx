@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react"
 import { cn } from "@/lib/utils"
 import { COPY } from "@/home/copy"
 import { SectionHeading } from "@/home/header"
+import type { PriorityMove } from "@/home/mail-actions"
 import { PersonCard } from "@/home/person-card"
 import type { MailHandlers } from "@/home/person-card"
 import { accountToneFor } from "@/mail/account-tone"
@@ -26,11 +27,11 @@ interface MailListProps extends MailHandlers {
   away: Array<PersonMail>
   openId?: string
   chosenId?: string
-  isLow: (mail: PersonMail) => boolean
+  priorityMoveOf: (mail: PersonMail) => PriorityMove
   composer: ReplyComposer
 }
 
-export function MailList({ accounts, normal, low, away, openId, chosenId, isLow, composer, ...on }: MailListProps) {
+export function MailList({ accounts, normal, low, away, openId, chosenId, priorityMoveOf, composer, ...on }: MailListProps) {
   const list = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -46,7 +47,7 @@ export function MailList({ accounts, normal, low, away, openId, chosenId, isLow,
         mail={mail}
         open={mail.id === openId}
         away={areAway}
-        low={isLow(mail)}
+        priorityMove={priorityMoveOf(mail)}
         tone={accountToneFor(accounts, mail.account)}
         composer={composer}
         className={mail.id === openId ? OPEN_CARD : rowShape(mails, index, openId)}

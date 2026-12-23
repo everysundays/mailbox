@@ -36,7 +36,11 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
     void list.snooze(mail, returnDay)
   }
 
-  const { senders, open, running, note, toggle, choose, closeNote } = useNewSenders(data.newSenders, source, list.add)
+  const { senders, open, running, note, toggle, choose, bringBack, closeNote } = useNewSenders(data.newSenders, source, list.addRaised)
+
+  const movePriority = async (mail: PersonMail) => {
+    if (await list.movePriority(mail)) await bringBack(mail.senderId)
+  }
 
   const title = list.normal.length > 0 ? COPY.mailsTitle(list.normal.length) : COPY.mailTitle
   const remembered = data.autoHandled.deleted + data.autoHandled.kept
@@ -53,12 +57,12 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
           away={list.away}
           openId={list.openId}
           chosenId={list.chosenId}
-          isLow={list.isLow}
+          priorityMoveOf={list.priorityMoveOf}
           composer={composer}
           onOpen={list.open}
           onSend={list.send}
           onRemove={(mail, way) => void list.remove(mail, way)}
-          onPriority={list.togglePriority}
+          onPriority={(mail) => void movePriority(mail)}
           onSnooze={(mail) => setSnoozing({ mail, open: true })}
         />
         {isEmptyDay && <AutoHandledCard auto={data.autoHandled} />}

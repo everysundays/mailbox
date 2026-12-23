@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react"
-import { Archive, ArrowDown, Clock, ExternalLink, Reply, Trash2 } from "lucide-react"
+import { Archive, ArrowDown, ArrowUp, Clock, ExternalLink, Reply, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { COPY } from "@/home/copy"
@@ -21,10 +21,18 @@ export function Action({ active = false, className, ...props }: ComponentProps<t
   )
 }
 
+export type PriorityMove = "raise" | "release" | "lower"
+
+const PRIORITY_MOVES = {
+  raise: { Icon: ArrowUp, label: COPY.raisePriority },
+  release: { Icon: ArrowDown, label: COPY.releasePriority },
+  lower: { Icon: ArrowDown, label: COPY.lowerPriority },
+}
+
 interface MailActionsProps {
   gmailUrl: string
   replying: boolean
-  low: boolean
+  priorityMove: PriorityMove
   onTrash: () => void
   onArchive: () => void
   onReply: () => void
@@ -32,7 +40,8 @@ interface MailActionsProps {
   onSnooze: () => void
 }
 
-export function MailActions({ gmailUrl, replying, low, ...on }: MailActionsProps) {
+export function MailActions({ gmailUrl, replying, priorityMove, ...on }: MailActionsProps) {
+  const { Icon, label } = PRIORITY_MOVES[priorityMove]
   return (
     <div
       className={cn("grid grid-cols-6 border-t", !replying && "overflow-hidden rounded-b-xl")}
@@ -56,9 +65,9 @@ export function MailActions({ gmailUrl, replying, low, ...on }: MailActionsProps
           {COPY.goSee}
         </GmailAnchor>
       </Action>
-      <Action active={low} aria-pressed={low} onClick={on.onPriority}>
-        <ArrowDown />
-        {COPY.lowerPriority}
+      <Action active={priorityMove === "release"} onClick={on.onPriority}>
+        <Icon />
+        {label}
       </Action>
       <Action onClick={on.onSnooze}>
         <Clock />

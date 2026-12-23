@@ -50,7 +50,7 @@ function SenderActions({ gmailUrl, running, onChoose }: ChoicesProps & { gmailUr
       </Action>
       <Action disabled={busy} onClick={() => onChoose("person")}>
         <ArrowUp />
-        {COPY.priority}
+        {COPY.raisePriority}
       </Action>
     </div>
   )

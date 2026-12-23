@@ -316,7 +316,7 @@ test("a reply is composed from the full body of the mail, not only its subject a
 test("fixtures keep the example composer and gmail uses the AI composer", async () => {
   expect(getComposer("fixtures")).toBe(exampleComposer)
   expect(getComposer("gmail")).toBe(aiRemoteComposer)
-  const mail = { id: "x", senderId: "", from: "", account: "", ask: "", draft: "เดิม", gmailUrl: "", lowPriority: false }
+  const mail = { id: "x", senderId: "", from: "", account: "", ask: "", draft: "เดิม", gmailUrl: "", lowPriority: false, raised: false }
   expect(await aiRemoteComposer.composeReply(mail, "  ")).toBe("เดิม")
   expect(() => validateCompose({ mailId: 1 })).toThrow(/mailId and a gist/)
   expect(validateCompose({ mailId: "x", gist: "ก".repeat(GIST_MAX_CHARS) }).gist).toHaveLength(GIST_MAX_CHARS)

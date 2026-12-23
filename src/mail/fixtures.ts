@@ -73,6 +73,7 @@ const PEOPLE: Array<PersonMail> = [
     draft: "ได้ครับ จะส่งให้ภายในพฤหัสนะครับ",
     gmailUrl: gmailThreadUrl("studio@example.com", "p1"),
     lowPriority: false,
+    raised: false,
   },
   {
     id: "p2",
@@ -83,6 +84,7 @@ const PEOPLE: Array<PersonMail> = [
     draft: "ว่างอังคารบ่ายครับ",
     gmailUrl: gmailThreadUrl("me@example.com", "p2"),
     lowPriority: false,
+    raised: false,
   },
 ]
 
@@ -290,6 +292,7 @@ function toPeople(sender: NewSenderSeed): Array<PersonMail> {
       draft: "",
       gmailUrl: gmailThreadUrl(account, id),
       lowPriority: false,
+      raised: false,
     }
   })
 }
@@ -376,7 +379,7 @@ export function createFixtureSource(
         .filter((p) => !trash.includes(p.id))
         .filter((p) => !archived.has(p.id))
         .filter((p) => isOnPage(now, snoozed.get(p.id), 0, now))
-        .map((p) => ({ ...p, lowPriority: lowPriority.has(p.senderId) }))
+        .map((p) => ({ ...p, lowPriority: lowPriority.has(p.senderId), raised: isPerson(p.senderId) }))
     },
     financeSummary: async () => data.finance,
     financeDocuments: async (query) => findFinanceDocuments(FINANCE_DOCUMENTS, query),
@@ -419,6 +422,9 @@ export function createFixtureSource(
     setLowPriority: async (senderId, low) => {
       if (low) lowPriority.add(senderId)
       else lowPriority.delete(senderId)
+    },
+    releaseSender: async (senderId) => {
+      if (isPerson(senderId)) setRule(senderId, undefined)
     },
     archiveSenders: async () => summarizeArchive(archive(), unsubscribeOf),
     trashSender: async (senderId, { alwaysDrop, shownIds }: TrashOptions = ALWAYS_DROP): Promise<TrashBatch> => {

@@ -252,6 +252,10 @@ const setLowPriorityFn = createServerFn({ method: "POST" })
   .validator(validateLowPriority)
   .handler(async ({ data }) => (await gmailSource()).setLowPriority(data.senderId, data.low))
 
+const releaseSenderFn = createServerFn({ method: "POST" })
+  .validator(validateSenderId)
+  .handler(async ({ data }) => (await gmailSource()).releaseSender(data))
+
 export const gmailRemoteSource: MailSource = {
   accounts: () => accountsFn(),
   removeAccount: (accountId) => removeAccountFn({ data: accountId }),
@@ -270,6 +274,7 @@ export const gmailRemoteSource: MailSource = {
   archiveMail: (mailId) => archiveMailFn({ data: mailId }),
   restoreMail: (mailId) => restoreMailFn({ data: mailId }),
   setLowPriority: (senderId, low) => setLowPriorityFn({ data: { senderId, low } }),
+  releaseSender: (senderId) => releaseSenderFn({ data: senderId }),
   archiveSenders: () => archiveSendersFn(),
   trashSender: (senderId, options = ALWAYS_DROP) =>
     trashSenderFn({ data: { senderId, ...options } }),
