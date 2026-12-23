@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start"
+import { MAX_REPLY_CHARS } from "@/config"
 import { ALWAYS_DROP } from "@/mail/archive"
 import type { TrashBatch, TrashOptions } from "@/mail/archive"
 import { isDay } from "@/mail/day"
@@ -37,8 +38,6 @@ export function validateRuleChoices(input: unknown): Array<SenderRuleChoice> {
   return input
 }
 
-export const MAX_REPLY_CHARS = 20_000
-
 export function validateReply(input: unknown) {
   const reply = input as { mailId?: unknown; body?: unknown } | null
   if (
@@ -65,6 +64,21 @@ export function validateSnooze(input: unknown) {
     throw new Error("Putting a mail off needs { mailId, returnDay: YYYY-MM-DD }")
   }
   return { mailId: request.mailId, returnDay: request.returnDay }
+}
+
+export function validateMailId(input: unknown): string {
+  if (typeof input !== "string" || input.length === 0) {
+    throw new Error("Moving a mail needs its mail id")
+  }
+  return input
+}
+
+export function validateLowPriority(input: unknown) {
+  const request = input as { senderId?: unknown; low?: unknown } | null
+  if (typeof request?.senderId !== "string" || request.senderId.length === 0 || typeof request.low !== "boolean") {
+    throw new Error("Changing a priority needs { senderId, low: boolean }")
+  }
+  return { senderId: request.senderId, low: request.low }
 }
 
 function isTextList(value: unknown): value is Array<string> {
@@ -225,6 +239,16 @@ const snoozeFn = createServerFn({ method: "POST" })
     (await gmailSource()).snooze(data.mailId, data.returnDay)
   )
 
+const trashMailFn = createServerFn({ method: "POST" })
+  .validator(validateMailId)
+  .handler(async ({ data }) => (await gmailSource()).trashMail(data))
+const restoreMailFn = createServerFn({ method: "POST" })
+  .validator(validateMailId)
+  .handler(async ({ data }) => (await gmailSource()).restoreMail(data))
+const setLowPriorityFn = createServerFn({ method: "POST" })
+  .validator(validateLowPriority)
+  .handler(async ({ data }) => (await gmailSource()).setLowPriority(data.senderId, data.low))
+
 export const gmailRemoteSource: MailSource = {
   accounts: () => accountsFn(),
   removeAccount: (accountId) => removeAccountFn({ data: accountId }),
@@ -239,6 +263,9 @@ export const gmailRemoteSource: MailSource = {
   dropSender: (senderId) => dropSenderFn({ data: senderId }),
   sendReply: (mailId, body) => sendReplyFn({ data: { mailId, body } }),
   snooze: (mailId, returnDay) => snoozeFn({ data: { mailId, returnDay } }),
+  trashMail: (mailId) => trashMailFn({ data: mailId }),
+  restoreMail: (mailId) => restoreMailFn({ data: mailId }),
+  setLowPriority: (senderId, low) => setLowPriorityFn({ data: { senderId, low } }),
   archiveSenders: () => archiveSendersFn(),
   trashSender: (senderId, options = ALWAYS_DROP) =>
     trashSenderFn({ data: { senderId, ...options } }),

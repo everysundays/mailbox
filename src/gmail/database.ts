@@ -12,6 +12,11 @@ const WAL_MODE = "wal"
 const SQLITE_BUSY = 5
 const ONE_DATABASE_VERSION = 1
 const SHARED_RULES_VERSION = 2
+const LOW_PRIORITY_VERSION = 3
+
+const LOW_PRIORITY_SCHEMA = `
+CREATE TABLE IF NOT EXISTS low_priority_senders (sender_id TEXT PRIMARY KEY);
+`
 
 const SCHEMA = `
 CREATE TABLE accounts (
@@ -119,8 +124,9 @@ function prepare(db: DatabaseSync, dataDir: string) {
       importLegacyFiles(db, dataDir)
     }
     if (!isPrepared(db)) db.exec(SHARED_RULES_SCHEMA)
+    db.exec(LOW_PRIORITY_SCHEMA)
     takeAccountRules(db)
-    db.exec(`PRAGMA user_version = ${SHARED_RULES_VERSION}`)
+    db.exec(`PRAGMA user_version = ${LOW_PRIORITY_VERSION}`)
   })
 }
 
@@ -132,7 +138,7 @@ export function openDatabase(dataDir: string) {
   try {
     useWriteAheadLog(db)
     db.exec("PRAGMA secure_delete = ON")
-    if (!isPrepared(db) || hasAccountRules(db)) prepare(db, dataDir)
+    if (schemaVersion(db) < LOW_PRIORITY_VERSION || hasAccountRules(db)) prepare(db, dataDir)
     return db
   } catch (error) {
     db.close()

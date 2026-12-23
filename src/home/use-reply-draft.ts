@@ -1,33 +1,49 @@
-import { useEffect, useState } from "react"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { DRAFT_DELAY_MS } from "@/config"
 import type { ReplyComposer } from "@/mail/compose"
 import type { PersonMail } from "@/mail/source"
 
-interface Written {
-  gist: string
-  draft: string
-}
+export type ReplyDraft =
+  | { state: "none" }
+  | { state: "writing" | "failed"; previous?: string }
+  | { state: "ready"; text: string }
 
-export function useReplyDraft(mail: PersonMail, composer: ReplyComposer) {
+export function useReplyDraft(mail: PersonMail, composer: ReplyComposer, away: boolean) {
   const [gist, setGist] = useState("")
-  const [written, setWritten] = useState<Written>({ gist: "", draft: mail.draft })
+  const [draft, setDraft] = useState<ReplyDraft>({ state: "none" })
+  const lastRequest = useRef(0)
 
-  useEffect(() => {
-    if (gist === written.gist) return
-    let current = true
-    const timer = setTimeout(async () => {
-      try {
-        const draft = await composer.composeReply(mail, gist)
-        if (current) setWritten({ gist, draft })
-      } catch (cause) {
-        console.error(new Error(`composeReply failed for mail ${mail.id}`, { cause }))
-      }
-    }, DRAFT_DELAY_MS)
-    return () => {
-      current = false
-      clearTimeout(timer)
+  const write = async (previous?: string) => {
+    const request = ++lastRequest.current
+    const show = (next: ReplyDraft) => request === lastRequest.current && setDraft(next)
+    show({ state: "writing", previous })
+    try {
+      show({ state: "ready", text: await composer.composeReply(mail, gist, previous) })
+    } catch (cause) {
+      show({ state: "failed", previous })
+      console.error(new Error(`composeReply failed for mail ${mail.id}`, { cause }))
     }
-  }, [gist, written.gist, mail, composer])
+  }
 
-  return { draft: written.draft, ready: gist === written.gist, setGist }
+  const writeFirst = useEffectEvent(() => {
+    if (draft.state === "none") void write()
+  })
+  useEffect(() => {
+    if (away || !gist.trim()) return
+    const pause = setTimeout(() => writeFirst(), DRAFT_DELAY_MS)
+    return () => clearTimeout(pause)
+  }, [gist, away])
+
+  const type = (text: string) => {
+    lastRequest.current += 1
+    setGist(text)
+    setDraft({ state: "none" })
+  }
+
+  const writeAgain = () => {
+    if (draft.state === "none") return
+    void write(draft.state === "ready" ? draft.text : draft.previous)
+  }
+
+  return { gist, draft, type, writeAgain }
 }

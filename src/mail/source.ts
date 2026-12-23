@@ -14,11 +14,13 @@ export interface Account {
 
 export interface PersonMail {
   id: string
+  senderId: string
   from: string
   account: string
   ask: string
   draft: string
   gmailUrl: string
+  lowPriority: boolean
 }
 
 export interface FinanceAction {
@@ -106,6 +108,9 @@ export interface MailSource {
   dropSender: (senderId: string) => Promise<DroppedSender>
   sendReply: (mailId: string, body: string) => Promise<void>
   snooze: (mailId: string, returnDay: string) => Promise<void>
+  trashMail: (mailId: string) => Promise<void>
+  restoreMail: (mailId: string) => Promise<void>
+  setLowPriority: (senderId: string, low: boolean) => Promise<void>
   archiveSenders: () => Promise<ArchiveSummary>
   trashSender: (senderId: string, options?: TrashOptions) => Promise<TrashBatch>
   undoTrash: (batch: TrashBatch) => Promise<void>

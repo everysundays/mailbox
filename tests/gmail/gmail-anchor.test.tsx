@@ -23,7 +23,7 @@ const pageInBrowser = (link: HTMLElement) =>
   decodeURIComponent(link.getAttribute("href")!.match(/^intent:.*;S\.browser_fallback_url=([^;]+);end$/)![1])
 
 function expectMailLinks(count: number) {
-  const links = screen.getAllByRole("link", { name: "ดูใน Gmail" })
+  const links = screen.getAllByRole("link", { name: /^(ไปดู|ดูใน Gmail)$/ })
   expect(links).toHaveLength(count)
   links.forEach((link) => {
     expect(pageInBrowser(link)).toMatch(OPENS_ON_THE_MAIL)
@@ -32,14 +32,14 @@ function expectMailLinks(count: number) {
   })
 }
 
-test("on android person cards and new senders open their mail in the browser", async () => {
+test("on android the open mail and new senders open their mail in the browser", async () => {
   onAndroid()
   const source = createFixtureSource("normal")
   render(<HomeScreen data={await loadHome(source)} day="พฤ. 17 ธ.ค." source={source} composer={exampleComposer} />)
-  expectMailLinks(2)
+  expectMailLinks(1)
   fireEvent.click(screen.getByRole("button", { name: /^LinkedIn/ }))
   await screen.findAllByTestId("sender-mail")
-  expectMailLinks(5)
+  expectMailLinks(4)
 })
 
 test("on android finance documents open their mail and the search line opens the results", async () => {

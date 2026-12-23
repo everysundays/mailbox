@@ -82,6 +82,7 @@ const COMPOSE_TASK = [
   'Write it in the same language as "email".',
   'Use only facts that are in "gist" or "email". Add no new facts, dates, numbers, names, prices or promises.',
 ].join(" ")
+const COMPOSE_AGAIN_TASK = `${COMPOSE_TASK} The reader did not want the wording of "previous": write it clearly differently.`
 
 function mailData(mail: AiMail) {
   return { from: mail.from, subject: mail.subject, text: mail.text }
@@ -164,9 +165,10 @@ function checkReply(reply: string, mail: AiMail, gist: string, context: string) 
   return reply.trim()
 }
 
-export async function composeReply(runner: AiRunner, mail: AiMail, gist: string): Promise<string> {
+export async function composeReply(runner: AiRunner, mail: AiMail, gist: string, previous?: string): Promise<string> {
   const context = `compose a reply to mail ${mail.id}`
-  const prompt = buildPrompt(COMPOSE_TASK, '{"reply": string}', { email: mailData(mail), gist })
+  const task = previous === undefined ? COMPOSE_TASK : COMPOSE_AGAIN_TASK
+  const prompt = buildPrompt(task, '{"reply": string}', { email: mailData(mail), gist, previous })
   const answer = await ask(runner, context, prompt)
   return checkReply(stringField(answer, "reply", context), mail, gist, context)
 }

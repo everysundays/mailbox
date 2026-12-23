@@ -1,0 +1,140 @@
+import { execFile } from "node:child_process"
+import path from "node:path"
+import { promisify } from "node:util"
+import { chromium } from "playwright-core"
+import type { Browser, Page } from "playwright-core"
+import { afterAll, beforeAll, expect, test, vi } from "vitest"
+import { BASE_PATH } from "@/base-path"
+import { DOUBLE_TAP_MS } from "@/config"
+import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
+import { FAKE_ADDRESS, FakeGmail, fakeMessage } from "../gmail/fake-gmail"
+import { startServer } from "../web/served-files"
+import { launchdEnv, makeAppFolder } from "./app-folder"
+import { serveGmail } from "./gmail-server"
+
+const run = promisify(execFile)
+const MS_PER_MINUTE = 60_000
+const PHONE = { width: 390, height: 844 }
+const FINGER = 44
+const ACTIONS = ["ลบ", "ตอบกลับ", "ไปดู", "ลด priority", "snooze"]
+const NAMES = ["Ann", "Ben", "Cat"]
+
+const gmail = new FakeGmail(
+  NAMES.map((name, index) =>
+    fakeMessage(name, {
+      internalDate: String(Date.now() - (index + 1) * MS_PER_MINUTE),
+      headers: [
+        { name: "From", value: `${name} <${name.toLowerCase()}@example.test>` },
+        { name: "Subject", value: `ถาม ${name}` },
+      ],
+    })
+  )
+)
+NAMES.forEach((name) => gmail.bodies.set(name, `ขอคำตอบหน่อยครับ kind-is-คน summary-is-สรุป-${name}`))
+
+const folder = makeAppFolder({
+  GOOGLE_CLIENT_ID: "fake-id",
+  GOOGLE_CLIENT_SECRET: "fake-secret",
+  GOOGLE_REDIRECT_URI: "http://127.0.0.1/callback",
+  MAILBOX_SOURCE: "gmail",
+})
+
+let fake: Awaited<ReturnType<typeof serveGmail>>
+let web: Awaited<ReturnType<typeof startServer>>
+let browser: Browser
+let page: Page
+
+const openPage = () => page.goto(`http://127.0.0.1:${web.port}${BASE_PATH}/`, { waitUntil: "networkidle" })
+const names = () => page.getByTestId("from").allTextContents()
+const actions = () => page.getByTestId("mail-actions")
+const waitOutDoubleTap = () => page.waitForTimeout(DOUBLE_TAP_MS)
+const press = async (name: string) => {
+  await waitOutDoubleTap()
+  await actions().getByRole("button", { name }).click()
+}
+const openMail = (name: string) => page.getByRole("button", { name }).click()
+const labels = (id: string) => gmail.messages.get(id)?.labelIds
+
+beforeAll(async () => {
+  fake = await serveGmail(gmail)
+  saveAccountFile(path.join(folder.root, "accounts"), {
+    accountId: accountIdFor(FAKE_ADDRESS),
+    emailAddress: FAKE_ADDRESS,
+    tokens: { access_token: "fake-access" },
+  })
+  await run("npm", ["run", "sync:once"], { cwd: folder.root, env: launchdEnv(folder.home, fake.port) })
+  web = await startServer("npm", () => ["start"], { ...launchdEnv(folder.home, fake.port), HOST: "127.0.0.1" }, folder.root)
+  browser = await chromium.launch({ channel: "chrome" })
+  page = await browser.newPage({ viewport: PHONE })
+}, 100_000)
+
+afterAll(async () => {
+  await browser.close()
+  web.stop()
+  fake.stop()
+  folder.remove()
+})
+
+test("one mail is open with five buttons in one row, each big enough for a finger", async () => {
+  await openPage()
+  expect(await names()).toEqual(NAMES)
+  expect(await actions().count()).toBe(1)
+  expect(await actions().locator("> *").allTextContents()).toEqual(ACTIONS)
+  const boxes = await Promise.all((await actions().locator("> *").all()).map((action) => action.boundingBox()))
+  expect(new Set(boxes.map((box) => box?.y)).size).toBe(1)
+  boxes.forEach((box) => expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(FINGER))
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width)
+}, 60_000)
+
+test("a mail trashed on the page is in the Gmail trash, and ย้อน puts it in the Inbox and on the page again", async () => {
+  await openPage()
+  await openMail("Ben")
+  await press("ลบ")
+  await page.getByRole("button", { name: "ย้อน" }).waitFor()
+  expect(labels("Ben")).toEqual(["TRASH"])
+  await openPage()
+  expect(await names()).toEqual(["Ann", "Cat"])
+  await openMail("Cat")
+  await waitOutDoubleTap()
+  await actions().getByRole("button", { name: "ลบ" }).dblclick()
+  const undo = page.getByRole("button", { name: "ย้อน" })
+  await undo.waitFor()
+  await waitOutDoubleTap()
+  await undo.click()
+  expect(labels("Ann")).toEqual(["INBOX"])
+  await vi.waitFor(() => expect(labels("Cat")).toEqual(["INBOX"]))
+  await vi.waitFor(async () => expect(await names()).toEqual(["Ann", "Cat"]))
+  await openPage()
+  expect(await names()).toEqual(["Ann", "Cat"])
+}, 60_000)
+
+test("a lowered priority is remembered when the page is opened again", async () => {
+  await openPage()
+  const saved = page.waitForResponse((response) => response.request().method() === "POST")
+  await press("ลด priority")
+  await saved
+  await openPage()
+  expect(await names()).toEqual(["Cat", "Ann"])
+  await page.getByRole("heading", { name: "priority ต่ำ 1" }).waitFor()
+  await openMail("Ann")
+  expect(await actions().getByRole("button", { name: "ลด priority" }).getAttribute("aria-pressed")).toBe("true")
+}, 60_000)
+
+test("the draft is above the field, can be written again, and is sent once even when pressed twice", async () => {
+  await openPage()
+  await press("ตอบกลับ")
+  const field = page.getByRole("textbox")
+  await field.fill("ได้")
+  const draft = page.getByTestId("draft")
+  await vi.waitFor(async () => expect(await draft.textContent()).toBe("ได้ครับ"), { timeout: 10_000 })
+  const tooltip = await page.getByTestId("draft-tooltip").boundingBox()
+  const typed = await field.boundingBox()
+  expect((tooltip?.y ?? 0) + (tooltip?.height ?? 0)).toBeLessThanOrEqual(typed?.y ?? 0)
+  expect(tooltip?.y).toBeGreaterThanOrEqual(0)
+  await page.getByRole("button", { name: "เขียนใหม่" }).click()
+  await vi.waitFor(async () => expect(await draft.textContent()).toBe("ยินดีครับ"), { timeout: 10_000 })
+  await page.getByRole("button", { name: "ส่ง", exact: true }).dblclick()
+  await vi.waitFor(async () => expect(await names()).toEqual(["Ann"]))
+  expect(gmail.sent).toHaveLength(1)
+  expect(gmail.sent[0].threadId).toBe("thread-Cat")
+}, 60_000)

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { Route as Root } from "@/routes/__root"
 import { validateHomeSearch } from "@/routes/index"
 import { HomeScreen } from "@/home/home-screen"
@@ -20,20 +20,17 @@ async function renderHome(day: FixtureDay) {
   return { source, data }
 }
 
-test("normal day shows two people and new senders", async () => {
+test("normal day shows two mails and new senders", async () => {
   await renderHome("normal")
-  expect(screen.getByRole("heading", { level: 1, name: "คน 2" })).toBeTruthy()
+  expect(screen.getByRole("heading", { level: 1, name: "เมล 2" })).toBeTruthy()
   expect(screen.getAllByTestId("person-card")).toHaveLength(2)
   expect(screen.getByRole("heading", { name: "ผู้ส่งใหม่ 3" })).toBeTruthy()
   expect(screen.getByText("ผู้ส่งที่จำไว้ จัดให้เองแล้ว 38 ฉบับ")).toBeTruthy()
-  expect(screen.getAllByRole("button", { name: "ตอบ" })).toHaveLength(2)
-  expect(screen.getAllByRole("button", { name: "ไว้ทีหลัง" })).toHaveLength(2)
-  expect(screen.getAllByRole("link", { name: "ดูใน Gmail" })).toHaveLength(2)
 })
 
 test("empty day shows no people and the auto-handled split", async () => {
   await renderHome("empty")
-  expect(screen.getByRole("heading", { level: 1, name: "ไม่มีเมลจากคน" })).toBeTruthy()
+  expect(screen.getByRole("heading", { level: 1, name: "เมล" })).toBeTruthy()
   expect(screen.queryAllByTestId("person-card")).toHaveLength(0)
   expect(screen.getByText("จัดให้เองแล้ว 38 ฉบับ จากผู้ส่งที่จำไว้")).toBeTruthy()
   expect(screen.getByText("ลบ 31 · เก็บ 7 · ไม่มีผู้ส่งใหม่")).toBeTruthy()
@@ -43,21 +40,6 @@ test("a sender with a saved rule never comes back as new", async () => {
   const source = createFixtureSource("normal")
   await source.saveSenderRules([{ senderId: "n3", rule: "keep" }])
   expect((await source.newSenders()).map((s) => s.id)).toEqual(["n1", "n2"])
-})
-
-test("a card shows ตอบ, ไว้ทีหลัง and ดูใน Gmail without the text box until ตอบ is pressed", async () => {
-  await renderHome("normal")
-  const [first, second] = screen.getAllByTestId("person-card")
-  expect(screen.queryAllByRole("textbox")).toHaveLength(0)
-  expect(screen.queryAllByTestId("draft")).toHaveLength(0)
-  expect(screen.queryAllByRole("button", { name: "ส่งร่างนี้" })).toHaveLength(0)
-  fireEvent.click(within(first).getByRole("button", { name: "ตอบ" }))
-  expect(within(first).getByPlaceholderText("พิมพ์แค่ใจความ")).toBeTruthy()
-  expect(within(first).getByTestId("draft")).toBeTruthy()
-  expect(within(first).getByRole("button", { name: "ส่งร่างนี้" })).toBeTruthy()
-  expect(within(first).queryByRole("button", { name: "ตอบ" })).toBeNull()
-  expect(within(second).queryByRole("textbox")).toBeNull()
-  expect(within(second).getByRole("button", { name: "ตอบ" })).toBeTruthy()
 })
 
 test("a card shows the whole summary, the sender name and the account on its own line", async () => {
@@ -73,21 +55,14 @@ test("a card shows the whole summary, the sender name and the account on its own
   expect(within(card).getByText(person.account).textContent).toBe(person.account)
 })
 
-test("gist is composed into a full reply that is shown and sent as seen", async () => {
-  const { source } = await renderHome("normal")
-  const card = screen.getAllByTestId("person-card")[0]
-  fireEvent.click(within(card).getByRole("button", { name: "ตอบ" }))
-  const gist = within(card).getByPlaceholderText("พิมพ์แค่ใจความ")
-  fireEvent.change(gist, { target: { value: "ส่งพฤหัส" } })
-  await waitFor(() => expect(within(card).getByTestId("draft").textContent).toBe("สวัสดีครับ คุณนิด ส่งพฤหัส ครับ"))
-  fireEvent.click(within(card).getByRole("button", { name: "ส่งร่างนี้" }))
-  await waitFor(() => expect(source.sent).toEqual([{ mailId: "p1", body: "สวัสดีครับ คุณนิด ส่งพฤหัส ครับ" }]))
-  await waitFor(() => expect(screen.getAllByTestId("person-card")).toHaveLength(1))
-})
-
 test("each card shows its account as a pill in the colour of that account's order", async () => {
   await renderHome("normal")
-  const pills = screen.getAllByTestId("account").map((pill) => [pill.textContent, pill.className] as const)
+  const pills = screen.getAllByTestId("person-card").map((card) => {
+    const row = within(card).queryByRole("button", { expanded: false })
+    if (row) fireEvent.click(row)
+    const pill = within(card).getByTestId("account")
+    return [pill.textContent, pill.className] as const
+  })
   expect(pills[0][0]).toBe("studio@example.com")
   expect(pills[0][1]).toMatch(/\bbg-account-2\b/)
   expect(pills[1][0]).toBe("me@example.com")
@@ -100,7 +75,7 @@ test("each card shows its account as a pill in the colour of that account's orde
 
 test("the mail header is the navy band with white text", async () => {
   await renderHome("normal")
-  const header = screen.getByRole("heading", { level: 1, name: "คน 2" }).closest("header")!
+  const header = screen.getByRole("heading", { level: 1, name: "เมล 2" }).closest("header")!
   expect(header.className).toMatch(/\bbg-bar\b/)
   expect(header.className).toMatch(/\btext-bar-foreground\b/)
   expect(screen.getByTestId("accounts-line").className).toMatch(/\btext-bar-foreground\b/)
@@ -113,9 +88,7 @@ test("accounts are shown by email address only", async () => {
   expect(line).toContain("ใช้อยู่ 2 กล่อง · เงียบ 5")
   expect(line).toContain("work@example.com ต้องล็อกอินใหม่")
   expect(screen.getByRole("link", { name: "ล็อกอิน" })).toBeTruthy()
-  const cards = screen.getAllByTestId("person-card").map((c) => c.textContent)
-  expect(cards[0]).toContain("studio@example.com")
-  expect(cards[1]).toContain("me@example.com")
+  expect(screen.getByTestId("account").textContent).toBe("studio@example.com")
   expect(document.body.textContent).not.toMatch(/ส่วนตัว|บริษัท/)
 })
 
@@ -123,7 +96,7 @@ test("every fixture address is a fake example.com address", async () => {
   const source = createFixtureSource("normal")
   const accounts = await source.accounts()
   const people = await source.peopleMails()
-  const addresses = [...accounts.map((a) => a.address), ...people.map((p) => p.account)]
+  const addresses = [...accounts.map((a) => a.address), ...people.flatMap((p) => [p.account, p.senderId])]
   expect(addresses.every((a) => a.endsWith("@example.com"))).toBe(true)
 })
 
@@ -168,6 +141,6 @@ test("with no accounts the mail page is เมล with a ไปตั้งค�
 test("with accounts the mail page is the home page", async () => {
   const source = createFixtureSource("normal")
   render(<MailScreen data={await loadHome(source)} day={DAY_LABEL} source={source} composer={exampleComposer} />)
-  expect(screen.getByRole("heading", { level: 1, name: "คน 2" })).toBeTruthy()
+  expect(screen.getByRole("heading", { level: 1, name: "เมล 2" })).toBeTruthy()
   expect(screen.queryByRole("link", { name: "ไปตั้งค่า" })).toBeNull()
 })

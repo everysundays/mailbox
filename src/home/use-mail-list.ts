@@ -1,0 +1,228 @@
+import { useEffect, useRef, useState } from "react"
+import { COPY } from "@/home/copy"
+import { thaiDay } from "@/mail/day"
+import type { MailSource, PersonMail } from "@/mail/source"
+
+interface PlacedMail {
+  id: string
+  low: boolean
+}
+
+interface Failure {
+  mailId: string
+  key: string
+  text: string
+}
+
+interface TrashedMail {
+  order: number
+  mail: PersonMail
+}
+
+export interface MailNote {
+  id: string
+  text: string
+  close: () => void
+  undo?: () => void
+}
+
+function useMailNotes() {
+  const [failures, setFailures] = useState<Array<Failure>>([])
+  const [trashed, setTrashed] = useState<Array<TrashedMail>>([])
+
+  const forgetFailure = (key: string) => setFailures((all) => all.filter((failure) => failure.key !== key))
+
+  return {
+    failure: failures.at(0),
+    lastTrashed: trashed.at(-1),
+    forgetFailure,
+    forgetFailuresOf: (mail: PersonMail) => setFailures((all) => all.filter(({ mailId }) => mailId !== mail.id)),
+    fail: (mail: PersonMail, key: string, text: string, cause: unknown) => {
+      setFailures((all) => [...all.filter((failure) => failure.key !== key), { mailId: mail.id, key, text }])
+      console.error(new Error(`${key} failed`, { cause }))
+    },
+    addTrashed: (added: TrashedMail) => setTrashed((all) => [...all, added].sort((a, b) => a.order - b.order)),
+    removeTrashed: ({ order }: TrashedMail) => setTrashed((all) => all.filter((one) => one.order !== order)),
+    forgetTrashed: () => setTrashed([]),
+  }
+}
+
+function useSenderPriorities(source: MailSource, onFailure: (mail: PersonMail, cause: unknown) => void) {
+  const [priorities, setPriorities] = useState<Record<string, boolean | undefined>>({})
+  const saving = useRef(Promise.resolve())
+  const saved = useRef<Record<string, boolean | undefined>>({})
+  const lastPress = useRef<Record<string, symbol>>({})
+
+  const isLow = (mail: PersonMail) => priorities[mail.senderId] ?? mail.lowPriority
+
+  const toggle = (mail: PersonMail) => {
+    const { senderId } = mail
+    const next = !isLow(mail)
+    const press = Symbol(senderId)
+    lastPress.current[senderId] = press
+    setPriorities((all) => ({ ...all, [senderId]: next }))
+    const save = async () => {
+      try {
+        await source.setLowPriority(senderId, next)
+        saved.current[senderId] = next
+      } catch (cause) {
+        if (lastPress.current[senderId] !== press) return
+        setPriorities((all) => ({ ...all, [senderId]: saved.current[senderId] }))
+        onFailure(mail, cause)
+      }
+    }
+    saving.current = saving.current.then(save)
+  }
+
+  return { isLow, toggle }
+}
+
+export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
+  const [current, setCurrent] = useState({ loaded, mails: loaded })
+  const [gone, setGone] = useState<Array<string>>([])
+  const [returnDays, setReturnDays] = useState<Record<string, string | undefined>>({})
+  const [opened, setOpened] = useState<PlacedMail>()
+  const notes = useMailNotes()
+  const priorities = useSenderPriorities(source, (mail, cause) =>
+    notes.fail(mail, `saving the priority of the sender of mail ${mail.id}`, COPY.priorityFailed(mail.from), cause)
+  )
+  const trashOrder = useRef(0)
+
+  const listed = current.loaded === loaded ? current.mails : loaded
+  const isAway = (mail: PersonMail) =>
+    gone.includes(mail.id) || (returnDays[mail.id] ?? "") > thaiDay(Date.now())
+  const isPlacedLow = (mail: PersonMail) => (mail.id === opened?.id ? opened.low : priorities.isLow(mail))
+
+  const shown = listed.filter((mail) => !isAway(mail))
+  const normal = shown.filter((mail) => !isPlacedLow(mail))
+  const low = shown.filter(isPlacedLow)
+  const placed: Array<PlacedMail> = [
+    ...normal.map(({ id }) => ({ id, low: false })),
+    ...low.map(({ id }) => ({ id, low: true })),
+  ]
+  const openId = (placed.find(({ id }) => id === opened?.id) ?? placed.at(0))?.id
+
+  const onScreen = useRef(placed)
+  useEffect(() => {
+    onScreen.current = placed
+  })
+
+  const open = (mail: PersonMail) => setOpened({ id: mail.id, low: isPlacedLow(mail) })
+
+  const openNextAfter = (mail: PersonMail) => {
+    const mails = onScreen.current
+    const next = mails.at(mails.findIndex(({ id }) => id === mail.id) + 1) ?? mails.find(({ id }) => id !== mail.id)
+    setOpened((now) => (now && now.id !== mail.id ? now : next))
+  }
+
+  const leave = (mail: PersonMail) => {
+    notes.forgetFailuresOf(mail)
+    openNextAfter(mail)
+    setGone((ids) => [...ids, mail.id])
+  }
+  const comeBack = (mail: PersonMail) => setGone((ids) => ids.filter((id) => id !== mail.id))
+  const setReturnDay = (mail: PersonMail, returnDay?: string) =>
+    setReturnDays((days) => ({ ...days, [mail.id]: returnDay }))
+
+  const send = async (mail: PersonMail, body: string) => {
+    const action = `sending the reply to mail ${mail.id}`
+    notes.forgetFailure(action)
+    try {
+      await source.sendReply(mail.id, body)
+      leave(mail)
+    } catch (cause) {
+      notes.fail(mail, action, COPY.sendFailed(mail.from), cause)
+    }
+  }
+
+  const snooze = async (mail: PersonMail, returnDay: string) => {
+    const action = `putting mail ${mail.id} off`
+    notes.forgetFailuresOf(mail)
+    openNextAfter(mail)
+    setReturnDay(mail, returnDay)
+    try {
+      await source.snooze(mail.id, returnDay)
+    } catch (cause) {
+      setReturnDay(mail)
+      notes.fail(mail, action, COPY.snoozeFailed(mail.from), cause)
+    }
+  }
+
+  const changeListed = (change: (mails: Array<PersonMail>) => Array<PersonMail>) =>
+    setCurrent((now) => ({ loaded, mails: change(now.loaded === loaded ? now.mails : loaded) }))
+
+  const add = async (mailIds: Array<string>) => {
+    try {
+      const fresh = await source.peopleMails()
+      const wanted = fresh.filter(({ id }) => mailIds.includes(id))
+      changeListed((mails) => [...mails, ...wanted.filter(({ id }) => !mails.some((mail) => mail.id === id))])
+    } catch (cause) {
+      console.error(new Error(`showing ${mailIds.length} mails of a new person failed`, { cause }))
+    }
+  }
+
+  const restore = async (trashed: TrashedMail) => {
+    const { mail } = trashed
+    const action = `bringing mail ${mail.id} back from the trash`
+    notes.forgetFailure(action)
+    notes.removeTrashed(trashed)
+    try {
+      await source.restoreMail(mail.id)
+      changeListed((mails) => (mails.some(({ id }) => id === mail.id) ? mails : [mail, ...mails]))
+      comeBack(mail)
+      open(mail)
+    } catch (cause) {
+      notes.addTrashed(trashed)
+      notes.fail(mail, action, COPY.restoreFailed(mail.from), cause)
+    }
+  }
+
+  const trash = async (mail: PersonMail) => {
+    const action = `moving mail ${mail.id} to the trash`
+    const order = ++trashOrder.current
+    leave(mail)
+    try {
+      await source.trashMail(mail.id)
+      notes.addTrashed({ order, mail })
+    } catch (cause) {
+      comeBack(mail)
+      notes.fail(mail, action, COPY.trashFailed(mail.from), cause)
+    }
+  }
+
+  const togglePriority = (mail: PersonMail) => {
+    open(mail)
+    priorities.toggle(mail)
+  }
+
+  const { failure, lastTrashed } = notes
+  const failedNote: MailNote | undefined = failure && {
+    id: failure.key,
+    text: failure.text,
+    close: () => notes.forgetFailure(failure.key),
+  }
+  const trashedNote: MailNote | undefined = lastTrashed && {
+    id: `trashed ${lastTrashed.order}`,
+    text: COPY.trashed(lastTrashed.mail.from),
+    close: notes.forgetTrashed,
+    undo: () => void restore(lastTrashed),
+  }
+
+  return {
+    normal,
+    low,
+    away: listed.filter(isAway),
+    openId,
+    chosenId: opened?.id,
+    failedNote,
+    trashedNote,
+    isLow: priorities.isLow,
+    open,
+    send,
+    snooze,
+    trash,
+    togglePriority,
+    add,
+    forgetTrashed: notes.forgetTrashed,
+  }
+}

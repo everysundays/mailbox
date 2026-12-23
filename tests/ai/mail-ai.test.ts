@@ -130,6 +130,17 @@ test("compose keeps the language of the mail and the gist goes in as data", asyn
   await expect(composeReply(english.runner, ENGLISH_MAIL, "ok")).rejects.toThrow(/language/)
 })
 
+test("writing again gives the unwanted reply as data and asks for other words, and keeps the same checks", async () => {
+  const ai = fakeAi(() => ({ reply: "Sure, Tuesday works for me." }))
+  await composeReply(ai.runner, ENGLISH_MAIL, "yes free Tuesday")
+  expect(ai.prompts[0]).not.toContain("previous")
+  await composeReply(ai.runner, ENGLISH_MAIL, "yes free Tuesday", "Hi Ann, yes, Tuesday.")
+  expect(ai.prompts[1]).toContain("clearly differently")
+  expect(ai.prompts[1].indexOf("Hi Ann, yes, Tuesday.")).toBeGreaterThan(ai.prompts[1].indexOf("<mail_data>"))
+  const adding = fakeAi(() => ({ reply: "Sure, Tuesday at 14:00." }))
+  await expect(composeReply(adding.runner, ENGLISH_MAIL, "yes free Tuesday", "Hi, at 14:00.")).rejects.toThrow(/14:00/)
+})
+
 test("compose refuses a reply that adds facts the gist did not have", async () => {
   const ai = fakeAi(() => ({ reply: "Hi Ann, yes, I am free on Tuesday at 14:00." }))
   await expect(composeReply(ai.runner, ENGLISH_MAIL, "yes free Tuesday")).rejects.toThrow(/14:00/)

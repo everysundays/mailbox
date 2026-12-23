@@ -64,12 +64,21 @@ export class FakeGmail implements GmailApi {
 
   async trashMessage(id: string) {
     this.guard("trashMessage")
-    this.relabel(id, (labels) => [...labels.filter((l) => l !== "TRASH"), "TRASH"])
+    this.relabel(id, (labels) => [...labels.filter((l) => l !== "TRASH" && l !== "INBOX"), "TRASH"])
   }
 
   async untrashMessage(id: string) {
     this.guard("untrashMessage")
     this.relabel(id, (labels) => labels.filter((l) => l !== "TRASH"))
+  }
+
+  async returnToInbox(id: string) {
+    this.guard("returnToInbox")
+    this.changeLabels(id, ["INBOX"], ["TRASH"])
+  }
+
+  changeLabels(id: string, added: string[], removed: string[]) {
+    this.relabel(id, (labels) => [...labels.filter((l) => !removed.includes(l) && !added.includes(l)), ...added])
   }
 
   async sendMessage(raw: string, threadId: string) {
