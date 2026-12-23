@@ -63,7 +63,7 @@ interface PersonCardProps extends MailHandlers {
 export function PersonCard({ mail, open, away, low, tone, composer, className, ...on }: PersonCardProps) {
   const [replying, setReplying] = useState(false)
   const [sending, setSending] = useState(false)
-  const { gist, draft, type, writeAgain } = useReplyDraft(mail, composer)
+  const { gist, draft, type, writeAgain } = useReplyDraft(mail, composer, away)
 
   const toggleReply = () => {
     on.onOpen(mail)

@@ -36,11 +36,11 @@ function controlledComposer() {
 }
 
 function renderCard(composer: ReplyComposer, onSend = vi.fn(() => Promise.resolve())) {
-  const card = (open: boolean) => (
+  const card = (open: boolean, away = false) => (
     <PersonCard
       mail={MAIL}
       open={open}
-      away={false}
+      away={away}
       low={false}
       composer={composer}
       onOpen={vi.fn()}
@@ -53,7 +53,7 @@ function renderCard(composer: ReplyComposer, onSend = vi.fn(() => Promise.resolv
   const { rerender, unmount } = render(card(true))
   waitOutDoubleTap()
   fireEvent.click(button("ตอบกลับ"))
-  return { onSend, unmount, setOpen: (open: boolean) => rerender(card(open)) }
+  return { onSend, unmount, setOpen: (open: boolean) => rerender(card(open)), setAway: (away: boolean) => rerender(card(true, away)) }
 }
 
 const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name })
@@ -215,6 +215,18 @@ test("a rewrite that fails still says which draft was not wanted when it is aske
   await act(async () => requests[1].reject(new Error("offline")))
   fireEvent.click(button("เขียนใหม่"))
   expect(requests[2]).toMatchObject({ gist: "ได้", previous: "ได้ครับ" })
+})
+
+test("a mail that is trashed or put off asks for no draft until it is back", async () => {
+  const { composer, requests } = controlledComposer()
+  const { setAway } = renderCard(composer)
+  type("ได้")
+  setAway(true)
+  await pass(DRAFT_DELAY_MS)
+  expect(requests).toHaveLength(0)
+  setAway(false)
+  await pass(DRAFT_DELAY_MS)
+  expect(requests.map(({ gist }) => gist)).toEqual(["ได้"])
 })
 
 test("a card that leaves the page asks for no draft", async () => {

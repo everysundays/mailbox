@@ -4,7 +4,7 @@ import { AutoHandledCard } from "@/home/empty-day"
 import { HomeHeader, SectionHeading } from "@/home/header"
 import { NewSenders } from "@/home/new-senders"
 import { MailList } from "@/home/mail-list"
-import { MailNoteBar } from "@/home/mail-note"
+import { MailNotes } from "@/home/mail-note"
 import { SnoozeSheet } from "@/home/snooze-sheet"
 import { useMailList } from "@/home/use-mail-list"
 import { useNewSenders } from "@/home/use-new-senders"
@@ -84,8 +84,8 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
           onClose={closeCalendar}
         />
       )}
-      {list.note ? (
-        <MailNoteBar note={list.note} />
+      {list.failedNote || list.trashedNote ? (
+        <MailNotes failed={list.failedNote} trashed={list.trashedNote} />
       ) : (
         note && <UnsubscribeNote note={note} onClose={closeNote} />
       )}

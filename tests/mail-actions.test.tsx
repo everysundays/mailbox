@@ -58,8 +58,15 @@ const lowHeading = () => screen.queryByRole("heading", { name: /^priority ต่
 const settled = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
 const isPressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed")
 
-const noteText = () => screen.queryByRole("status")?.textContent
-const closeNote = () => fireEvent.click(within(screen.getByRole("status")).getAllByRole("button")[0])
+const notes = () => screen.queryAllByRole("status").map((note) => note.textContent)
+const pressUndo = () => {
+  waitOutDoubleTap()
+  fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
+}
+const closeNote = (text: string) => {
+  waitOutDoubleTap()
+  fireEvent.click(screen.getByRole("button", { name: text }))
+}
 
 function answers() {
   const waiting: Array<{ resolve: () => void; reject: (cause: Error) => void }> = []
@@ -103,7 +110,7 @@ test("ลบ takes the mail away at once, opens the next one and ย้อน br
   expect(openName()).toBe("สาม")
   expect((await screen.findByRole("status")).textContent).toContain("ลบเมลของ สอง แล้ว")
   expect(source.trash).toEqual(["b"])
-  fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
+  pressUndo()
   await waitFor(() => expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"]))
   expect(openName()).toBe("สอง")
   expect(source.trash).toEqual([])
@@ -132,11 +139,10 @@ test("a mail that cannot be trashed or brought back says so, and the first is on
   source.restoreMail = failing()
   openRow("หนึ่ง")
   press("ลบ")
-  fireEvent.click(await screen.findByRole("button", { name: "ย้อน" }))
-  await waitFor(() => expect(noteText()).toBe("เอาเมลของ หนึ่ง กลับมาไม่สำเร็จ"))
+  await screen.findByRole("button", { name: "ย้อน" })
+  pressUndo()
+  await waitFor(() => expect(notes()).toEqual(["เอาเมลของ หนึ่ง กลับมาไม่สำเร็จ", "ลบเมลของ หนึ่ง แล้วย้อน"]))
   expect(names()).toEqual(["สอง", "สาม"])
-  closeNote()
-  expect(noteText()).toBe("ลบเมลของ หนึ่ง แล้วย้อน")
 })
 
 test("ลด priority is a toggle: on and off with the same word, and the mail stays in its place while it is open", async () => {
@@ -271,16 +277,17 @@ test("every trashed mail can be brought back, the last one trashed first, whatev
   press("ลบ")
   await act(async () => waiting[1].resolve())
   await act(async () => waiting[0].resolve())
-  expect(noteText()).toContain("ลบเมลของ สอง แล้ว")
+  expect(notes()).toEqual(["ลบเมลของ สอง แล้วย้อน"])
+  pressUndo()
   fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
   await waitFor(() => expect(names()).toEqual(["สอง", "สาม"]))
-  expect(noteText()).toContain("ลบเมลของ หนึ่ง แล้ว")
-  fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
+  expect(notes()).toEqual(["ลบเมลของ หนึ่ง แล้วย้อน"])
+  pressUndo()
   await waitFor(() => expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"]))
-  expect(noteText()).toBeUndefined()
+  expect(notes()).toEqual([])
 })
 
-test("a failure stays on the page until it is read, also when another mail is trashed after it", async () => {
+test("a failure stays on the page beside ย้อน until it is closed, also when another mail is trashed after it", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {})
   const source = await renderHome()
   const { ask, waiting } = answers()
@@ -289,9 +296,9 @@ test("a failure stays on the page until it is read, also when another mail is tr
   press("ลบ")
   await act(async () => waiting[0].reject(new Error("no network")))
   await act(async () => waiting[1].resolve())
-  expect(noteText()).toBe("ลบเมลของ หนึ่ง ไม่สำเร็จ")
-  closeNote()
-  expect(noteText()).toContain("ลบเมลของ สอง แล้ว")
+  expect(notes()).toEqual(["ลบเมลของ หนึ่ง ไม่สำเร็จ", "ลบเมลของ สอง แล้วย้อน"])
+  closeNote("ลบเมลของ หนึ่ง ไม่สำเร็จ")
+  expect(notes()).toEqual(["ลบเมลของ สอง แล้วย้อน"])
 })
 
 test("a reply being written is still there when its mail could not be trashed", async () => {
@@ -330,4 +337,60 @@ test("a reply sent late opens the mail after it as the list is now", async () =>
   await act(async () => waiting[0].resolve())
   expect(names()).toEqual(["หนึ่ง", "สี่"])
   expect(openName()).toBe("สี่")
+})
+
+test("a failure of a mail that has left the page is gone with it", async () => {
+  const source = await renderHome()
+  source.sendReply = failing()
+  await writeReply()
+  fireEvent.click(screen.getByRole("button", { name: "ส่ง" }))
+  await waitFor(() => expect(notes()).toEqual(["ส่งถึง หนึ่ง ไม่สำเร็จ"]))
+  press("ลบ")
+  await settled()
+  expect(notes()).toEqual(["ลบเมลของ หนึ่ง แล้วย้อน"])
+})
+
+test("a mail brought back after the page has loaded a new day without it is on the page", async () => {
+  const source = createFixtureSource("normal")
+  const data = await loadHome(source)
+  const page = (people: Array<PersonMail>) => (
+    <HomeScreen data={{ ...data, people }} day="" source={source} composer={exampleComposer} />
+  )
+  const { rerender } = render(page(THREE))
+  press("ลบ")
+  await settled()
+  rerender(page(THREE.slice(1)))
+  pressUndo()
+  await waitFor(() => expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"]))
+  expect(openName()).toBe("หนึ่ง")
+})
+
+test("while saves are slow the priority shown is that of the last press, also when the first one fails", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const source = await renderHome()
+  const { ask, waiting } = answers()
+  source.setLowPriority = ask
+  press("ลด priority")
+  press("ลด priority")
+  press("ลด priority")
+  await settled()
+  await act(async () => waiting[0].reject(new Error("no network")))
+  expect(isPressed("ลด priority")).toBe("true")
+})
+
+test("a last press that fails goes back to what was saved, not to the opposite of the press", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const source = await renderHome()
+  const { ask, waiting } = answers()
+  source.setLowPriority = ask
+  for (const _ of [1, 2, 3]) press("ลด priority")
+  for (const index of [0, 1, 2]) {
+    await settled()
+    await act(async () => (index === 0 ? waiting[index].resolve() : waiting[index].reject(new Error("no network"))))
+  }
+  expect(isPressed("ลด priority")).toBe("true")
+  press("ลด priority")
+  await settled()
+  await act(async () => waiting[3].reject(new Error("no network")))
+  expect(isPressed("ลด priority")).toBe("true")
 })
