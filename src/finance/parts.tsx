@@ -5,8 +5,9 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 import { FINANCE_COPY } from "@/finance/copy"
-import { gmailSearchUrl } from "@/finance/paths"
 import { formatDate } from "@/home/format"
+import { GmailAnchor } from "@/mail/gmail-anchor"
+import { gmailSearchUrl } from "@/mail/gmail-link"
 import type { FinanceDocument } from "@/mail/source"
 
 export function PageHead({ title, backHref }: { title: string; backHref: string }) {
@@ -61,9 +62,9 @@ function DocumentRow({ doc }: { doc: FinanceDocument }) {
         </p>
       </div>
       <Button variant="ghost" size="icon" className="size-11" aria-label={FINANCE_COPY.openInGmail} asChild>
-        <a href={doc.gmailUrl} target="_blank" rel="noreferrer">
+        <GmailAnchor href={doc.gmailUrl}>
           <ExternalLink />
-        </a>
+        </GmailAnchor>
       </Button>
     </div>
   )
@@ -87,13 +88,11 @@ export function DocumentList({ docs }: { docs: Array<FinanceDocument> }) {
 
 export function GmailSearchLine({ text }: { text: string }) {
   return (
-    <a
+    <GmailAnchor
       className="inline-flex min-h-11 items-center px-1 text-xs text-muted-foreground underline-offset-4 hover:underline"
       href={gmailSearchUrl(text)}
-      target="_blank"
-      rel="noreferrer"
     >
       {FINANCE_COPY.searchGmail}
-    </a>
+    </GmailAnchor>
   )
 }

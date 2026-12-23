@@ -6,6 +6,7 @@ import { Separator } from "@/components/ui/separator"
 import { COPY } from "@/home/copy"
 import { formatCount, formatMailDate } from "@/home/format"
 import type { OpenSender } from "@/home/use-new-senders"
+import { GmailAnchor } from "@/mail/gmail-anchor"
 import type { NewSender, SenderChoice, SenderMail } from "@/mail/source"
 
 const FIRST_MAILS = 10
@@ -36,14 +37,12 @@ function MailRow({ mail }: { mail: SenderMail }) {
       {mail.summary && (
         <p className="text-base leading-relaxed wrap-anywhere text-muted-foreground">{mail.summary}</p>
       )}
-      <a
+      <GmailAnchor
         href={mail.gmailUrl}
-        target="_blank"
-        rel="noreferrer"
         className="relative inline-block text-sm underline after:absolute after:-inset-x-3 after:-inset-y-3"
       >
         {COPY.openInGmail}
-      </a>
+      </GmailAnchor>
     </div>
   )
 }
