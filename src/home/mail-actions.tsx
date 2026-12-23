@@ -3,7 +3,6 @@ import { ArrowDown, Clock, ExternalLink, Reply, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { COPY } from "@/home/copy"
-import { useSecondTapGuard } from "@/home/use-second-tap-guard"
 import { GmailAnchor } from "@/mail/gmail-anchor"
 
 const ACTIVE = "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground"
@@ -33,11 +32,9 @@ interface MailActionsProps {
 }
 
 export function MailActions({ gmailUrl, replying, low, onTrash, onReply, onPriority, onSnooze }: MailActionsProps) {
-  const dropSecondTap = useSecondTapGuard(replying)
   return (
     <div
       className={cn("grid grid-cols-5 border-t", !replying && "overflow-hidden rounded-b-xl")}
-      onClickCapture={dropSecondTap}
       data-testid="mail-actions"
     >
       <Action onClick={onTrash}>

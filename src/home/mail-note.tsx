@@ -1,14 +1,11 @@
 import { Button } from "@/components/ui/button"
 import { COPY } from "@/home/copy"
 import type { MailNote } from "@/home/use-mail-list"
-import { useSecondTapGuard } from "@/home/use-second-tap-guard"
 
 function MailNoteBar({ note }: { note: MailNote }) {
-  const dropSecondTap = useSecondTapGuard(note.id)
   return (
     <div
       role="status"
-      onClickCapture={dropSecondTap}
       className="flex items-center gap-2 rounded-xl border bg-background p-2 shadow-lg"
     >
       <button type="button" onClick={note.close} className="min-h-11 min-w-0 flex-1 px-2 text-left">

@@ -4,7 +4,6 @@ import { DRAFT_DELAY_MS } from "@/config"
 import { PersonCard } from "@/home/person-card"
 import type { ReplyComposer } from "@/mail/compose"
 import type { PersonMail } from "@/mail/source"
-import { waitOutDoubleTap } from "./after-double-tap"
 
 const MAIL: PersonMail = {
   id: "m1",
@@ -51,7 +50,6 @@ function renderCard(composer: ReplyComposer, onSend = vi.fn(() => Promise.resolv
     />
   )
   const { rerender, unmount } = render(card(true))
-  waitOutDoubleTap()
   fireEvent.click(button("ตอบกลับ"))
   return { onSend, unmount, setOpen: (open: boolean) => rerender(card(open)), setAway: (away: boolean) => rerender(card(true, away)) }
 }
@@ -171,7 +169,6 @@ test("ลบ in the tooltip throws the draft and the text away and closes the fi
   fireEvent.click(discard())
   expect(tooltip()).toBeNull()
   expect(screen.queryByRole("textbox")).toBeNull()
-  waitOutDoubleTap()
   fireEvent.click(button("ตอบกลับ"))
   expect(field().value).toBe("")
   expect(onSend).not.toHaveBeenCalled()

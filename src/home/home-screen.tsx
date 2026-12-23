@@ -8,6 +8,7 @@ import { MailNotes } from "@/home/mail-note"
 import { SnoozeSheet } from "@/home/snooze-sheet"
 import { useMailList } from "@/home/use-mail-list"
 import { useNewSenders } from "@/home/use-new-senders"
+import { useOneTap } from "@/home/use-one-tap"
 import type { ReplyComposer } from "@/mail/compose"
 import type { HomeData } from "@/mail/index"
 import type { MailSource, PersonMail } from "@/mail/source"
@@ -26,6 +27,7 @@ interface Snoozing {
 }
 
 export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
+  const dropSecondTap = useOneTap()
   const list = useMailList(data.people, source)
   const [snoozing, setSnoozing] = useState<Snoozing>()
   const closeCalendar = () => setSnoozing((current) => current && { ...current, open: false })
@@ -41,7 +43,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
   const isEmptyDay = list.openId === undefined && senders.length === 0
 
   return (
-    <div className="min-h-dvh overflow-x-clip bg-muted/40">
+    <div className="min-h-dvh overflow-x-clip bg-muted/40" onClickCapture={dropSecondTap}>
       <HomeHeader title={title} day={day} accounts={data.accounts} />
       <main className="space-y-3 px-3 pt-3 pb-4">
         <MailList

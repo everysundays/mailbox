@@ -20,7 +20,6 @@ interface TrashedMail {
 }
 
 export interface MailNote {
-  id: string | number
   text: string
   close: () => void
   undo?: () => void
@@ -148,11 +147,14 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     }
   }
 
+  const changeListed = (change: (mails: Array<PersonMail>) => Array<PersonMail>) =>
+    setCurrent((now) => ({ loaded, mails: change(now.loaded === loaded ? now.mails : loaded) }))
+
   const add = async (mailIds: Array<string>) => {
     try {
       const fresh = await source.peopleMails()
-      const added = fresh.filter(({ id }) => mailIds.includes(id) && !listed.some((mail) => mail.id === id))
-      setCurrent({ loaded, mails: [...listed, ...added] })
+      const wanted = fresh.filter(({ id }) => mailIds.includes(id))
+      changeListed((mails) => [...mails, ...wanted.filter(({ id }) => !mails.some((mail) => mail.id === id))])
     } catch (cause) {
       console.error(new Error(`showing ${mailIds.length} mails of a new person failed`, { cause }))
     }
@@ -165,7 +167,7 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     notes.removeTrashed(trashed)
     try {
       await source.restoreMail(mail.id)
-      if (!listed.some(({ id }) => id === mail.id)) setCurrent({ loaded, mails: [mail, ...listed] })
+      changeListed((mails) => (mails.some(({ id }) => id === mail.id) ? mails : [mail, ...mails]))
       comeBack(mail)
       open(mail)
     } catch (cause) {
@@ -194,12 +196,10 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
 
   const { failure, lastTrashed } = notes
   const failedNote: MailNote | undefined = failure && {
-    id: failure.key,
     text: failure.text,
     close: () => notes.forgetFailure(failure.key),
   }
   const trashedNote: MailNote | undefined = lastTrashed && {
-    id: lastTrashed.order,
     text: COPY.trashed(lastTrashed.mail.from),
     close: notes.forgetTrashed,
     undo: () => void restore(lastTrashed),

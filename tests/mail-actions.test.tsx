@@ -1,12 +1,12 @@
 import { afterEach, expect, test, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { DOUBLE_TAP_MS, DOUBLE_TAP_PX } from "@/config"
 import { HomeScreen } from "@/home/home-screen"
 import { exampleComposer } from "@/mail/compose"
 import { createFixtureSource } from "@/mail/fixtures"
 import { validateLowPriority, validateMailId } from "@/mail/gmail-remote"
 import { loadHome } from "@/mail/index"
 import type { PersonMail } from "@/mail/source"
-import { waitOutDoubleTap } from "./after-double-tap"
 
 const ACTIONS = ["ลบ", "ตอบกลับ", "ไปดู", "ลด priority", "snooze"]
 
@@ -46,12 +46,10 @@ const openName = () => {
   return within(open[0]).getByTestId("from").textContent
 }
 const actions = () => [...screen.getByTestId("mail-actions").children].map((action) => action.textContent)
-const tap = (name: string) =>
-  fireEvent.click(within(screen.getByTestId("mail-actions")).getByRole("button", { name }))
-const press = (name: string) => {
-  waitOutDoubleTap()
-  tap(name)
-}
+const action = (name: string) => within(screen.getByTestId("mail-actions")).getByRole("button", { name })
+const press = (name: string) => fireEvent.click(action(name))
+const SPOT = { x: 40, y: 280 }
+const tap = (button: HTMLElement, { x, y } = SPOT) => fireEvent.click(button, { detail: 1, clientX: x, clientY: y })
 const openRow = (name: string) => fireEvent.click(screen.getByText(name))
 const title = () => screen.getByRole("heading", { level: 1 }).textContent
 const lowHeading = () => screen.queryByRole("heading", { name: /^priority ต่ำ/ })?.textContent
@@ -59,14 +57,8 @@ const settled = () => act(async () => new Promise((resolve) => setTimeout(resolv
 const isPressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed")
 
 const notes = () => screen.queryAllByRole("status").map((note) => note.textContent)
-const pressUndo = () => {
-  waitOutDoubleTap()
-  fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
-}
-const closeNote = (text: string) => {
-  waitOutDoubleTap()
-  fireEvent.click(screen.getByRole("button", { name: text }))
-}
+const pressUndo = () => fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
+const closeNote = (text: string) => fireEvent.click(screen.getByRole("button", { name: text }))
 
 function answers() {
   const waiting: Array<{ resolve: () => void; reject: (cause: Error) => void }> = []
@@ -251,22 +243,41 @@ test("the server takes only a mail id, and a sender with on or off", () => {
 
 test("a second tap in the same place does nothing to the mail that has just opened there", async () => {
   const source = await renderHome()
-  press("ลบ")
-  tap("ลบ")
-  tap("ลด priority")
+  tap(action("ลบ"))
+  tap(action("ลบ"))
   await settled()
   expect(names()).toEqual(["สอง", "สาม"])
   expect(source.trash).toEqual(["a"])
-  expect(isPressed("ลด priority")).toBe("false")
+})
+
+test("a tap in another place, or in the same place a little later, does its work", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] })
+  await renderHome()
+  tap(action("ลบ"))
+  tap(action("ลด priority"), { x: SPOT.x + DOUBLE_TAP_PX + 1, y: SPOT.y })
+  expect(isPressed("ลด priority")).toBe("true")
+  tap(action("ลบ"))
+  expect(names()).toEqual(["สาม"])
+  vi.setSystemTime(Date.now() + DOUBLE_TAP_MS)
+  tap(action("ลบ"))
+  expect(screen.queryAllByTestId("person-card")).toHaveLength(0)
 })
 
 test("a tap that throws the draft away does not also press the button under it", async () => {
   await renderHome()
   await writeReply()
-  const discard = within(screen.getByTestId("draft-tooltip")).getByRole("button", { name: "ลบ" })
-  fireEvent.click(discard)
-  tap("ลด priority")
+  tap(within(screen.getByTestId("draft-tooltip")).getByRole("button", { name: "ลบ" }))
+  tap(action("ลด priority"))
   expect(isPressed("ลด priority")).toBe("false")
+})
+
+test("a double tap that closes a note does not also press what was under the note", async () => {
+  await renderHome()
+  press("ลบ")
+  tap(await screen.findByRole("button", { name: "ลบเมลของ หนึ่ง แล้ว" }))
+  tap(action("ลบ"))
+  expect(notes()).toEqual([])
+  expect(names()).toEqual(["สอง", "สาม"])
 })
 
 test("every trashed mail can be brought back, the last one trashed first, whatever answer comes first", async () => {
@@ -278,8 +289,8 @@ test("every trashed mail can be brought back, the last one trashed first, whatev
   await act(async () => waiting[1].resolve())
   await act(async () => waiting[0].resolve())
   expect(notes()).toEqual(["ลบเมลของ สอง แล้วย้อน"])
-  pressUndo()
-  fireEvent.click(screen.getByRole("button", { name: "ย้อน" }))
+  tap(screen.getByRole("button", { name: "ย้อน" }))
+  tap(screen.getByRole("button", { name: "ย้อน" }))
   await waitFor(() => expect(names()).toEqual(["สอง", "สาม"]))
   expect(notes()).toEqual(["ลบเมลของ หนึ่ง แล้วย้อน"])
   pressUndo()
@@ -337,6 +348,27 @@ test("a reply sent late opens the mail after it as the list is now", async () =>
   await act(async () => waiting[0].resolve())
   expect(names()).toEqual(["หนึ่ง", "สี่"])
   expect(openName()).toBe("สี่")
+})
+
+test("two mails brought back one right after the other on a new day are both on the page", async () => {
+  const source = createFixtureSource("normal")
+  const data = await loadHome(source)
+  const page = (people: Array<PersonMail>) => (
+    <HomeScreen data={{ ...data, people }} day="" source={source} composer={exampleComposer} />
+  )
+  const { rerender } = render(page(THREE))
+  press("ลบ")
+  await settled()
+  press("ลบ")
+  await settled()
+  rerender(page(THREE.slice(2)))
+  const { ask, waiting } = answers()
+  source.restoreMail = ask
+  pressUndo()
+  pressUndo()
+  await act(async () => waiting[0].resolve())
+  await act(async () => waiting[1].resolve())
+  expect(names()).toEqual(["หนึ่ง", "สอง", "สาม"])
 })
 
 test("a failure of a mail that has left the page is gone with it", async () => {

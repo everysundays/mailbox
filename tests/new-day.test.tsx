@@ -3,7 +3,6 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { getMailSource } from "@/mail/index"
 import { getRouter } from "@/router"
-import { waitOutDoubleTap } from "./after-double-tap"
 
 vi.mock("@/mail/source-name", () => ({ configuredSourceName: async () => "fixtures" }))
 
@@ -59,7 +58,6 @@ test("opened on a new day without a network the page stays, and the next opening
 
 test("a reply being typed is kept when its mail would leave the page on the new day", async () => {
   const [card] = screen.getAllByTestId("person-card")
-  waitOutDoubleTap()
   fireEvent.click(within(card).getByRole("button", { name: "ตอบกลับ" }))
   const field = screen.getByPlaceholderText<HTMLTextAreaElement>("พิมพ์แค่ใจความ")
   fireEvent.change(field, { target: { value: "ได้" } })
@@ -76,7 +74,6 @@ test("a reply being typed is kept on the new day also while another mail is open
   await openAgainAt("2026-12-21T07:00:00+07:00")
   await waitFor(() => expect(cardNames()).toEqual(["คุณนิด", "คุณต้น"]))
   const [first, second] = screen.getAllByTestId("person-card")
-  waitOutDoubleTap()
   fireEvent.click(within(first).getByRole("button", { name: "ตอบกลับ" }))
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "ได้" } })
   fireEvent.click(within(second).getByRole("button", { expanded: false }))

@@ -4,7 +4,6 @@ import { promisify } from "node:util"
 import { afterAll, beforeAll, expect, test } from "vitest"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { BASE_PATH } from "@/base-path"
-import { DOUBLE_TAP_MS } from "@/config"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { HomeScreen } from "@/home/home-screen"
 import { exampleComposer } from "@/mail/compose"
@@ -91,7 +90,6 @@ async function pressLaterAndPick(returnTime: number) {
   const data = await loadHome(source)
   const people = [{ ...data.people[0], id: MAIL_ID }]
   render(<HomeScreen data={{ ...data, people }} day="" source={source} composer={exampleComposer} />)
-  await new Promise((resolve) => setTimeout(resolve, DOUBLE_TAP_MS))
   fireEvent.click(screen.getByRole("button", { name: "snooze" }))
   const sheet = await screen.findByRole("dialog")
   const wanted = new Date(returnTime + THAI_OFFSET_MS)
