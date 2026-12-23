@@ -125,6 +125,16 @@ test("archive takes the mail away at once without trashing it, opens the next on
   expect(notes()).toEqual([])
 })
 
+test("an archived sample mail is off the page when it is opened again, until it is brought back", async () => {
+  const source = createFixtureSource("normal")
+  const listed = async () => (await loadHome(source)).people.map(({ id }) => id)
+  expect(await listed()).toEqual(["p1", "p2"])
+  await source.archiveMail("p1")
+  expect(await listed()).toEqual(["p2"])
+  await source.restoreMail("p1")
+  expect(await listed()).toEqual(["p1", "p2"])
+})
+
 test("a mail that cannot be archived is on the page again and the page says so", async () => {
   const source = await renderHome()
   source.archiveMail = failing()

@@ -318,7 +318,7 @@ export function createGmailSource(
   const saveSenderRules = async (choices: Array<SenderRuleChoice>) =>
     storeRules(config.dataDir, choices.map(({ senderId, rule }) => [senderId, rule]))
 
-  const archiveMail = (): Array<AccountMail> =>
+  const mailInArchive = (): Array<AccountMail> =>
     allMail().filter(
       ({ message }) =>
         !isInbox(message) &&
@@ -345,7 +345,7 @@ export function createGmailSource(
   }
 
   const clearableMail = () =>
-    toArchiveMails(archiveMail()).map((mail) => ({
+    toArchiveMails(mailInArchive()).map((mail) => ({
       ...mail,
       outdated: isGovernmentAddress(mail.senderId) && !insights.isCurrent(mail.id),
     }))

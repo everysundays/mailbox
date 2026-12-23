@@ -374,6 +374,7 @@ export function createFixtureSource(
       return [...data.people, ...data.newSenders.filter((s) => isPerson(s.id)).flatMap(toPeople)]
         .filter((p) => !sent.some((s) => s.mailId === p.id))
         .filter((p) => !trash.includes(p.id))
+        .filter((p) => !archived.has(p.id))
         .filter((p) => isOnPage(now, snoozed.get(p.id), 0, now))
         .map((p) => ({ ...p, lowPriority: lowPriority.has(p.senderId) }))
     },

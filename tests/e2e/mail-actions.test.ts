@@ -3,7 +3,7 @@ import path from "node:path"
 import { promisify } from "node:util"
 import { chromium } from "playwright-core"
 import type { Browser, Page } from "playwright-core"
-import { afterAll, beforeAll, expect, test, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest"
 import { BASE_PATH } from "@/base-path"
 import { DOUBLE_TAP_MS } from "@/config"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
@@ -71,6 +71,8 @@ beforeAll(async () => {
   page = await browser.newPage({ viewport: PHONE })
 }, 100_000)
 
+afterEach(() => page.setViewportSize(PHONE))
+
 afterAll(async () => {
   await browser.close()
   web.stop()
@@ -92,7 +94,6 @@ test.each([PHONE, SMALL_PHONE])("one mail is open with six buttons in one row, e
     .evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent))
   expect(spilling).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width)
-  await page.setViewportSize(PHONE)
 }, 60_000)
 
 test("a mail trashed on the page is in the Gmail trash, and ย้อน puts it in the Inbox and on the page again", async () => {
