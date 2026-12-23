@@ -1,4 +1,6 @@
 import type { GmailApi, GmailMessage, HistoryPage } from "@/gmail/api"
+import { BODY_MAX_CHARS } from "@/config"
+import { oneLine } from "@/mail/text"
 
 export const FAKE_ADDRESS = "someone@example.test"
 
@@ -23,6 +25,15 @@ export function fakeMessage(
     ],
     ...overrides,
   }
+}
+
+function readRaw(raw: string) {
+  const [head, body] = Buffer.from(raw, "base64url").toString("utf8").split("\r\n\r\n")
+  const headers = head
+    .split("\r\n")
+    .filter((line) => /^[\w-]+: /.test(line))
+    .map((line) => ({ name: line.slice(0, line.indexOf(":")), value: line.slice(line.indexOf(":") + 2) }))
+  return { headers, text: oneLine(Buffer.from(body, "base64").toString("utf8")) }
 }
 
 export class FakeGmail implements GmailApi {
@@ -85,7 +96,9 @@ export class FakeGmail implements GmailApi {
     this.guard("sendMessage")
     const id = `sent-${this.sent.length}`
     this.sent.push({ raw, threadId })
-    this.messages.set(id, fakeMessage(id, { threadId, labelIds: ["SENT"] }))
+    const { headers, text } = readRaw(raw)
+    this.messages.set(id, fakeMessage(id, { threadId, labelIds: ["SENT"], headers }))
+    this.bodies.set(id, text)
     return id
   }
 
@@ -102,10 +115,10 @@ export class FakeGmail implements GmailApi {
     return message
   }
 
-  async getMessageBody(id: string) {
+  async getMessageBody(id: string, max = BODY_MAX_CHARS) {
     this.guard("getMessageBody")
     if (!this.messages.has(id)) throw Object.assign(new Error("Not Found"), { status: 404 })
-    return this.bodies.get(id) ?? ""
+    return Array.from(this.bodies.get(id) ?? "").slice(0, max).join("")
   }
 
   async threadLabels(threadId: string) {
@@ -113,6 +126,13 @@ export class FakeGmail implements GmailApi {
     return [...this.messages.values()]
       .filter((message) => message.threadId === threadId)
       .flatMap((message) => message.labelIds)
+  }
+
+  async sentInThread(threadId: string) {
+    this.guard("sentInThread")
+    return [...this.messages.values()]
+      .filter((message) => message.threadId === threadId && message.labelIds.includes("SENT"))
+      .map((message) => message.id)
   }
 
   async listHistory(_startHistoryId: string, pageToken?: string) {

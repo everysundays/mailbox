@@ -23,6 +23,7 @@ export const COPY = {
   trashFailed: (name: string) => `ลบเมลของ ${name} ไม่สำเร็จ`,
   restoreFailed: (name: string) => `เอาเมลของ ${name} กลับมาไม่สำเร็จ`,
   sendFailed: (name: string) => `ส่งถึง ${name} ไม่สำเร็จ`,
+  otherTextSentBefore: (name: string) => `ส่งถึง ${name} ไปก่อนหน้านี้แล้ว ข้อความล่าสุดไม่ได้ส่ง`,
   snoozeFailed: (name: string) => `snooze เมลของ ${name} ไม่สำเร็จ`,
   priorityFailed: (name: string) => `เปลี่ยน priority ของ ${name} ไม่สำเร็จ`,
   pickReturnDay: "เลือกวันที่ต้องการกลับมาดู",

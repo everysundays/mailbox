@@ -40,7 +40,8 @@ test("the running app saves the subscription of the phone and hands it only to t
 
 test("the running app refuses an address that is no push service", async () => {
   const before = loadSubscription(dataDir)
-  await callApp(port(), "saveSubscriptionFn", examplePhone("https://127.0.0.1/other").subscription)
+  const { subscription } = examplePhone("https://127.0.0.1/other")
+  await expect(callApp(port(), "saveSubscriptionFn", subscription)).rejects.toThrow("push subscription of a phone")
   expect(loadSubscription(dataDir)).toEqual(before)
 })
 

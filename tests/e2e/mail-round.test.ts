@@ -156,6 +156,21 @@ test("mail of a sender set to always delete in the app is gone after one round w
   expect(page).toContain("Subject promo-unread")
 }, 60_000)
 
+test("a reply whose answer is lost on the line goes out once, also when it is sent again", async () => {
+  receive("ask-cut", FRIEND, "คน", "ถามตอนเน็ตหลุด")
+  gmail.history = [{ historyId: "104", changedIds: ["ask-cut"], deletedIds: [] }]
+  await round()
+  const sentBefore = gmail.sent.length
+  const send = () => callApp(web?.port ?? 0, "sendReplyFn", { mailId: "ask-cut", body: "ได้ครับ" })
+  fake.cutTheLineAfterNextSend()
+  await expect(send()).rejects.toThrow("sending the reply")
+  expect(gmail.sent).toHaveLength(sentBefore + 1)
+  expect(await mailPage()).toContain("ถามตอนเน็ตหลุด")
+  await send()
+  expect(gmail.sent).toHaveLength(sentBefore + 1)
+  expect(await mailPage()).not.toContain("ถามตอนเน็ตหลุด")
+}, 60_000)
+
 test("answered mail is gone from the opened app, also when Gmail answered it, until the person writes again", async () => {
   receive("ask-page", FRIEND, "คน", "ถามในแอป")
   receive("ask-gmail", FRIEND, "คน", "ถามในจีเมล")
@@ -165,7 +180,7 @@ test("answered mail is gone from the opened app, also when Gmail answered it, un
   expect(await mailPage()).toContain("ถามในจีเมล")
 
   await callApp(web?.port ?? 0, "sendReplyFn", { mailId: "ask-page", body: "ได้" })
-  expect(gmail.sent.map(({ threadId }) => threadId)).toEqual(["thread-ask-page"])
+  expect(gmail.sent.map(({ threadId }) => threadId)).toEqual(["thread-ask-cut", "thread-ask-page"])
   await closeApp()
   await openApp()
   expect(await mailPage()).not.toContain("ถามในแอป")
@@ -177,7 +192,7 @@ test("answered mail is gone from the opened app, also when Gmail answered it, un
   }
   later("from-gmail", "thread-ask-gmail", ["SENT"])
   later("asks-again", "thread-ask-page", ["INBOX"])
-  gmail.history = [{ historyId: "105", changedIds: ["sent-0", "from-gmail", "asks-again"], deletedIds: [] }]
+  gmail.history = [{ historyId: "105", changedIds: ["sent-1", "from-gmail", "asks-again"], deletedIds: [] }]
   await round()
   const page = await mailPage()
   expect(page).not.toContain("ถามในแอป")

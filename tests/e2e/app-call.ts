@@ -8,6 +8,7 @@ const WIRE_STRING = 1
 const WIRE_ARRAY = 9
 const WIRE_OBJECT = 10
 const WIRE_FEATURES = 127
+const WIRE_ERROR = "$TSR/Error"
 
 type Sent = string | Array<Sent> | { [name: string]: Sent }
 
@@ -36,5 +37,6 @@ export async function callApp(port: number, name: string, data: Sent) {
     headers: { "content-type": "application/json", "x-tsr-serverFn": "true", origin },
     body: wireFormat({ data }),
   })
-  if (!reply.ok) throw new Error(`the app refused ${name}: ${reply.status} ${await reply.text()}`)
+  const answer = await reply.text()
+  if (!reply.ok || answer.includes(WIRE_ERROR)) throw new Error(`the app refused ${name}: ${reply.status} ${answer}`)
 }

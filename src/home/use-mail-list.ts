@@ -31,14 +31,17 @@ function useMailNotes() {
   const [trashed, setTrashed] = useState<Array<TrashedMail>>([])
 
   const forgetFailure = (key: string) => setFailures((all) => all.filter((failure) => failure.key !== key))
+  const tell = (mail: PersonMail, key: string, text: string) =>
+    setFailures((all) => [...all.filter((failure) => failure.key !== key), { mailId: mail.id, key, text }])
 
   return {
     failure: failures.at(0),
     lastTrashed: trashed.at(-1),
     forgetFailure,
     forgetFailuresOf: (mail: PersonMail) => setFailures((all) => all.filter(({ mailId }) => mailId !== mail.id)),
+    tell,
     fail: (mail: PersonMail, key: string, text: string, cause: unknown) => {
-      setFailures((all) => [...all.filter((failure) => failure.key !== key), { mailId: mail.id, key, text }])
+      tell(mail, key, text)
       console.error(new Error(`${key} failed`, { cause }))
     },
     addTrashed: (added: TrashedMail) => setTrashed((all) => [...all, added].sort((a, b) => a.order - b.order)),
@@ -128,8 +131,9 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     const action = `sending the reply to mail ${mail.id}`
     notes.forgetFailure(action)
     try {
-      await source.sendReply(mail.id, body)
+      const sent = await source.sendReply(mail.id, body)
       leave(mail)
+      if (sent === "other-text-sent-before") notes.tell(mail, action, COPY.otherTextSentBefore(mail.from))
     } catch (cause) {
       notes.fail(mail, action, COPY.sendFailed(mail.from), cause)
     }
