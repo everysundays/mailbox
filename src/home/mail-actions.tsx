@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react"
-import { ArrowDown, Clock, ExternalLink, Reply, Trash2 } from "lucide-react"
+import { Archive, ArrowDown, Clock, ExternalLink, Reply, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { COPY } from "@/home/copy"
@@ -26,22 +26,27 @@ interface MailActionsProps {
   replying: boolean
   low: boolean
   onTrash: () => void
+  onArchive: () => void
   onReply: () => void
   onPriority: () => void
   onSnooze: () => void
 }
 
-export function MailActions({ gmailUrl, replying, low, onTrash, onReply, onPriority, onSnooze }: MailActionsProps) {
+export function MailActions({ gmailUrl, replying, low, ...on }: MailActionsProps) {
   return (
     <div
-      className={cn("grid grid-cols-5 border-t", !replying && "overflow-hidden rounded-b-xl")}
+      className={cn("grid grid-cols-6 border-t", !replying && "overflow-hidden rounded-b-xl")}
       data-testid="mail-actions"
     >
-      <Action onClick={onTrash}>
+      <Action onClick={on.onTrash}>
         <Trash2 />
         {COPY.trash}
       </Action>
-      <Action active={replying} aria-pressed={replying} onClick={onReply}>
+      <Action onClick={on.onArchive}>
+        <Archive />
+        {COPY.archive}
+      </Action>
+      <Action active={replying} aria-pressed={replying} onClick={on.onReply}>
         <Reply />
         {COPY.reply}
       </Action>
@@ -51,11 +56,11 @@ export function MailActions({ gmailUrl, replying, low, onTrash, onReply, onPrior
           {COPY.goSee}
         </GmailAnchor>
       </Action>
-      <Action active={low} aria-pressed={low} onClick={onPriority}>
+      <Action active={low} aria-pressed={low} onClick={on.onPriority}>
         <ArrowDown />
         {COPY.lowerPriority}
       </Action>
-      <Action onClick={onSnooze}>
+      <Action onClick={on.onSnooze}>
         <Clock />
         {COPY.snooze}
       </Action>

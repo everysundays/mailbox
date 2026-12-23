@@ -242,6 +242,9 @@ const snoozeFn = createServerFn({ method: "POST" })
 const trashMailFn = createServerFn({ method: "POST" })
   .validator(validateMailId)
   .handler(async ({ data }) => (await gmailSource()).trashMail(data))
+const archiveMailFn = createServerFn({ method: "POST" })
+  .validator(validateMailId)
+  .handler(async ({ data }) => (await gmailSource()).archiveMail(data))
 const restoreMailFn = createServerFn({ method: "POST" })
   .validator(validateMailId)
   .handler(async ({ data }) => (await gmailSource()).restoreMail(data))
@@ -264,6 +267,7 @@ export const gmailRemoteSource: MailSource = {
   sendReply: (mailId, body) => sendReplyFn({ data: { mailId, body } }),
   snooze: (mailId, returnDay) => snoozeFn({ data: { mailId, returnDay } }),
   trashMail: (mailId) => trashMailFn({ data: mailId }),
+  archiveMail: (mailId) => archiveMailFn({ data: mailId }),
   restoreMail: (mailId) => restoreMailFn({ data: mailId }),
   setLowPriority: (senderId, low) => setLowPriorityFn({ data: { senderId, low } }),
   archiveSenders: () => archiveSendersFn(),

@@ -261,6 +261,7 @@ export interface FixtureMailSource extends MailSource {
   rules: Array<SenderRuleChoice>
   trash: Array<string>
   lowPriority: Set<string>
+  archived: Set<string>
   unsubscribes: Map<string, UnsubscribeStatus>
 }
 
@@ -330,6 +331,7 @@ export function createFixtureSource(
   const snoozed = new Map<string, string>()
   const trash: Array<string> = []
   const lowPriority = new Set<string>()
+  const archived = new Set<string>()
   const unsubscribes = new Map<string, UnsubscribeStatus>()
   const mailboxesOf = (senderId: string) =>
     (MAILBOX_SEEDS[senderId] ?? []).map((seed) =>
@@ -359,6 +361,7 @@ export function createFixtureSource(
     snoozed,
     trash,
     lowPriority,
+    archived,
     unsubscribes,
     accounts: async () => [...accounts],
     removeAccount: async (accountId) => {
@@ -405,7 +408,11 @@ export function createFixtureSource(
     trashMail: async (mailId) => {
       trash.push(mailId)
     },
+    archiveMail: async (mailId) => {
+      archived.add(mailId)
+    },
     restoreMail: async (mailId) => {
+      archived.delete(mailId)
       trash.splice(0, trash.length, ...trash.filter((id) => id !== mailId))
     },
     setLowPriority: async (senderId, low) => {

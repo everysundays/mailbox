@@ -2,6 +2,7 @@ import { useState } from "react"
 import { cn } from "@/lib/utils"
 import { MailActions } from "@/home/mail-actions"
 import { ReplyBox } from "@/home/reply-box"
+import type { RemoveWay } from "@/home/use-mail-list"
 import { useReplyDraft } from "@/home/use-reply-draft"
 import type { AccountTone } from "@/mail/account-tone"
 import type { ReplyComposer } from "@/mail/compose"
@@ -45,7 +46,7 @@ function MailText({ mail, tone }: { mail: PersonMail; tone?: AccountTone }) {
 export interface MailHandlers {
   onOpen: (mail: PersonMail) => void
   onSend: (mail: PersonMail, body: string) => Promise<void>
-  onTrash: (mail: PersonMail) => void
+  onRemove: (mail: PersonMail, way: RemoveWay) => void
   onPriority: (mail: PersonMail) => void
   onSnooze: (mail: PersonMail) => void
 }
@@ -94,7 +95,8 @@ export function PersonCard({ mail, open, away, low, tone, composer, className, .
             gmailUrl={mail.gmailUrl}
             replying={replying}
             low={low}
-            onTrash={() => on.onTrash(mail)}
+            onTrash={() => on.onRemove(mail, "trash")}
+            onArchive={() => on.onRemove(mail, "archive")}
             onReply={toggleReply}
             onPriority={() => on.onPriority(mail)}
             onSnooze={() => on.onSnooze(mail)}

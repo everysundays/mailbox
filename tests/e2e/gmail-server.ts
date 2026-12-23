@@ -42,7 +42,7 @@ async function sendReply(gmail: FakeGmail, request: http.IncomingMessage) {
 }
 
 async function modifyReply(gmail: FakeGmail, id: string, request: http.IncomingMessage) {
-  const { addLabelIds, removeLabelIds } = (await json(request)) as Record<string, string[]>
+  const { addLabelIds = [], removeLabelIds = [] } = (await json(request)) as Partial<Record<string, string[]>>
   gmail.changeLabels(id, addLabelIds, removeLabelIds)
   return { id }
 }

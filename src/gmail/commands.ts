@@ -2,7 +2,7 @@ import { causeChain } from "./errors"
 import type { AccountStore, CommandEntry, CommandOrigin } from "./store"
 import { withStore } from "./store"
 
-export type Command = "reply" | "trash" | "undo" | "rule-trash"
+export type Command = "reply" | "trash" | "archive" | "undo" | "rule-trash"
 
 export interface CommandOutcome {
   command: Command

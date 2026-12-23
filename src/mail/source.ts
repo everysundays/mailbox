@@ -111,6 +111,7 @@ export interface MailSource {
   sendReply: (mailId: string, body: string) => Promise<SentReply>
   snooze: (mailId: string, returnDay: string) => Promise<void>
   trashMail: (mailId: string) => Promise<void>
+  archiveMail: (mailId: string) => Promise<void>
   restoreMail: (mailId: string) => Promise<void>
   setLowPriority: (senderId: string, low: boolean) => Promise<void>
   archiveSenders: () => Promise<ArchiveSummary>

@@ -14,9 +14,27 @@ interface Failure {
   text: string
 }
 
-interface TrashedMail {
+const REMOVE_WAYS = {
+  trash: {
+    move: (source: MailSource, mailId: string) => source.trashMail(mailId),
+    action: "trashing",
+    done: COPY.trashed,
+    failed: COPY.trashFailed,
+  },
+  archive: {
+    move: (source: MailSource, mailId: string) => source.archiveMail(mailId),
+    action: "archiving",
+    done: COPY.archived,
+    failed: COPY.archiveFailed,
+  },
+}
+
+export type RemoveWay = keyof typeof REMOVE_WAYS
+
+interface RemovedMail {
   order: number
   mail: PersonMail
+  way: RemoveWay
 }
 
 export interface MailNote {
@@ -28,7 +46,7 @@ export interface MailNote {
 
 function useMailNotes() {
   const [failures, setFailures] = useState<Array<Failure>>([])
-  const [trashed, setTrashed] = useState<Array<TrashedMail>>([])
+  const [removed, setRemoved] = useState<Array<RemovedMail>>([])
 
   const forgetFailure = (key: string) => setFailures((all) => all.filter((failure) => failure.key !== key))
   const tell = (mail: PersonMail, key: string, text: string) =>
@@ -36,7 +54,7 @@ function useMailNotes() {
 
   return {
     failure: failures.at(0),
-    lastTrashed: trashed.at(-1),
+    lastRemoved: removed.at(-1),
     forgetFailure,
     forgetFailuresOf: (mail: PersonMail) => setFailures((all) => all.filter(({ mailId }) => mailId !== mail.id)),
     tell,
@@ -44,9 +62,9 @@ function useMailNotes() {
       tell(mail, key, text)
       console.error(new Error(`${key} failed`, { cause }))
     },
-    addTrashed: (added: TrashedMail) => setTrashed((all) => [...all, added].sort((a, b) => a.order - b.order)),
-    removeTrashed: ({ order }: TrashedMail) => setTrashed((all) => all.filter((one) => one.order !== order)),
-    forgetTrashed: () => setTrashed([]),
+    addRemoved: (added: RemovedMail) => setRemoved((all) => [...all, added].sort((a, b) => a.order - b.order)),
+    dropRemoved: ({ order }: RemovedMail) => setRemoved((all) => all.filter((one) => one.order !== order)),
+    forgetRemoved: () => setRemoved([]),
   }
 }
 
@@ -89,7 +107,7 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
   const priorities = useSenderPriorities(source, (mail, cause) =>
     notes.fail(mail, `saving the priority of the sender of mail ${mail.id}`, COPY.priorityFailed(mail.from), cause)
   )
-  const trashOrder = useRef(0)
+  const removeOrder = useRef(0)
 
   const listed = current.loaded === loaded ? current.mails : loaded
   const isAway = (mail: PersonMail) =>
@@ -165,32 +183,32 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     }
   }
 
-  const restore = async (trashed: TrashedMail) => {
-    const { mail } = trashed
-    const action = `bringing mail ${mail.id} back from the trash`
+  const restore = async (removed: RemovedMail) => {
+    const { mail } = removed
+    const action = `bringing mail ${mail.id} back to the Inbox`
     notes.forgetFailure(action)
-    notes.removeTrashed(trashed)
+    notes.dropRemoved(removed)
     try {
       await source.restoreMail(mail.id)
       changeListed((mails) => (mails.some(({ id }) => id === mail.id) ? mails : [mail, ...mails]))
       comeBack(mail)
       open(mail)
     } catch (cause) {
-      notes.addTrashed(trashed)
+      notes.addRemoved(removed)
       notes.fail(mail, action, COPY.restoreFailed(mail.from), cause)
     }
   }
 
-  const trash = async (mail: PersonMail) => {
-    const action = `moving mail ${mail.id} to the trash`
-    const order = ++trashOrder.current
+  const remove = async (mail: PersonMail, way: RemoveWay) => {
+    const { move, action, failed } = REMOVE_WAYS[way]
+    const order = ++removeOrder.current
     leave(mail)
     try {
-      await source.trashMail(mail.id)
-      notes.addTrashed({ order, mail })
+      await move(source, mail.id)
+      notes.addRemoved({ order, mail, way })
     } catch (cause) {
       comeBack(mail)
-      notes.fail(mail, action, COPY.trashFailed(mail.from), cause)
+      notes.fail(mail, `${action} mail ${mail.id}`, failed(mail.from), cause)
     }
   }
 
@@ -199,17 +217,17 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     priorities.toggle(mail)
   }
 
-  const { failure, lastTrashed } = notes
+  const { failure, lastRemoved } = notes
   const failedNote: MailNote | undefined = failure && {
     id: failure.key,
     text: failure.text,
     close: () => notes.forgetFailure(failure.key),
   }
-  const trashedNote: MailNote | undefined = lastTrashed && {
-    id: `trashed ${lastTrashed.order}`,
-    text: COPY.trashed(lastTrashed.mail.from),
-    close: notes.forgetTrashed,
-    undo: () => void restore(lastTrashed),
+  const removedNote: MailNote | undefined = lastRemoved && {
+    id: `removed ${lastRemoved.order}`,
+    text: REMOVE_WAYS[lastRemoved.way].done(lastRemoved.mail.from),
+    close: notes.forgetRemoved,
+    undo: () => void restore(lastRemoved),
   }
 
   return {
@@ -219,14 +237,14 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     openId,
     chosenId: opened?.id,
     failedNote,
-    trashedNote,
+    removedNote,
     isLow: priorities.isLow,
     open,
     send,
     snooze,
-    trash,
+    remove,
     togglePriority,
     add,
-    forgetTrashed: notes.forgetTrashed,
+    forgetRemoved: notes.forgetRemoved,
   }
 }

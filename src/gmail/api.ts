@@ -51,6 +51,7 @@ export interface GmailApi {
   ) => Promise<HistoryPage>
   trashMessage: (id: string) => Promise<void>
   untrashMessage: (id: string) => Promise<void>
+  archiveMessage: (id: string) => Promise<void>
   returnToInbox: (id: string) => Promise<void>
   sendMessage: (raw: string, threadId: string) => Promise<string>
 }
@@ -144,6 +145,9 @@ export function createGmailApi(auth: OAuth2Client): GmailApi {
     },
     async untrashMessage(id) {
       await gmail.users.messages.untrash({ userId, id })
+    },
+    async archiveMessage(id) {
+      await gmail.users.messages.modify({ userId, id, requestBody: { removeLabelIds: [INBOX_LABEL] } })
     },
     async returnToInbox(id) {
       await gmail.users.messages.modify({

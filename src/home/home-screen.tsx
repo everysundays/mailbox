@@ -57,7 +57,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
           composer={composer}
           onOpen={list.open}
           onSend={list.send}
-          onTrash={(mail) => void list.trash(mail)}
+          onRemove={(mail, way) => void list.remove(mail, way)}
           onPriority={list.togglePriority}
           onSnooze={(mail) => setSnoozing({ mail, open: true })}
         />
@@ -71,7 +71,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
               running={running}
               onToggle={(id) => void toggle(id)}
               onChoose={(sender, choice) => {
-                list.forgetTrashed()
+                list.forgetRemoved()
                 void choose(sender, choice)
               }}
             />
@@ -86,8 +86,8 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
           onClose={closeCalendar}
         />
       )}
-      {list.failedNote || list.trashedNote ? (
-        <MailNotes failed={list.failedNote} trashed={list.trashedNote} />
+      {list.failedNote || list.removedNote ? (
+        <MailNotes failed={list.failedNote} removed={list.removedNote} />
       ) : (
         note && <UnsubscribeNote note={note} onClose={closeNote} />
       )}
