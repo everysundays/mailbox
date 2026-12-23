@@ -90,7 +90,7 @@ async function pressLaterAndPick(returnTime: number) {
   const data = await loadHome(source)
   const people = [{ ...data.people[0], id: MAIL_ID }]
   render(<HomeScreen data={{ ...data, people }} day="" source={source} composer={exampleComposer} />)
-  fireEvent.click(screen.getByRole("button", { name: "ไว้ทีหลัง" }))
+  fireEvent.click(screen.getByRole("button", { name: "snooze" }))
   const sheet = await screen.findByRole("dialog")
   const wanted = new Date(returnTime + THAI_OFFSET_MS)
   const month = new Intl.DateTimeFormat("th-TH", { month: "long", year: "numeric", timeZone: "UTC" }).format(wanted)

@@ -26,11 +26,14 @@ async function renderHome(source = createFixtureSource("normal")) {
 }
 
 function cardNames() {
-  return screen.getAllByTestId("person-card").map((card) => card.querySelector("p")?.textContent)
+  return screen.getAllByTestId("person-card").map((card) => within(card).getByTestId("from").textContent)
 }
 
 async function openCalendar(card = 0) {
-  fireEvent.click(within(screen.getAllByTestId("person-card")[card]).getByText("ไว้ทีหลัง"))
+  const wanted = screen.getAllByTestId("person-card")[card]
+  const row = within(wanted).queryByRole("button", { expanded: false })
+  if (row) fireEvent.click(row)
+  fireEvent.click(within(wanted).getByRole("button", { name: "snooze" }))
   return screen.findByRole("dialog")
 }
 
@@ -38,7 +41,7 @@ function dayButton(sheet: HTMLElement, day: number) {
   return within(sheet).getByText(String(day)).closest("button")!
 }
 
-test("ไว้ทีหลัง opens a sheet with the heading, the sender, the Thai month and ยกเลิก, and the card stays", async () => {
+test("snooze opens a sheet with the heading, the sender, the Thai month and ยกเลิก, and the card stays", async () => {
   await renderHome()
   const sheet = await openCalendar()
   expect(within(sheet).getByRole("heading", { name: "เลือกวันที่ต้องการกลับมาดู" })).toBeTruthy()
@@ -109,6 +112,7 @@ test("when the day cannot be saved the card is back in its place", async () => {
   fireEvent.click(dayButton(await openCalendar(), 24))
   expect(cardNames()).toEqual(["คุณต้น"])
   await waitFor(() => expect(cardNames()).toEqual(["คุณนิด", "คุณต้น"]))
+  expect(screen.getByText("snooze เมลของ คุณนิด ไม่สำเร็จ")).toBeTruthy()
   expect(logged).toHaveBeenCalledOnce()
 })
 
@@ -119,7 +123,7 @@ test("a card that was put off is back on its day in a page that stayed open, and
   )
   const { rerender } = render(await page())
   fireEvent.click(dayButton(await openCalendar(), 24))
-  fireEvent.click(screen.getByRole("button", { name: "ตอบ", hidden: true }))
+  fireEvent.click(screen.getByRole("button", { name: "ตอบกลับ", hidden: true }))
   fireEvent.change(screen.getByPlaceholderText("พิมพ์แค่ใจความ"), { target: { value: "ได้" } })
   vi.setSystemTime(Date.parse("2026-12-23T23:59:59+07:00"))
   rerender(await page())

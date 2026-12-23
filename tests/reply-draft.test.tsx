@@ -7,38 +7,60 @@ import type { PersonMail } from "@/mail/source"
 
 const MAIL: PersonMail = {
   id: "m1",
+  senderId: "nid@example.com",
   from: "คุณนิด",
   account: "me@example.com",
   ask: "ขอใบเสนอราคา",
   draft: "",
   gmailUrl: "https://mail.google.com/",
+  lowPriority: false,
 }
 
 interface Request {
   gist: string
+  previous?: string
   resolve: (draft: string) => void
+  reject: (cause: Error) => void
 }
 
 function controlledComposer() {
   const requests: Array<Request> = []
   const composer: ReplyComposer = {
-    composeReply: (_mail, gist) =>
-      new Promise<string>((resolve) => {
-        requests.push({ gist, resolve })
+    composeReply: (_mail, gist, previous) =>
+      new Promise<string>((resolve, reject) => {
+        requests.push({ gist, previous, resolve, reject })
       }),
   }
   return { composer, requests }
 }
 
-function renderCard(composer: ReplyComposer) {
-  const onSend = vi.fn()
-  render(<PersonCard mail={MAIL} composer={composer} onSend={onSend} onLater={vi.fn()} />)
-  fireEvent.click(screen.getByRole("button", { name: "ตอบ" }))
-  return { onSend, gist: screen.getByPlaceholderText("พิมพ์แค่ใจความ") }
+function renderCard(composer: ReplyComposer, onSend = vi.fn(() => Promise.resolve())) {
+  const card = (open: boolean) => (
+    <PersonCard
+      mail={MAIL}
+      open={open}
+      low={false}
+      composer={composer}
+      onOpen={vi.fn()}
+      onSend={onSend}
+      onTrash={vi.fn()}
+      onPriority={vi.fn()}
+      onSnooze={vi.fn()}
+    />
+  )
+  const { rerender } = render(card(true))
+  fireEvent.click(button("ตอบกลับ"))
+  return { onSend, setOpen: (open: boolean) => rerender(card(open)) }
 }
 
-function type(field: HTMLElement, value: string) {
-  fireEvent.change(field, { target: { value } })
+const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name })
+const field = () => screen.getByPlaceholderText<HTMLTextAreaElement>("พิมพ์แค่ใจความ")
+const tooltip = () => screen.queryByTestId("draft-tooltip")
+const shownDraft = () => screen.getByTestId("draft").textContent
+const discard = () => screen.getAllByRole("button", { name: "ลบ" }).find((found) => tooltip()?.contains(found))!
+
+function type(value: string) {
+  fireEvent.change(field(), { target: { value } })
 }
 
 async function pass(ms: number) {
@@ -47,8 +69,10 @@ async function pass(ms: number) {
   })
 }
 
-function sendButton() {
-  return screen.getByRole<HTMLButtonElement>("button", { name: "ส่งร่างนี้" })
+async function writeDraft(requests: Array<Request>, gist: string, draft: string) {
+  type(gist)
+  await pass(DRAFT_DELAY_MS)
+  await act(async () => requests.at(-1)?.resolve(draft))
 }
 
 beforeEach(() => vi.useFakeTimers())
@@ -56,62 +80,124 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
-test("typing without a pause asks for one draft, of the last text, after the pause", async () => {
+test("typing without a pause asks for one draft, of the last text, and shows the tooltip after the pause", async () => {
   const { composer, requests } = controlledComposer()
-  const { gist } = renderCard(composer)
+  renderCard(composer)
   for (const value of ["ส", "ส่ง", "ส่งพ", "ส่งพฤหัส"]) {
-    type(gist, value)
+    type(value)
     await pass(DRAFT_DELAY_MS - 1)
   }
   expect(requests).toHaveLength(0)
+  expect(tooltip()).toBeNull()
   await pass(1)
   expect(requests.map((request) => request.gist)).toEqual(["ส่งพฤหัส"])
+  expect(shownDraft()).toBe("กำลังเขียน")
+  expect(button("ส่ง").disabled).toBe(true)
+})
+
+test("no text and spaces only ask for nothing", async () => {
+  const { composer, requests } = controlledComposer()
+  renderCard(composer)
+  type("  ")
+  await pass(DRAFT_DELAY_MS)
+  expect(requests).toHaveLength(0)
+  expect(tooltip()).toBeNull()
 })
 
 test("an older draft that arrives after a newer one is never shown or sent", async () => {
   const { composer, requests } = controlledComposer()
-  const { gist, onSend } = renderCard(composer)
-  type(gist, "ส่งพุธ")
+  const { onSend } = renderCard(composer)
+  type("ส่งพุธ")
   await pass(DRAFT_DELAY_MS)
-  type(gist, "ส่งพฤหัส")
+  type("ส่งพฤหัส")
   await pass(DRAFT_DELAY_MS)
-  expect(requests.map((request) => request.gist)).toEqual(["ส่งพุธ", "ส่งพฤหัส"])
   await act(async () => requests[1].resolve("ร่าง พฤหัส"))
   await act(async () => requests[0].resolve("ร่าง พุธ"))
-  expect(screen.getByTestId("draft").textContent).toBe("ร่าง พฤหัส")
-  fireEvent.click(sendButton())
+  expect(shownDraft()).toBe("ร่าง พฤหัส")
+  await act(async () => fireEvent.click(button("ส่ง")))
   expect(onSend).toHaveBeenCalledWith(MAIL, "ร่าง พฤหัส")
 })
 
-test("the draft cannot be sent until it is written from the last typed text", async () => {
+test("changing the text takes the old draft away until the new one is written", async () => {
   const { composer, requests } = controlledComposer()
-  const { gist, onSend } = renderCard(composer)
-  type(gist, "ส่งพุธ")
+  renderCard(composer)
+  await writeDraft(requests, "ส่งพุธ", "ร่าง พุธ")
+  expect(button("ส่ง").disabled).toBe(false)
+  type("ส่งพฤหัส")
+  expect(tooltip()).toBeNull()
   await pass(DRAFT_DELAY_MS)
-  await act(async () => requests[0].resolve("ร่าง พุธ"))
-  expect(sendButton().disabled).toBe(false)
-  type(gist, "ส่งพฤหัส")
-  expect(sendButton().disabled).toBe(true)
-  fireEvent.click(sendButton())
-  await pass(DRAFT_DELAY_MS)
-  expect(sendButton().disabled).toBe(true)
+  expect(button("ส่ง").disabled).toBe(true)
   await act(async () => requests[1].resolve("ร่าง พฤหัส"))
-  expect(sendButton().disabled).toBe(false)
-  fireEvent.click(sendButton())
-  expect(onSend).toHaveBeenCalledTimes(1)
-  expect(onSend).toHaveBeenCalledWith(MAIL, "ร่าง พฤหัส")
+  expect(shownDraft()).toBe("ร่าง พฤหัส")
+  expect(button("ส่ง").disabled).toBe(false)
 })
 
-test("a draft that fails keeps the card from sending an older draft", async () => {
-  const composer: ReplyComposer = { composeReply: () => Promise.reject(new Error("offline")) }
+test("pressing send twice while it is being sent sends once, and the draft stays when sending fails", async () => {
+  const { composer, requests } = controlledComposer()
+  let finish = () => {}
+  const { onSend } = renderCard(composer, vi.fn(() => new Promise<void>((resolve) => (finish = resolve))))
+  await writeDraft(requests, "ได้", "ได้ครับ")
+  fireEvent.click(button("ส่ง"))
+  fireEvent.click(button("ส่ง"))
+  expect(onSend).toHaveBeenCalledTimes(1)
+  expect(field().readOnly).toBe(true)
+  await act(async () => finish())
+  expect(shownDraft()).toBe("ได้ครับ")
+  expect(button("ส่ง").disabled).toBe(false)
+})
+
+test("เขียนใหม่ asks for another version of the same text and says which one was not wanted", async () => {
+  const { composer, requests } = controlledComposer()
+  renderCard(composer)
+  await writeDraft(requests, "ได้", "ได้ครับ")
+  fireEvent.click(button("เขียนใหม่"))
+  expect(requests[1]).toMatchObject({ gist: "ได้", previous: "ได้ครับ" })
+  expect(button("ส่ง").disabled).toBe(true)
+  await act(async () => requests[1].resolve("ยินดีครับ"))
+  expect(shownDraft()).toBe("ยินดีครับ")
+  expect(field().value).toBe("ได้")
+})
+
+test("ลบ in the tooltip throws the draft and the text away and closes the field", async () => {
+  const { composer, requests } = controlledComposer()
+  const { onSend } = renderCard(composer)
+  await writeDraft(requests, "ได้", "ได้ครับ")
+  fireEvent.click(discard())
+  expect(tooltip()).toBeNull()
+  expect(screen.queryByRole("textbox")).toBeNull()
+  fireEvent.click(button("ตอบกลับ"))
+  expect(field().value).toBe("")
+  expect(onSend).not.toHaveBeenCalled()
+})
+
+test("a draft that fails says so, cannot be sent and can be written again", async () => {
   const errors = vi.spyOn(console, "error").mockImplementation(() => {})
-  const { gist } = renderCard(composer)
-  type(gist, "ส่งพฤหัส")
+  const { composer, requests } = controlledComposer()
+  renderCard(composer)
+  type("ส่งพฤหัส")
   await pass(DRAFT_DELAY_MS)
-  expect(sendButton().disabled).toBe(true)
+  await act(async () => requests[0].reject(new Error("offline")))
+  expect(shownDraft()).toBe("เขียนไม่สำเร็จ")
+  expect(button("ส่ง").disabled).toBe(true)
   expect(errors).toHaveBeenCalledTimes(1)
   expect(String(errors.mock.calls[0][0])).not.toContain("ส่งพฤหัส")
-  errors.mockRestore()
+  fireEvent.click(button("เขียนใหม่"))
+  await act(async () => requests[1].resolve("ร่าง พฤหัส"))
+  expect(shownDraft()).toBe("ร่าง พฤหัส")
+})
+
+test("a reply under way is still there when the mail is closed and opened again", async () => {
+  const { composer, requests } = controlledComposer()
+  const { setOpen } = renderCard(composer)
+  type("ได้")
+  setOpen(false)
+  expect(screen.queryByRole("textbox")).toBeNull()
+  await pass(DRAFT_DELAY_MS)
+  await act(async () => requests[0].resolve("ได้ครับ"))
+  setOpen(true)
+  expect(field().value).toBe("ได้")
+  expect(shownDraft()).toBe("ได้ครับ")
 })

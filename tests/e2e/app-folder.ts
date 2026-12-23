@@ -15,7 +15,9 @@ process.stdin.on("end", () => {
   const prompt = Buffer.concat(chunks).toString("utf8")
   const [, kind] = prompt.match(/kind-is-([^\\s"\\\\]+)/) ?? []
   const [, summary] = prompt.match(/summary-is-([^\\s"\\\\]+)/) ?? []
-  const answer = prompt.includes("Suggest a rule")
+  const answer = prompt.includes('"reply"')
+    ? { reply: prompt.includes('"previous"') ? "ยินดีครับ" : "ได้ครับ" }
+    : prompt.includes("Suggest a rule")
     ? { rule: "look" }
     : prompt.includes("Say in Thai")
       ? { summary }

@@ -16,6 +16,7 @@ import {
   toAiMail,
 } from "./insights"
 import { composeReply } from "./mail-ai"
+import type { ComposeRequest } from "./remote"
 import type { AiRunner } from "./runner"
 import { claudeRunner } from "./runner"
 
@@ -48,13 +49,12 @@ function findMessage(config: GmailConfig, mailId: string) {
 }
 
 export async function composeStoredReply(
-  mailId: string,
-  gist: string,
+  { mailId, gist, previous }: ComposeRequest,
   config: GmailConfig = readGmailConfig(),
   runner: AiRunner = claudeRunner(),
   apiFor: GmailApiFactory = googleAccountDeps(config).apiFor
 ) {
   const { accountId, message } = findMessage(config, mailId)
   const api = apiFor(loadAccountFile(config.accountsDir, accountId).tokens)
-  return composeReply(runner, toAiMail(message, await api.getMessageBody(mailId)), gist)
+  return composeReply(runner, toAiMail(message, await api.getMessageBody(mailId)), gist, previous)
 }

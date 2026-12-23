@@ -66,19 +66,23 @@ const ACCOUNTS: Array<Account> = [
 const PEOPLE: Array<PersonMail> = [
   {
     id: "p1",
+    senderId: "nid@example.com",
     from: "คุณนิด",
     account: "studio@example.com",
     ask: "ขอใบเสนอราคางานเว็บรอบ 2 ภายในวันศุกร์ และถามว่าปรับราคาจากรอบแรกได้ไหม",
     draft: "ได้ครับ จะส่งให้ภายในพฤหัสนะครับ",
     gmailUrl: gmailThreadUrl("studio@example.com", "p1"),
+    lowPriority: false,
   },
   {
     id: "p2",
+    senderId: "ton@example.com",
     from: "คุณต้น",
     account: "me@example.com",
     ask: "ว่างคุยเรื่องเวิร์กช็อปสัปดาห์หน้าไหม",
     draft: "ว่างอังคารบ่ายครับ",
     gmailUrl: gmailThreadUrl("me@example.com", "p2"),
+    lowPriority: false,
   },
 ]
 
@@ -256,6 +260,7 @@ export interface FixtureMailSource extends MailSource {
   snoozed: Map<string, string>
   rules: Array<SenderRuleChoice>
   trash: Array<string>
+  lowPriority: Set<string>
   unsubscribes: Map<string, UnsubscribeStatus>
 }
 
@@ -275,7 +280,16 @@ function toSenderMails(sender: NewSenderSeed): Array<SenderMail> {
 function toPeople(sender: NewSenderSeed): Array<PersonMail> {
   return sender.mails.map(({ account, summary }, i) => {
     const id = newMailId(sender, i)
-    return { id, from: sender.name, account, ask: summary, draft: "", gmailUrl: gmailThreadUrl(account, id) }
+    return {
+      id,
+      senderId: sender.id,
+      from: sender.name,
+      account,
+      ask: summary,
+      draft: "",
+      gmailUrl: gmailThreadUrl(account, id),
+      lowPriority: false,
+    }
   })
 }
 
@@ -315,6 +329,7 @@ export function createFixtureSource(
   const sent: Array<SentReply> = []
   const snoozed = new Map<string, string>()
   const trash: Array<string> = []
+  const lowPriority = new Set<string>()
   const unsubscribes = new Map<string, UnsubscribeStatus>()
   const mailboxesOf = (senderId: string) =>
     (MAILBOX_SEEDS[senderId] ?? []).map((seed) =>
@@ -343,6 +358,7 @@ export function createFixtureSource(
     sent,
     snoozed,
     trash,
+    lowPriority,
     unsubscribes,
     accounts: async () => [...accounts],
     removeAccount: async (accountId) => {
@@ -354,7 +370,9 @@ export function createFixtureSource(
       const now = Date.now()
       return [...data.people, ...data.newSenders.filter((s) => isPerson(s.id)).flatMap(toPeople)]
         .filter((p) => !sent.some((s) => s.mailId === p.id))
+        .filter((p) => !trash.includes(p.id))
         .filter((p) => isOnPage(now, snoozed.get(p.id), 0, now))
+        .map((p) => ({ ...p, lowPriority: lowPriority.has(p.senderId) }))
     },
     financeSummary: async () => data.finance,
     financeDocuments: async (query) => findFinanceDocuments(FINANCE_DOCUMENTS, query),
@@ -382,6 +400,16 @@ export function createFixtureSource(
     snooze: async (mailId, returnDay) => {
       checkReturnDay(returnDay, Date.now())
       snoozed.set(mailId, returnDay)
+    },
+    trashMail: async (mailId) => {
+      trash.push(mailId)
+    },
+    restoreMail: async (mailId) => {
+      trash.splice(0, trash.length, ...trash.filter((id) => id !== mailId))
+    },
+    setLowPriority: async (senderId, low) => {
+      if (low) lowPriority.add(senderId)
+      else lowPriority.delete(senderId)
     },
     archiveSenders: async () => summarizeArchive(archive(), unsubscribeOf),
     trashSender: async (senderId, { alwaysDrop, shownIds }: TrashOptions = ALWAYS_DROP): Promise<TrashBatch> => {

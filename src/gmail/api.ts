@@ -1,6 +1,7 @@
 import { gmail_v1 } from "@googleapis/gmail"
 import type { OAuth2Client } from "google-auth-library"
 import { messageBody } from "./body"
+import { INBOX_LABEL, TRASH_LABEL } from "./message"
 
 export interface GmailProfile {
   emailAddress: string
@@ -49,6 +50,7 @@ export interface GmailApi {
   ) => Promise<HistoryPage>
   trashMessage: (id: string) => Promise<void>
   untrashMessage: (id: string) => Promise<void>
+  returnToInbox: (id: string) => Promise<void>
   sendMessage: (raw: string, threadId: string) => Promise<string>
 }
 
@@ -134,6 +136,13 @@ export function createGmailApi(auth: OAuth2Client): GmailApi {
     },
     async untrashMessage(id) {
       await gmail.users.messages.untrash({ userId, id })
+    },
+    async returnToInbox(id) {
+      await gmail.users.messages.modify({
+        userId,
+        id,
+        requestBody: { addLabelIds: [INBOX_LABEL], removeLabelIds: [TRASH_LABEL] },
+      })
     },
     async sendMessage(raw, threadId) {
       const { data } = await gmail.users.messages.send({

@@ -1,33 +1,39 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { DRAFT_DELAY_MS } from "@/config"
 import type { ReplyComposer } from "@/mail/compose"
 import type { PersonMail } from "@/mail/source"
 
-interface Written {
-  gist: string
-  draft: string
-}
+export type ReplyDraft = { state: "none" | "writing" | "failed" } | { state: "ready"; text: string }
 
 export function useReplyDraft(mail: PersonMail, composer: ReplyComposer) {
   const [gist, setGist] = useState("")
-  const [written, setWritten] = useState<Written>({ gist: "", draft: mail.draft })
+  const [draft, setDraft] = useState<ReplyDraft>({ state: "none" })
+  const lastRequest = useRef(0)
+  const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
 
-  useEffect(() => {
-    if (gist === written.gist) return
-    let current = true
-    const timer = setTimeout(async () => {
-      try {
-        const draft = await composer.composeReply(mail, gist)
-        if (current) setWritten({ gist, draft })
-      } catch (cause) {
-        console.error(new Error(`composeReply failed for mail ${mail.id}`, { cause }))
-      }
-    }, DRAFT_DELAY_MS)
-    return () => {
-      current = false
-      clearTimeout(timer)
+  useEffect(() => () => clearTimeout(pause.current), [])
+
+  const write = async (text: string, previous?: string) => {
+    const request = ++lastRequest.current
+    const show = (next: ReplyDraft) => request === lastRequest.current && setDraft(next)
+    show({ state: "writing" })
+    try {
+      show({ state: "ready", text: await composer.composeReply(mail, text, previous) })
+    } catch (cause) {
+      show({ state: "failed" })
+      console.error(new Error(`composeReply failed for mail ${mail.id}`, { cause }))
     }
-  }, [gist, written.gist, mail, composer])
+  }
 
-  return { draft: written.draft, ready: gist === written.gist, setGist }
+  const type = (text: string) => {
+    lastRequest.current += 1
+    clearTimeout(pause.current)
+    setGist(text)
+    setDraft({ state: "none" })
+    if (text.trim()) pause.current = setTimeout(() => void write(text), DRAFT_DELAY_MS)
+  }
+
+  const writeAgain = () => void write(gist, draft.state === "ready" ? draft.text : undefined)
+
+  return { gist, draft, type, writeAgain }
 }

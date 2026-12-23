@@ -25,7 +25,7 @@ afterEach(() => {
 })
 
 function cardNames() {
-  return screen.getAllByTestId("person-card").map((card) => card.querySelector("p")?.textContent)
+  return screen.getAllByTestId("person-card").map((card) => within(card).getByTestId("from").textContent)
 }
 
 async function openAgainAt(time: string) {
@@ -58,7 +58,7 @@ test("opened on a new day without a network the page stays, and the next opening
 
 test("a reply being typed is kept when its mail would leave the page on the new day", async () => {
   const [card] = screen.getAllByTestId("person-card")
-  fireEvent.click(within(card).getByRole("button", { name: "ตอบ" }))
+  fireEvent.click(within(card).getByRole("button", { name: "ตอบกลับ" }))
   const field = screen.getByPlaceholderText<HTMLTextAreaElement>("พิมพ์แค่ใจความ")
   fireEvent.change(field, { target: { value: "ได้" } })
   vi.spyOn(getMailSource(), "peopleMails").mockResolvedValue([])

@@ -49,6 +49,7 @@ async function answer(gmail: FakeGmail, request: http.IncomingMessage) {
   if (resource === "threads") return threadReply(gmail, id)
   if (id === "send") return sendReply(gmail, request)
   if (action === "trash") return gmail.trashMessage(id).then(() => ({ id }))
+  if (action === "modify") return gmail.returnToInbox(id).then(() => ({ id }))
   if (id) return messageReply(gmail, id, url.searchParams.get("format"))
   const { ids, nextPageToken } = await gmail.listMessageIds(pageToken)
   return { messages: ids.map((messageId) => ({ id: messageId })), nextPageToken }

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test } from "vitest"
 import { composeStoredReply, createAiGmailSource } from "@/ai/gmail"
 import { INSIGHT_VERSION, readAiState, readInsights, saveInsight } from "@/ai/insights"
 import { aiRemoteComposer, validateCompose } from "@/ai/remote"
-import { GIST_MAX_CHARS } from "@/config"
+import { GIST_MAX_CHARS, MAX_REPLY_CHARS } from "@/config"
 import type { AccountDeps } from "@/gmail/accounts"
 import { removeAccountFiles, syncAccount } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
@@ -297,10 +297,10 @@ test("a reply is composed from the stored mail and the gist", async () => {
   const { accountId, deps } = setUp()
   await syncAccount(deps, accountId)
   const ai = fakeAi(() => ({ reply: "Hi, yes, I am free next week." }))
-  const reply = await composeStoredReply("friend", "yes free next week", config, ai.runner, deps.apiFor)
+  const reply = await composeStoredReply({ mailId: "friend", gist: "yes free next week" }, config, ai.runner, deps.apiFor)
   expect(reply).toBe("Hi, yes, I am free next week.")
   expect(ai.prompts[0]).toContain("snippet friend")
-  await expect(composeStoredReply("missing", "ok", config, ai.runner, deps.apiFor)).rejects.toThrow(/missing/)
+  await expect(composeStoredReply({ mailId: "missing", gist: "ok" }, config, ai.runner, deps.apiFor)).rejects.toThrow(/missing/)
 })
 
 test("a reply is composed from the full body of the mail, not only its subject and snippet", async () => {
@@ -308,7 +308,7 @@ test("a reply is composed from the full body of the mail, not only its subject a
   gmail.bodies.set("friend", FRIEND_BODY)
   await syncAccount(deps, accountId)
   const ai = fakeAi(() => ({ reply: "ว่างครับ วันอังคารหน้าได้ครับ" }))
-  await composeStoredReply("friend", "ว่าง", config, ai.runner, deps.apiFor)
+  await composeStoredReply({ mailId: "friend", gist: "ว่าง" }, config, ai.runner, deps.apiFor)
   expect(ai.prompts[0]).toContain(FRIEND_BODY)
   expect(ai.prompts[0]).not.toContain("snippet friend")
 })
@@ -316,9 +316,13 @@ test("a reply is composed from the full body of the mail, not only its subject a
 test("fixtures keep the example composer and gmail uses the AI composer", async () => {
   expect(getComposer("fixtures")).toBe(exampleComposer)
   expect(getComposer("gmail")).toBe(aiRemoteComposer)
-  const mail = { id: "x", from: "", account: "", ask: "", draft: "เดิม", gmailUrl: "" }
+  const mail = { id: "x", senderId: "", from: "", account: "", ask: "", draft: "เดิม", gmailUrl: "", lowPriority: false }
   expect(await aiRemoteComposer.composeReply(mail, "  ")).toBe("เดิม")
   expect(() => validateCompose({ mailId: 1 })).toThrow(/mailId and a gist/)
   expect(validateCompose({ mailId: "x", gist: "ก".repeat(GIST_MAX_CHARS) }).gist).toHaveLength(GIST_MAX_CHARS)
   expect(() => validateCompose({ mailId: "x", gist: "ก".repeat(GIST_MAX_CHARS + 1) })).toThrow(/at most/)
+  expect(validateCompose({ mailId: "x", gist: "ก" })).toEqual({ mailId: "x", gist: "ก" })
+  expect(validateCompose({ mailId: "x", gist: "ก", previous: "ข" }).previous).toBe("ข")
+  expect(() => validateCompose({ mailId: "x", gist: "ก", previous: 1 })).toThrow(/previous reply/)
+  expect(() => validateCompose({ mailId: "x", gist: "ก", previous: "ก".repeat(MAX_REPLY_CHARS + 1) })).toThrow(/at most/)
 })
