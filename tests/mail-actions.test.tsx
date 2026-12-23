@@ -220,10 +220,19 @@ test("a reply that is not sent says so and stays with its text", async () => {
   expect(screen.getByTestId("draft").textContent).toBe("สวัสดีครับ หนึ่ง ส่งพฤหัส ครับ")
 })
 
+test("when another text was sent before, the mail leaves and the page says the last text was not sent", async () => {
+  const source = await renderHome()
+  source.sendReply = async () => "other-text-sent-before"
+  await writeReply()
+  fireEvent.click(screen.getByRole("button", { name: "ส่ง" }))
+  await waitFor(() => expect(names()).toEqual(["สอง", "สาม"]))
+  expect(notes()).toEqual(["ส่งถึง หนึ่ง ไปก่อนหน้านี้แล้ว ข้อความล่าสุดไม่ได้ส่ง"])
+})
+
 test("a reply that is sent after another mail was opened leaves that one open", async () => {
   const source = await renderHome()
   let finish = () => {}
-  source.sendReply = () => new Promise<void>((resolve) => (finish = resolve))
+  source.sendReply = () => new Promise((resolve) => (finish = () => resolve("sent")))
   await writeReply()
   fireEvent.click(screen.getByRole("button", { name: "ส่ง" }))
   openRow("สาม")
@@ -345,7 +354,7 @@ test("the priority shown is the one saved when an earlier press fails and the la
 test("a reply sent late opens the mail after it as the list is now", async () => {
   const source = await renderHome([...THREE, mail("d", "สี่")])
   const { ask, waiting } = answers()
-  source.sendReply = ask
+  source.sendReply = () => ask().then(() => "sent")
   openRow("สอง")
   await writeReply("สอง")
   fireEvent.click(screen.getByRole("button", { name: "ส่ง" }))

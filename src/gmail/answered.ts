@@ -20,6 +20,13 @@ function pageReplies(store: AccountStore) {
   )
 }
 
+export function replyFromPage(store: AccountStore, { threadId, sender, date }: StoredMessage) {
+  const senderId = senderAddress(sender)
+  const answersIt = (reply: PageReply) =>
+    reply.threadId === threadId && reply.senderId === senderId && reply.date === date
+  return [...pageReplies(store)].find(([, reply]) => answersIt(reply))?.[0]
+}
+
 export function answeredCheck(store: AccountStore, messages: Array<StoredMessage>) {
   const replies = pageReplies(store)
   const sentElsewhere = messages.filter(({ id, labels }) => labels.includes(SENT_LABEL) && !replies.has(id))

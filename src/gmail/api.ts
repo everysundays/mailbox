@@ -1,7 +1,7 @@
 import { gmail_v1 } from "@googleapis/gmail"
 import type { OAuth2Client } from "google-auth-library"
 import { messageBody } from "./body"
-import { INBOX_LABEL, TRASH_LABEL } from "./message"
+import { INBOX_LABEL, SENT_LABEL, TRASH_LABEL } from "./message"
 
 export interface GmailProfile {
   emailAddress: string
@@ -44,6 +44,7 @@ export interface GmailApi {
   getMessage: (id: string) => Promise<GmailMessage>
   getMessageBody: (id: string) => Promise<string>
   threadLabels: (threadId: string) => Promise<string[]>
+  sentInThread: (threadId: string) => Promise<string[]>
   listHistory: (
     startHistoryId: string,
     pageToken?: string
@@ -62,6 +63,7 @@ export const MESSAGE_HEADERS = [
   "List-Unsubscribe-Post",
   "Message-ID",
   "References",
+  "In-Reply-To",
   "Reply-To",
 ]
 const PAGE_SIZE = 500
@@ -111,6 +113,10 @@ function toHistoryPage(data: gmail_v1.Schema$ListHistoryResponse): HistoryPage {
 export function createGmailApi(auth: OAuth2Client): GmailApi {
   const gmail = new gmail_v1.Gmail({ auth })
   const userId = "me"
+  const threadMessages = async (id: string) => {
+    const { data } = await gmail.users.threads.get({ userId, id, format: "minimal" }, READ_OPTIONS)
+    return data.messages ?? []
+  }
   return {
     async getProfile() {
       const { data } = await gmail.users.getProfile({ userId }, READ_OPTIONS)
@@ -171,11 +177,11 @@ export function createGmailApi(auth: OAuth2Client): GmailApi {
       return messageBody(data.payload)
     },
     async threadLabels(threadId) {
-      const { data } = await gmail.users.threads.get(
-        { userId, id: threadId, format: "minimal" },
-        READ_OPTIONS
-      )
-      return (data.messages ?? []).flatMap((message) => message.labelIds ?? [])
+      return (await threadMessages(threadId)).flatMap((message) => message.labelIds ?? [])
+    },
+    async sentInThread(threadId) {
+      const sent = (await threadMessages(threadId)).filter((message) => message.labelIds?.includes(SENT_LABEL))
+      return sent.flatMap((message) => (message.id ? [message.id] : []))
     },
     async listHistory(startHistoryId, pageToken) {
       const { data } = await gmail.users.history.list(

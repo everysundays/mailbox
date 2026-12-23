@@ -396,6 +396,7 @@ export function createFixtureSource(
     },
     sendReply: async (mailId, body) => {
       sent.push({ mailId, body })
+      return "sent"
     },
     snooze: async (mailId, returnDay) => {
       checkReturnDay(returnDay, Date.now())

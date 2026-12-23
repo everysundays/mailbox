@@ -94,6 +94,8 @@ export interface AutoHandled {
   kept: number
 }
 
+export type SentReply = "sent" | "other-text-sent-before"
+
 export interface MailSource {
   accounts: () => Promise<Array<Account>>
   removeAccount: (accountId: string) => Promise<void>
@@ -106,7 +108,7 @@ export interface MailSource {
   archiveBacklog: () => Promise<number>
   saveSenderRules: (rules: Array<SenderRuleChoice>) => Promise<void>
   dropSender: (senderId: string) => Promise<DroppedSender>
-  sendReply: (mailId: string, body: string) => Promise<void>
+  sendReply: (mailId: string, body: string) => Promise<SentReply>
   snooze: (mailId: string, returnDay: string) => Promise<void>
   trashMail: (mailId: string) => Promise<void>
   restoreMail: (mailId: string) => Promise<void>
