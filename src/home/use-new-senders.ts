@@ -162,12 +162,13 @@ export function useNewSenders(loaded: Array<NewSender>, source: MailSource, top:
   }
 
   const { emptied } = emptyNote ?? {}
+  const canUndo = emptied !== undefined && emptied.ids.length > 0 && running === undefined
   const emptiedNote: MailNote | undefined = emptyNote && {
     id: `emptied ${emptyNote.sender.id} ${emptyNote.text}`,
     text: emptyNote.text,
     detail: emptyNote.detail,
     close: () => setEmptyNote(undefined),
-    undo: emptied && emptied.ids.length > 0 ? () => void refill(emptyNote.sender, emptied) : undefined,
+    undo: canUndo ? () => void refill(emptyNote.sender, emptied) : undefined,
   }
 
   return {

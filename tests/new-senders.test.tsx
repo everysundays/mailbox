@@ -225,6 +225,22 @@ test("no other sender can be moved while mail is being brought back, so the next
   await waitFor(async () => expect(await noted()).toBe("ลบเมลของ บัตรเครดิต แล้ว 12 ฉบับย้อน"))
 })
 
+test("ย้อน is offered only when the list has been read again, so two moves never overlap", async () => {
+  const source = await renderHome()
+  const read = source.newSenders
+  let finish = () => {}
+  source.newSenders = async () => {
+    await new Promise<void>((resolve) => (finish = resolve))
+    return read()
+  }
+  await open("LinkedIn")
+  fireEvent.click(button("ลบทั้งหมด"))
+  await sendersLeft(2)
+  expect(await noted()).toBe("ลบเมลของ LinkedIn แล้ว 3 ฉบับ")
+  finish()
+  await waitFor(async () => expect(await noted()).toBe("ลบเมลของ LinkedIn แล้ว 3 ฉบับย้อน"))
+})
+
 test("a sender stays after a halfway failure even when the list no longer finds new mail from it", async () => {
   const source = await renderHome()
   const read = source.newSenders
