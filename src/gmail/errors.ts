@@ -74,6 +74,10 @@ export function refusesEveryMessage(error: unknown) {
   )
 }
 
+export function stopsAccount(error: unknown) {
+  return isRateLimited(error) || authFailureReason(error) !== undefined
+}
+
 const ADDRESS_PATTERN = /[^\s<>"'@]+@[^\s<>"'@]+\.[^\s<>"'@]+/g
 const TOKEN_PATTERN = /\b(?:ya29\.|1\/\/)[\w.-]+/g
 

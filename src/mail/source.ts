@@ -57,9 +57,7 @@ export interface FinanceQuery {
   text?: string
 }
 
-export const SUGGESTED_RULES = ["keep", "look", "drop"] as const
-
-export const SENDER_RULES = [...SUGGESTED_RULES, "person"] as const
+export const SENDER_RULES = ["keep", "look", "drop", "person"] as const
 
 export type SenderRule = (typeof SENDER_RULES)[number]
 

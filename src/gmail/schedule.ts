@@ -13,8 +13,9 @@ import type { AccountDeps } from "./accounts"
 import { fetchOlderMail, syncAccount } from "./accounts"
 import type { CommandOutcome } from "./commands"
 import { writeCommand } from "./commands"
-import { causeChain, isRateLimited } from "./errors"
+import { causeChain, stopsAccount } from "./errors"
 import { SENT_LABEL, TRASH_LABEL, onlySender, senderAddress } from "./message"
+import { lastMove, saveMove } from "./moves"
 import type { FetchLimits, Pace } from "./pace"
 import { createPace, limitsUntil } from "./pace"
 import type { AccountStore, CommandOrigin, StoredMessage } from "./store"
@@ -149,7 +150,8 @@ function stillDropped(store: AccountStore, id: string) {
   if (!message || message.labels.includes(TRASH_LABEL)) return undefined
   if (trashedOnce(store).has(id)) return undefined
   if (store.goneIds().includes(id)) return undefined
-  return isDropped(store.senderRules(), message) ? message : undefined
+  if (!isDropped(store.senderRules(), message)) return undefined
+  return { message, before: lastMove(store, id) }
 }
 
 function logRuleTrash(
@@ -191,7 +193,7 @@ export function senderRulesStep(
       return undefined
     }
     for (const { message, guarded } of candidates) {
-      if (isRateLimited(lastFailure)) break
+      if (stopsAccount(lastFailure)) break
       if (guarded) {
         counts.kept += 1
         continue
@@ -212,11 +214,14 @@ export function senderRulesStep(
         .trashMessage(message.id)
         .then(() => true, refused(message.id))
       if (!moved) continue
-      withExistingStore(deps.config.dataDir, accountId, (store) => {
-        logRuleTrash(store, deps, accountId, { count: 1, orderedBy })
-        saveTrashed(store, current)
-      })
-      counts.trashed += 1
+      const isFirst = withExistingStore(deps.config.dataDir, accountId, (store) =>
+        store.write(() => {
+          const saved = saveMove(store, { ...current, effect: "trash", save: saveTrashed })
+          if (saved) logRuleTrash(store, deps, accountId, { count: 1, orderedBy })
+          return saved
+        })
+      )
+      if (isFirst) counts.trashed += 1
     }
     return counts
   }

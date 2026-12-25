@@ -22,8 +22,6 @@ process.stdin.on("end", () => {
     ? Object.fromEntries(Object.keys(heads).map((number) => [number, heads[number].includes("sale-") ? "โฆษณา" : ""]))
     : prompt.includes('"reply"')
     ? { reply: prompt.includes('"previous"') ? "ยินดีครับ" : "ได้ครับ" }
-    : prompt.includes("Suggest a rule")
-    ? { rule: "look" }
     : prompt.includes("Say in Thai")
       ? { summary }
       : { kind, action: "", suspicious: false }
