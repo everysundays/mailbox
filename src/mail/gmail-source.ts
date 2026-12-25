@@ -60,6 +60,7 @@ import type {
   UnsubscribeOutcome,
   UnsubscribeRequest,
   UnsubscribeResult,
+  UnsubscribeStatus,
 } from "@/unsubscribe/model"
 import { defaultOneClickPost } from "@/unsubscribe/one-click"
 import type { OneClickPost } from "@/unsubscribe/one-click-error"
@@ -83,6 +84,10 @@ export const PLAIN_INSIGHTS: MailInsights = {
   actionOf: () => "",
   isCurrent: () => true,
   mayTrashByKind: () => true,
+}
+
+export interface GmailSource extends MailSource {
+  retryUnsubscribes: () => Promise<Array<UnsubscribeOutcome>>
 }
 
 interface AccountMail {
@@ -139,10 +144,21 @@ function isLive({ labels }: StoredMessage) {
   return !labels.includes(TRASH_LABEL) && !labels.includes(SENT_LABEL)
 }
 
+const unsubscribeMethod = ({ listUnsubscribe, listUnsubscribePost }: StoredMessage) =>
+  parseListUnsubscribe(listUnsubscribe, listUnsubscribePost)
+
+function unsubscribeRank(message: StoredMessage) {
+  if (unsubscribeMethod(message).way === "one-click") return 2
+  return message.listUnsubscribe ? 1 : 0
+}
+
 function isBetterUnsubscribeSource(current: StoredMessage, candidate: StoredMessage) {
-  const hasHeader = Boolean(candidate.listUnsubscribe)
-  if (hasHeader !== Boolean(current.listUnsubscribe)) return hasHeader
-  return candidate.date > current.date
+  const gain = unsubscribeRank(candidate) - unsubscribeRank(current)
+  return gain === 0 ? candidate.date > current.date : gain > 0
+}
+
+function mayRetry(status: UnsubscribeStatus | undefined) {
+  return status?.state === "waiting" || status?.reason === "unknown-kind"
 }
 
 function isPersonal(message: StoredMessage) {
@@ -160,7 +176,7 @@ export function createGmailSource(
   kindOf: (message: StoredMessage) => string = () => UNKNOWN_KIND,
   insights: MailInsights = PLAIN_INSIGHTS,
   post: OneClickPost = defaultOneClickPost(config.unsubscribeTimeoutMs)
-): MailSource {
+): GmailSource {
   const connectedIds = () => listAccountIds(config.accountsDir)
   const accountIds = () => movedAccounts(config.dataDir, connectedIds())
   const addressOf = (accountId: string) =>
@@ -381,7 +397,7 @@ export function createGmailSource(
       [...(sources.get(senderId)?.values() ?? [])].map(({ accountId, address, message }) =>
         senderMailbox(
           address,
-          parseListUnsubscribe(message.listUnsubscribe, message.listUnsubscribePost),
+          unsubscribeMethod(message),
           statuses.get(accountId)?.get(senderId)
         )
       )
@@ -440,24 +456,54 @@ export function createGmailSource(
   }
 
   const refusalReason = (senderId: string, mails: Array<AccountMail>): FailReason => {
-    if (!mails.some(isFromOnly(senderId))) return "unclear-sender"
-    return mails.every(({ message }) => readKindOf(message) === UNKNOWN_KIND) ? "unknown-kind" : "guarded"
+    const own = mails.filter(isFromOnly(senderId))
+    if (own.length === 0) return "unclear-sender"
+    return own.some(({ message }) => readKindOf(message) === UNKNOWN_KIND) ? "unknown-kind" : "guarded"
   }
 
-  const unsubscribeDropped = async (senderId: string, mails: Array<AccountMail>) => {
+  const unsubscribeDropped = async (
+    senderId: string,
+    mails: Array<AccountMail>,
+    isWanted: (mailbox: SenderMailbox, usable: SenderMailbox | undefined) => boolean = () => true
+  ) => {
     const refused = ({ account, way }: SenderMailbox): UnsubscribeOutcome => {
       const reason = refusalReason(senderId, mails.filter(({ address }) => address === account))
       return { account, way, status: { state: "failed", at: now(), reason } }
     }
     const free = mayUnsubscribeBy(senderId, mails)
     const usable = new Map(mailboxLookup(free)(senderId).map((mailbox) => [mailbox.account, mailbox]))
-    const mailboxes = mailboxLookup(mails)(senderId).map((mailbox) => usable.get(mailbox.account) ?? mailbox)
+    const mailboxes = mailboxLookup(mails)(senderId)
+      .filter((mailbox) => isWanted(mailbox, usable.get(mailbox.account)))
+      .map((mailbox) => usable.get(mailbox.account) ?? mailbox)
     const isOpen = (mailbox: SenderMailbox) => usable.has(mailbox.account) || isUnsubscribed(mailbox)
     const open = mailboxes.filter(isOpen)
     const accounts = open.map(({ account }) => account)
     const ran = await runUnsubscribe({ guarded: false, mailboxes: open }, { senderId, accounts }, post, now())
     const outcomes = [...ran, ...mailboxes.filter((mailbox) => !isOpen(mailbox)).map(refused)]
     recordUnsubscribe(senderId, outcomes)
+    return outcomes
+  }
+
+  const sendersToRetry = () => {
+    const known = rules()
+    const waiting = accountIds().flatMap((accountId) =>
+      withStore(config.dataDir, accountId, (store) =>
+        [...store.unsubscribeStatuses()].filter(([, status]) => mayRetry(status)).map(([senderId]) => senderId)
+      )
+    )
+    return [...new Set(waiting)].filter((senderId) => known.get(senderId) === "drop")
+  }
+
+  const retryUnsubscribes = async () => {
+    const outcomes: Array<UnsubscribeOutcome> = []
+    for (const senderId of sendersToRetry()) {
+      const ran = await unsubscribeDropped(
+        senderId,
+        mailFrom(senderId),
+        ({ status }, usable) => mayRetry(status) && (status?.state === "failed" || usable?.way === "one-click")
+      )
+      outcomes.push(...ran.filter(({ status }) => !mayRetry(status)))
+    }
     return outcomes
   }
 
@@ -618,6 +664,7 @@ export function createGmailSource(
       ).length,
     saveSenderRules,
     dropSender,
+    retryUnsubscribes,
     sendReply: (mailId, body) => sendReply({ config, apiFor, now }, mailId, body),
     snooze,
     trashMail: (mailId) => relabelOne(mailId, TRASH_STEP),

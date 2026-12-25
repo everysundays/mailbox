@@ -69,6 +69,7 @@ export interface ScheduleDeps extends AccountDeps {
     limits: FetchLimits
   ) => Promise<SyncResult | undefined>
   readStored?: ReadingStep
+  retryUnsubscribes?: (deps: AccountDeps) => Promise<void>
   applyRules?: RulesStep
 }
 
@@ -391,6 +392,17 @@ async function readFetched(
   }
 }
 
+async function retryWaitingUnsubscribes(
+  deps: ScheduleDeps,
+  log: (line: string) => void
+) {
+  try {
+    await deps.retryUnsubscribes?.(deps)
+  } catch (error) {
+    log(`dropped senders not unsubscribed: ${causeChain(error)}`)
+  }
+}
+
 async function runAccounts(deps: ScheduleDeps): Promise<AccountOutcome[]> {
   const log = deps.log ?? console.log
   const startedAt = (deps.now ?? Date.now)()
@@ -408,6 +420,8 @@ async function runAccounts(deps: ScheduleDeps): Promise<AccountOutcome[]> {
     ),
     readFetched(deps, fetched, startedAt, log),
   ])
+  recordHeartbeat(deps)
+  await retryWaitingUnsubscribes(deps, log)
   recordHeartbeat(deps)
   const outcomes: AccountOutcome[] = []
   for (const account of upToDate) {
