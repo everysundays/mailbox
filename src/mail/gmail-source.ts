@@ -22,7 +22,7 @@ import {
 import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
-import { isSignedOut } from "@/gmail/errors"
+import { isNotFound, isSignedOut } from "@/gmail/errors"
 import { holdMail, saveMove } from "@/gmail/moves"
 import type { HeldMail, MoveEffect } from "@/gmail/moves"
 import { rememberReturnDay, returnDays } from "@/gmail/snoozed"
@@ -51,6 +51,7 @@ import type {
   MailSource,
   NewSender,
   PersonMail,
+  RefilledSender,
   SenderMail,
   SenderRule,
   SenderRuleChoice,
@@ -106,11 +107,14 @@ interface Relabel {
   command: MoveEffect
   move: (api: ReturnType<GmailApiFactory>, id: string) => Promise<void>
   save: (store: AccountStore, message: StoredMessage) => void
-  atOnce?: number
+  isWholeSender?: boolean
+  isKept?: (api: ReturnType<GmailApiFactory>, message: StoredMessage) => Promise<boolean>
 }
 
 interface Moved {
   moved: Array<string>
+  kept: Array<string>
+  gone: Array<string>
   failure?: Error
 }
 
@@ -148,11 +152,16 @@ const UNTRASH_STEP: Relabel = {
     store.upsertMessage({ ...message, labels: message.labels.filter((label) => label !== TRASH_LABEL) }),
 }
 
-const EMPTY_STEP: Relabel = { ...TRASH_STEP, save: saveEmptied, atOnce: MOVES_AT_ONCE }
+const EMPTY_STEP: Relabel = {
+  ...TRASH_STEP,
+  save: saveEmptied,
+  isWholeSender: true,
+  isKept: async (api, { threadId }) => (await api.threadLabels(threadId)).includes(SENT_LABEL),
+}
 
 const refillStep = (step: Relabel): Relabel => ({
   ...step,
-  atOnce: MOVES_AT_ONCE,
+  isWholeSender: true,
   save: (store, message) => {
     step.save(store, message)
     forgetEmptied(store, message.id)
@@ -227,6 +236,14 @@ export function createGmailSource(
 
   const liveMail = () => allMail().filter(({ message }) => isLive(message))
 
+  const goneIds = () =>
+    new Set(accountIds().flatMap((accountId) => withStore(config.dataDir, accountId, (store) => store.goneIds())))
+
+  const withoutGone = (mails: Array<AccountMail>) => {
+    const gone = goneIds()
+    return mails.filter(({ message }) => !gone.has(message.id))
+  }
+
   const mailFrom = (senderId: string) =>
     allMail().filter(({ message }) => senderAddress(message.sender) === senderId)
 
@@ -286,7 +303,7 @@ export function createGmailSource(
     const known = rules()
     const since = recentSince()
     const groups = new Map<string, Array<AccountMail>>()
-    liveMail().forEach((mail) => {
+    withoutGone(liveMail()).forEach((mail) => {
       const id = senderAddress(mail.message.sender)
       if (known.has(id)) return
       const group = groups.get(id) ?? []
@@ -313,7 +330,7 @@ export function createGmailSource(
   }
 
   const senderMails = (senderId: string) =>
-    mailFrom(senderId)
+    withoutGone(mailFrom(senderId))
       .filter(({ message }) => isLive(message))
       .map(toSenderMail)
       .sort((a, b) => b.date - a.date)
@@ -586,14 +603,27 @@ export function createGmailSource(
     step: Relabel
   ): Promise<MovedAccount> => {
     const api = apiFor(loadAccountFile(config.accountsDir, accountId).tokens)
-    const { atOnce = 1 } = step
+    const { isWholeSender = false } = step
+    const atOnce = isWholeSender ? MOVES_AT_ONCE : 1
+    const inOrder = isWholeSender ? [...mails].reverse() : mails
     const moved: Array<string> = []
+    const kept: Array<string> = []
+    const gone: Array<string> = []
     let count = 0
     const moveOne = async (mail: HeldMail) => {
       const { message } = mail
       try {
+        if (await step.isKept?.(api, message)) {
+          kept.push(message.id)
+          return undefined
+        }
         await step.move(api, message.id)
       } catch (cause) {
+        if (isWholeSender && isNotFound(cause)) {
+          withStore(config.dataDir, accountId, (store) => store.markGone(message.id))
+          gone.push(message.id)
+          return undefined
+        }
         return new Error(
           `moving message ${message.id} of account ${accountId} failed after ${moved.length} moved`,
           { cause }
@@ -606,12 +636,12 @@ export function createGmailSource(
       moved.push(message.id)
       return undefined
     }
-    for (let start = 0; start < mails.length; start += atOnce) {
-      const results = await Promise.all(mails.slice(start, start + atOnce).map(moveOne))
+    for (let start = 0; start < inOrder.length; start += atOnce) {
+      const results = await Promise.all(inOrder.slice(start, start + atOnce).map(moveOne))
       const failure = results.find((result) => result !== undefined)
-      if (failure) return { moved, count, failure }
+      if (failure) return { moved, kept, gone, count, failure }
     }
-    return { moved, count }
+    return { moved, kept, gone, count }
   }
 
   const relabel = async (ids: Array<string>, step: Relabel, notHeld?: Error): Promise<Moved> => {
@@ -638,19 +668,23 @@ export function createGmailSource(
           failure: notHeld,
         })
       )
-      return { moved: [], failure: notHeld }
+      return { moved: [], kept: [], gone: [], failure: notHeld }
     }
     const moved: Array<string> = []
+    const kept: Array<string> = []
+    const gone: Array<string> = []
     let firstFailure: Error | undefined
     for (const { accountId, mine } of held) {
-      const { moved: movedHere, count, failure } = await relabelAccount(accountId, mine, step)
-      moved.push(...movedHere)
+      const { count, failure, ...here } = await relabelAccount(accountId, mine, step)
+      moved.push(...here.moved)
+      kept.push(...here.kept)
+      gone.push(...here.gone)
       if (count > 0 || failure)
         recordCommand(config.dataDir, accountId, now(), { command: step.command, count, orderedBy: "page", failure })
       firstFailure ??= failure
       if (failure && !isSignedOut(failure)) break
     }
-    return { moved, failure: firstFailure }
+    return { moved, kept, gone, failure: firstFailure }
   }
 
   const relabelOne = async (mailId: string, step: Relabel) => {
@@ -696,17 +730,13 @@ export function createGmailSource(
     if (failure) throw failure
   }
 
-  const goneIds = () =>
-    new Set(accountIds().flatMap((accountId) => withStore(config.dataDir, accountId, (store) => store.goneIds())))
-
   const emptySender = async (senderId: string): Promise<EmptiedSender> => {
-    const gone = goneIds()
-    const mails = mailFrom(senderId).filter(({ message }) => isLive(message) && !gone.has(message.id))
+    const mails = withoutGone(mailFrom(senderId)).filter(({ message }) => isLive(message))
     const guarded = toArchiveMails(mails).map((mail, i) => isGuarded({ ...mail, kind: trashKindOf(mails[i].message) }))
     const wanted = mails.filter((_, i) => !guarded[i]).filter(isFromOnly(senderId))
-    const kept = mails.length - wanted.length
-    if (wanted.length === 0) return { senderId, ids: [], inboxIds: [], kept, left: 0 }
-    const { moved, failure } = await relabel(
+    const guardedCount = mails.length - wanted.length
+    if (wanted.length === 0) return { senderId, ids: [], inboxIds: [], kept: guardedCount, left: 0 }
+    const { moved, kept, gone: goneNow, failure } = await relabel(
       wanted.map(({ message }) => message.id),
       EMPTY_STEP
     )
@@ -716,23 +746,28 @@ export function createGmailSource(
       senderId,
       ids: moved,
       inboxIds: wanted.filter(({ message }) => isInbox(message) && ids.has(message.id)).map(({ message }) => message.id),
-      kept,
-      left: wanted.length - moved.length,
+      kept: guardedCount + kept.length,
+      left: wanted.length - moved.length - kept.length - goneNow.length,
     }
   }
 
-  const refillSender = async ({ senderId, ids, inboxIds }: TrashedMails) => {
-    const trashed = ids.filter(isTrashedOf(senderId))
+  const refillSender = async ({ senderId, ids, inboxIds }: TrashedMails): Promise<RefilledSender> => {
+    const ofSender = new Set(mailFrom(senderId).map(({ message }) => message.id))
+    const trashed = ids.filter((id) => ofSender.has(id))
     const fromInbox = new Set(inboxIds)
     const steps: Array<[Array<string>, Relabel]> = [
       [trashed.filter((id) => fromInbox.has(id)), RETURN_STEP],
       [trashed.filter((id) => !fromInbox.has(id)), UNTRASH_STEP],
     ]
+    const refilled: RefilledSender = { ids: [], left: 0 }
     for (const [wanted, step] of steps) {
       if (wanted.length === 0) continue
-      const { failure } = await relabel(wanted, refillStep(step))
-      if (failure) throw failure
+      const { moved, gone, failure } = await relabel(wanted, refillStep(step))
+      if (failure) console.error(failure)
+      refilled.ids.push(...moved)
+      refilled.left += wanted.length - moved.length - gone.length
     }
+    return refilled
   }
 
   return {

@@ -44,7 +44,7 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
   }
 
   const title = list.normal.length > 0 ? COPY.mailsTitle(list.normal.length) : COPY.mailTitle
-  const removedNote = list.removedNote ?? emptiedNote
+  const notes = [list.failedNote, list.removedNote, emptiedNote].filter((one) => one !== undefined)
   const remembered = data.autoHandled.deleted + data.autoHandled.kept
   const isEmptyDay = list.openId === undefined && senders.length === 0
 
@@ -93,8 +93,8 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
           onClose={closeCalendar}
         />
       )}
-      {list.failedNote || removedNote ? (
-        <MailNotes failed={list.failedNote} removed={removedNote} />
+      {notes.length > 0 ? (
+        <MailNotes notes={notes} />
       ) : (
         note && <UnsubscribeNote note={note} onClose={newSenders.closeNote} />
       )}

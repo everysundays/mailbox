@@ -21,11 +21,12 @@ function MailNoteBar({ note }: { note: MailNote }) {
   )
 }
 
-export function MailNotes({ failed, removed }: { failed?: MailNote; removed?: MailNote }) {
+export function MailNotes({ notes }: { notes: Array<MailNote> }) {
   return (
     <div className="sticky bottom-[calc(var(--tab-bar-space)+1rem)] z-40 mx-3 mb-4 space-y-2">
-      {failed && <MailNoteBar key={failed.id} note={failed} />}
-      {removed && <MailNoteBar key={removed.id} note={removed} />}
+      {notes.map((note) => (
+        <MailNoteBar key={note.id} note={note} />
+      ))}
     </div>
   )
 }

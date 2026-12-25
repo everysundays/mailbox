@@ -432,6 +432,48 @@ test("bringing the mail back returns inbox mail to the Inbox and archived mail t
   expect((await source.emptySender(NEWS)).ids).toHaveLength(2)
 })
 
+test("a thread answered in Gmail since the last round is kept", async () => {
+  put(HOME, "new")
+  put(HOME, "answered", { threadId: "talk" })
+  await sync()
+  put(HOME, "my-answer", { threadId: "talk", labelIds: ["SENT"], sender: HOME })
+  const emptied = await openSource().source.emptySender(NEWS)
+  expect(emptied).toMatchObject({ ids: ["new"], kept: 1, left: 0 })
+  expect(trashedIn(HOME)).toEqual(["new"])
+})
+
+test("mail deleted for good in Gmail stops neither the trashing nor the way back", async () => {
+  Array.from({ length: 7 }, (_, i) => put(HOME, `m${i}`, { hoursAgo: i + 1 }))
+  put(HOME, "archived", { labelIds: [] })
+  await sync()
+  gmails.get(HOME)?.messages.delete("m5")
+  const { source } = openSource()
+  const emptied = await source.emptySender(NEWS)
+  expect(emptied.ids).toHaveLength(7)
+  expect(emptied.left).toBe(0)
+  expect(await source.newSenders()).toEqual([])
+  gmails.get(HOME)?.messages.delete("m0")
+  const refilled = await source.refillSender(emptied)
+  expect(refilled.left).toBe(0)
+  expect(refilled.ids).toHaveLength(6)
+  expect(trashedIn(HOME)).toEqual([])
+})
+
+test("when Gmail refuses the newest mail, the sender is still in the list to try again", async () => {
+  Array.from({ length: 6 }, (_, i) => put(HOME, `old${i}`, { hoursAgo: 24 * (40 + i) }))
+  put(HOME, "new")
+  await sync()
+  const { source } = openSource()
+  const gmail = gmails.get(HOME) as FakeGmail
+  const trash = gmail.trashMessage.bind(gmail)
+  vi.spyOn(gmail, "trashMessage").mockImplementation(async (id) => {
+    if (id === "new") throw new Error("Gmail said 500")
+    await trash(id)
+  })
+  expect((await source.emptySender(NEWS)).left).toBe(1)
+  expect((await source.newSenders()).map(({ id, count }) => [id, count])).toEqual([[NEWS, 1]])
+})
+
 test("unsub after ย้อน trashes the old mail, but not mail that was taken out of the trash before", async () => {
   put(HOME, "new")
   put(HOME, "old", { hoursAgo: 24 * 400 })

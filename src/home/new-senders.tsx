@@ -66,7 +66,7 @@ function MoreMails({ hidden, open, onShowAll }: { hidden: number; open: OpenSend
   )
 }
 
-function SenderActions({ running, onMove }: { running?: SenderMove; onMove: (move: SenderMove) => void }) {
+function SenderActions({ running, onMove }: { running?: SenderMove | "refill"; onMove: (move: SenderMove) => void }) {
   const busy = running !== undefined
   return (
     <div className="-mx-4 -mb-px grid grid-cols-3 border-y" data-testid="sender-actions">
@@ -89,7 +89,7 @@ function SenderActions({ running, onMove }: { running?: SenderMove; onMove: (mov
 interface NewSendersProps {
   senders: Array<NewSender>
   open?: OpenSender
-  running?: SenderMove
+  running?: SenderMove | "refill"
   onToggle: (senderId: string) => void
   onShowAll: (senderId: string) => void
   onMove: (sender: NewSender, move: SenderMove) => void

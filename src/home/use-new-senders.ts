@@ -42,6 +42,12 @@ function emptiedText({ name }: NewSender, { ids, left }: EmptiedSender) {
   return ids.length > 0 ? COPY.emptied(name, formatCount(ids.length)) : COPY.nothingEmptied(name)
 }
 
+const withoutMails = (sender: NewSender, ids: Array<string>): NewSender => ({
+  ...sender,
+  count: sender.count - ids.length,
+  newest: sender.newest.filter(({ id }) => !ids.includes(id)),
+})
+
 const emptyNoteOf = (sender: NewSender, emptied: EmptiedSender): EmptyNote => ({
   sender,
   emptied,
@@ -53,7 +59,7 @@ export function useNewSenders(loaded: Array<NewSender>, source: MailSource, top:
   const [listing, setListing] = useState({ loaded, senders: loaded })
   const [decided, setDecided] = useState<Array<string>>([])
   const [open, setOpen] = useState<OpenSender>()
-  const [running, setRunning] = useState<SenderMove>()
+  const [running, setRunning] = useState<SenderMove | "refill">()
   const [note, setNote] = useState<ChoiceNote>()
   const [emptyNote, setEmptyNote] = useState<EmptyNote>()
 
@@ -77,10 +83,11 @@ export function useNewSenders(loaded: Array<NewSender>, source: MailSource, top:
     }
   }
 
-  const readAgain = async () => {
+  const readAgain = async (staying?: NewSender) => {
     try {
       const fresh = await source.newSenders()
-      changeListed(() => fresh)
+      const isMissing = staying && !fresh.some(({ id }) => id === staying.id)
+      changeListed(() => (isMissing ? [staying, ...fresh] : fresh))
     } catch (cause) {
       console.error(new Error("reading the new senders again failed", { cause }))
     }
@@ -110,14 +117,18 @@ export function useNewSenders(loaded: Array<NewSender>, source: MailSource, top:
       const emptied = await source.emptySender(sender.id)
       setEmptyNote(emptyNoteOf(sender, emptied))
       top.hide(emptied.ids)
-      if (emptied.kept + emptied.left === 0) changeListed((all) => all.filter(({ id }) => id !== sender.id))
-      if (emptied.ids.length === 0) return
+      const isEmpty = emptied.kept + emptied.left === 0
+      if (emptied.ids.length === 0 && !isEmpty) return
+      const rest = withoutMails(sender, emptied.ids)
+      const remaining = isEmpty ? [] : [rest]
+      changeListed((all) => all.flatMap((one) => (one.id === sender.id ? remaining : [one])))
       close(sender.id)
+      await readAgain(emptied.left > 0 ? rest : undefined)
     } catch (cause) {
       setEmptyNote({ sender, text: COPY.trashFailed(sender.name) })
       console.error(new Error("trashing all mail of a new sender failed", { cause }))
+      await readAgain()
     }
-    await readAgain()
   }
 
   const move = async (sender: NewSender, next: SenderMove) => {
@@ -129,17 +140,20 @@ export function useNewSenders(loaded: Array<NewSender>, source: MailSource, top:
   }
 
   const refill = async (sender: NewSender, emptied: EmptiedSender) => {
+    setRunning("refill")
     setEmptyNote({ sender, text: COPY.refilling(sender.name) })
+    const failed: EmptyNote = { sender, emptied, text: COPY.restoreFailed(sender.name) }
     try {
-      await source.refillSender(emptied)
-      top.unhide(emptied.ids)
-      setEmptyNote(undefined)
-      changeListed((all) => [sender, ...all.filter(({ id }) => id !== sender.id)])
+      const { ids, left } = await source.refillSender(emptied)
+      top.unhide(emptied.inboxIds.filter((id) => ids.includes(id)))
+      setEmptyNote(left > 0 ? failed : undefined)
+      if (left === 0) changeListed((all) => [sender, ...all.filter(({ id }) => id !== sender.id)])
     } catch (cause) {
-      setEmptyNote({ sender, emptied, text: COPY.restoreFailed(sender.name) })
+      setEmptyNote(failed)
       console.error(new Error("bringing the mail of a new sender back failed", { cause }))
     }
     await readAgain()
+    setRunning(undefined)
   }
 
   const bringBack = async (senderId: string) => {

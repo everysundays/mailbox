@@ -399,7 +399,7 @@ export function createFixtureSource(
     },
     financeSummary: async () => data.finance,
     financeDocuments: async (query) => findFinanceDocuments(FINANCE_DOCUMENTS, query),
-    newSenders: async () => 
+    newSenders: async () =>
       data.newSenders
         .filter((s) => !hasRule(s.id) && liveMails(s).length > 0)
         .map((s) => toNewSender(s, liveMails(s))),
@@ -429,6 +429,7 @@ export function createFixtureSource(
     },
     refillSender: async ({ ids }) => {
       trash.splice(0, trash.length, ...trash.filter((id) => !ids.includes(id)))
+      return { ids, left: 0 }
     },
     sendReply: async (mailId, body) => {
       sent.push({ mailId, body })

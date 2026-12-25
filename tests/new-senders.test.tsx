@@ -186,6 +186,57 @@ test("a ย้อน that fails says so and can be pressed again", async () => {
   expect(source.trash).toEqual([])
 })
 
+test("undo that brings only some mail back says so, shows those on top again and can be pressed again", async () => {
+  const source = await renderHome()
+  const refill = source.refillSender
+  source.refillSender = async (emptied) => {
+    await refill({ ...emptied, ids: ["n1-0"] })
+    return { ids: ["n1-0"], left: 2 }
+  }
+  await open("LinkedIn")
+  fireEvent.click(button("ลบทั้งหมด"))
+  await sendersLeft(2)
+  fireEvent.click(await screen.findByRole("button", { name: "ย้อน" }))
+  await waitFor(async () => expect(await noted()).toBe("เอาเมลของ LinkedIn กลับมาไม่สำเร็จย้อน"))
+  await waitFor(() => expect(row("LinkedIn").textContent).toContain("· 1 ฉบับ"))
+  source.refillSender = refill
+  fireEvent.click(button("ย้อน"))
+  await waitFor(() => expect(row("LinkedIn").textContent).toContain("· 3 ฉบับ"))
+  expect(source.trash).toEqual([])
+})
+
+test("no other sender can be moved while mail is being brought back, so the next ย้อน is not lost", async () => {
+  const source = await renderHome()
+  const refill = source.refillSender
+  let finish = () => {}
+  source.refillSender = async (emptied) => {
+    await new Promise<void>((resolve) => (finish = resolve))
+    return refill(emptied)
+  }
+  await open("LinkedIn")
+  fireEvent.click(button("ลบทั้งหมด"))
+  await sendersLeft(2)
+  fireEvent.click(await screen.findByRole("button", { name: "ย้อน" }))
+  await open("บัตรเครดิต")
+  expect(button("ลบทั้งหมด").hasAttribute("disabled")).toBe(true)
+  finish()
+  await waitFor(() => expect(button("ลบทั้งหมด").hasAttribute("disabled")).toBe(false))
+  fireEvent.click(button("ลบทั้งหมด"))
+  await waitFor(async () => expect(await noted()).toBe("ลบเมลของ บัตรเครดิต แล้ว 12 ฉบับย้อน"))
+})
+
+test("a sender stays after a halfway failure even when the list no longer finds new mail from it", async () => {
+  const source = await renderHome()
+  const read = source.newSenders
+  source.emptySender = async (senderId) => ({ senderId, ids: ["n1-0"], inboxIds: ["n1-0"], kept: 0, left: 2 })
+  source.newSenders = async () => (await read()).filter(({ id }) => id !== "n1")
+  await open("LinkedIn")
+  fireEvent.click(button("ลบทั้งหมด"))
+  await waitFor(() => expect(closedMails("LinkedIn")).toHaveLength(2))
+  await waitFor(() => expect(button("ย้อน")).toBeTruthy())
+  expect(row("LinkedIn").textContent).toContain("· 2 ฉบับ")
+})
+
 test("mail on top of a sender whose mail was all trashed leaves the top, and comes back with ย้อน", async () => {
   const source = createFixtureSource("normal", async () => {})
   const data = await loadHome(source)
