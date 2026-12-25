@@ -105,14 +105,13 @@ test("pressing a sender's name opens its mails, newest first, over the choices",
   await sender("Shop").click()
   const mails = page.getByTestId("sender-mail")
   await mails.first().waitFor()
-  expect(await mails.locator("button > span:first-child > span:first-child").allTextContents()).toEqual([
-    "Subject sale-new",
-    "Subject receipt",
-    "Subject sale-old",
+  expect(await mails.locator("a > span:nth-child(2)").allTextContents()).toEqual([
+    "สรุป-sale-new",
+    "สรุป-receipt",
+    "สรุป-sale-old",
     "Subject sale-archived",
     "Subject sale-last-year",
   ])
-  expect(await mails.first().textContent()).toContain("สรุป-sale-new")
   await sender("Shop").click()
   await mails.first().waitFor({ state: "detached" })
 }, 30_000)
@@ -123,13 +122,33 @@ test.each([PHONE, SMALL_PHONE])("the open mail has three buttons in one row, eac
   await sender("Shop").click()
   const actions = page.getByTestId("sender-actions").locator("> *")
   await actions.first().waitFor()
-  expect(await actions.allTextContents()).toEqual(["unsub", "ไปดู", "เลื่อน priority ขึ้น"])
+  expect(await actions.allTextContents()).toEqual(["ลบทั้งหมด", "unsub", "เลื่อน priority ขึ้น"])
   const boxes = await Promise.all((await actions.all()).map((action) => action.boundingBox()))
   expect(new Set(boxes.map((box) => box?.y)).size).toBe(1)
   boxes.forEach((box) => expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(FINGER))
   const spilling = await actions.evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).length)
   expect(spilling).toBe(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width)
+}, 30_000)
+
+test("ลบทั้งหมด trashes old and archived adverts too, keeps the receipt, and ย้อน puts each mail back where it was", async () => {
+  await openPage()
+  await sender("Shop").click()
+  await page.getByRole("button", { name: "ลบทั้งหมด" }).click()
+  const note = page.getByRole("status")
+  await note.waitFor()
+  expect(await note.textContent()).toContain("ลบเมลของ Shop แล้ว 4 ฉบับ")
+  expect(await note.textContent()).toContain("1 ฉบับ ไม่ได้ลบ")
+  expect(trashed().sort()).toEqual(["sale-archived", "sale-last-year", "sale-new", "sale-old"])
+  expect(fake.unsubscribed).toEqual([])
+  await vi.waitFor(async () => expect(await sender("Shop").textContent()).toContain("1 ฉบับ"))
+  await page.waitForTimeout(700)
+  await page.getByRole("button", { name: "ย้อน" }).click()
+  await vi.waitFor(async () => expect(await sender("Shop").textContent()).toContain("5 ฉบับ"))
+  expect(trashed()).toEqual([])
+  expect(gmail.messages.get("sale-new")?.labelIds).toEqual(["INBOX"])
+  expect(gmail.messages.get("sale-archived")?.labelIds).toEqual([])
+  expect([...senderRules(dataDir)]).toEqual([])
 }, 30_000)
 
 test("priority takes the sender off the list and puts its mail on a card", async () => {

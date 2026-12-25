@@ -9,6 +9,7 @@ import type {
   MailSource,
   SenderRule,
   SenderRuleChoice,
+  TrashedMails,
 } from "@/mail/source"
 import type { UnsubscribeRequest } from "@/unsubscribe/model"
 
@@ -147,6 +148,14 @@ export function validateBatch(input: unknown): TrashBatch {
     : { ...base, previousRule }
 }
 
+export function validateTrashedMails(input: unknown): TrashedMails {
+  const trashed = input as { senderId?: unknown; ids?: unknown; inboxIds?: unknown } | null
+  if (typeof trashed?.senderId !== "string" || !isTextList(trashed.ids) || !isTextList(trashed.inboxIds)) {
+    throw new Error("Bringing a sender's mail back needs { senderId, ids: string[], inboxIds: string[] }")
+  }
+  return { senderId: trashed.senderId, ids: trashed.ids, inboxIds: trashed.inboxIds }
+}
+
 export function validateUnsubscribeRequest(input: unknown): UnsubscribeRequest {
   const request = input as
     | { senderId?: unknown; accounts?: unknown }
@@ -228,6 +237,12 @@ const saveRulesFn = createServerFn({ method: "POST" })
 const dropSenderFn = createServerFn({ method: "POST" })
   .validator(validateSenderId)
   .handler(async ({ data }) => (await gmailSource()).dropSender(data))
+const emptySenderFn = createServerFn({ method: "POST" })
+  .validator(validateSenderId)
+  .handler(async ({ data }) => (await gmailSource()).emptySender(data))
+const refillSenderFn = createServerFn({ method: "POST" })
+  .validator(validateTrashedMails)
+  .handler(async ({ data }) => (await gmailSource()).refillSender(data))
 const sendReplyFn = createServerFn({ method: "POST" })
   .validator(validateReply)
   .handler(async ({ data }) =>
@@ -268,6 +283,8 @@ export const gmailRemoteSource: MailSource = {
   archiveBacklog: () => backlogFn(),
   saveSenderRules: (rules) => saveRulesFn({ data: rules }),
   dropSender: (senderId) => dropSenderFn({ data: senderId }),
+  emptySender: (senderId) => emptySenderFn({ data: senderId }),
+  refillSender: (trashed) => refillSenderFn({ data: trashed }),
   sendReply: (mailId, body) => sendReplyFn({ data: { mailId, body } }),
   snooze: (mailId, returnDay) => snoozeFn({ data: { mailId, returnDay } }),
   trashMail: (mailId) => trashMailFn({ data: mailId }),

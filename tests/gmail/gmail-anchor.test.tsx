@@ -1,6 +1,6 @@
 import { renderToString } from "react-dom/server"
 import { afterEach, expect, test, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { FinanceScreen } from "@/finance/finance-screen"
 import { HomeScreen } from "@/home/home-screen"
 import { exampleComposer } from "@/mail/compose"
@@ -22,8 +22,9 @@ const onAndroid = () => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
 const pageInBrowser = (link: HTMLElement) =>
   decodeURIComponent(link.getAttribute("href")!.match(/^intent:.*;S\.browser_fallback_url=([^;]+);end$/)![1])
 
-function expectMailLinks(count: number) {
-  const links = screen.getAllByRole("link", { name: /^(ไปดู|ดูใน Gmail)$/ })
+const seeLinks = () => screen.getAllByRole("link", { name: /^(ไปดู|ดูใน Gmail)$/ })
+
+function expectMailLinks(links: Array<HTMLElement>, count: number) {
   expect(links).toHaveLength(count)
   links.forEach((link) => {
     expect(pageInBrowser(link)).toMatch(OPENS_ON_THE_MAIL)
@@ -36,10 +37,10 @@ test("on android the open mail and new senders open their mail in the browser", 
   onAndroid()
   const source = createFixtureSource("normal")
   render(<HomeScreen data={await loadHome(source)} day="พฤ. 17 ธ.ค." source={source} composer={exampleComposer} />)
-  expectMailLinks(1)
+  expectMailLinks(seeLinks(), 1)
   fireEvent.click(screen.getByRole("button", { name: /^LinkedIn/ }))
-  await screen.findAllByTestId("sender-mail")
-  expectMailLinks(2)
+  const mails = await screen.findAllByTestId("sender-mail")
+  expectMailLinks(mails.map((mail) => within(mail).getByRole("link")), 3)
 })
 
 test("on android finance documents open their mail and the search line opens the results", async () => {
@@ -49,7 +50,7 @@ test("on android finance documents open their mail and the search line opens the
   fireEvent.change(screen.getByPlaceholderText("ค้นร้าน ผู้ส่ง หรือจำนวนเงิน"), { target: { value: "ร้านกาแฟ" } })
   const search = await screen.findByRole("link", { name: "ไม่พบที่หา? ค้นใน Gmail ด้วยคำเดิม" })
   expect(pageInBrowser(search)).toBe(`https://mail.google.com/mail/#tl/search/${encodeURIComponent("ร้านกาแฟ")}`)
-  expectMailLinks(screen.getAllByTestId("finance-document").length)
+  expectMailLinks(seeLinks(), screen.getAllByTestId("finance-document").length)
 })
 
 test("the server and a computer give the plain web link", () => {

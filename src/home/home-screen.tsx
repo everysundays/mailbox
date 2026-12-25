@@ -36,13 +36,15 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
     void list.snooze(mail, returnDay)
   }
 
-  const { senders, open, running, note, toggle, choose, bringBack, closeNote } = useNewSenders(data.newSenders, source, list.addRaised)
+  const newSenders = useNewSenders(data.newSenders, source, list)
+  const { senders, note, emptiedNote } = newSenders
 
   const movePriority = async (mail: PersonMail) => {
-    if (await list.movePriority(mail)) await bringBack(mail.senderId)
+    if (await list.movePriority(mail)) await newSenders.bringBack(mail.senderId)
   }
 
   const title = list.normal.length > 0 ? COPY.mailsTitle(list.normal.length) : COPY.mailTitle
+  const notes = [list.failedNote, list.removedNote, emptiedNote].filter((one) => one !== undefined)
   const remembered = data.autoHandled.deleted + data.autoHandled.kept
   const isEmptyDay = list.openId === undefined && senders.length === 0
 
@@ -71,12 +73,13 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
             <SectionHeading title={COPY.newSendersTitle(senders.length)} note={COPY.rememberedNote(remembered)} />
             <NewSenders
               senders={senders}
-              open={open}
-              running={running}
-              onToggle={(id) => void toggle(id)}
-              onChoose={(sender, choice) => {
+              open={newSenders.open}
+              running={newSenders.running}
+              onToggle={newSenders.toggle}
+              onShowAll={(id) => void newSenders.showAll(id)}
+              onMove={(sender, move) => {
                 list.forgetRemoved()
-                void choose(sender, choice)
+                void newSenders.move(sender, move)
               }}
             />
           </>
@@ -90,10 +93,10 @@ export function HomeScreen({ data, day, source, composer }: HomeScreenProps) {
           onClose={closeCalendar}
         />
       )}
-      {list.failedNote || list.removedNote ? (
-        <MailNotes failed={list.failedNote} removed={list.removedNote} />
+      {notes.length > 0 ? (
+        <MailNotes notes={notes} />
       ) : (
-        note && <UnsubscribeNote note={note} onClose={closeNote} />
+        note && <UnsubscribeNote note={note} onClose={newSenders.closeNote} />
       )}
     </div>
   )
