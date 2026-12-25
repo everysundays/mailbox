@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
-import { composeStoredReply, createAiGmailSource } from "@/ai/gmail"
+import { aiUnsubscribeStep, composeStoredReply, createAiGmailSource } from "@/ai/gmail"
 import { INSIGHT_VERSION, readAiState, readInsights, saveInsight } from "@/ai/insights"
 import { aiRemoteComposer, validateCompose } from "@/ai/remote"
 import { GIST_MAX_CHARS, MAX_REPLY_CHARS } from "@/config"
@@ -325,4 +325,36 @@ test("fixtures keep the example composer and gmail uses the AI composer", async 
   expect(validateCompose({ mailId: "x", gist: "ก", previous: "ข" }).previous).toBe("ข")
   expect(() => validateCompose({ mailId: "x", gist: "ก", previous: 1 })).toThrow(/previous reply/)
   expect(() => validateCompose({ mailId: "x", gist: "ก", previous: "ก".repeat(MAX_REPLY_CHARS + 1) })).toThrow(/at most/)
+})
+
+test("the round that reads the mail of a sender dropped before it unsubscribes the sender, once over many rounds", async () => {
+  const { accountId, gmail, deps } = setUp()
+  gmail.messages.clear()
+  gmail.messages.set(
+    "plain",
+    fakeMessage("plain", {
+      headers: [
+        { name: "From", value: SHOP_SENDER },
+        { name: "Subject", value: "Subject plain" },
+        { name: "List-Unsubscribe", value: "<https://shop.example.test/u>" },
+        { name: "List-Unsubscribe-Post", value: "List-Unsubscribe=One-Click" },
+      ],
+    })
+  )
+  await syncAccount(deps, accountId)
+  const posted: Array<string> = []
+  const post = async (url: string) => {
+    posted.push(url)
+  }
+  const { outcomes } = await createAiGmailSource(config, deps.now, post).dropSender(SHOP_SENDER)
+  expect(outcomes).toMatchObject([{ status: { state: "failed", reason: "unknown-kind" } }])
+  expect(posted).toEqual([])
+  const log = (line: string) => lines.push(line)
+  const steps = { ...aiSteps(fakeAi(answerFor).runner, log), retryUnsubscribes: aiUnsubscribeStep(log, post) }
+  for (let i = 0; i < 3; i += 1) await runRound({ ...deps, log, ...steps })
+  expect(posted).toEqual(["https://shop.example.test/u"])
+  expect(gmail.messages.get("plain")?.labelIds).toContain("TRASH")
+  expect(lines.filter((line) => line.startsWith("dropped senders"))).toEqual([
+    "dropped senders: 1 of 1 mailboxes unsubscribed after the AI read their mail",
+  ])
 })

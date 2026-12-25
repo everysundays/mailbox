@@ -384,3 +384,165 @@ test("choices and sender ids from the client are validated", () => {
   expect(validateSenderId("")).toBe("")
   expect(() => validateSenderId({ senderId: NEWS })).toThrow()
 })
+
+const BY_MAIL = "<mailto:stop@letters.example.test>"
+
+test("a sender dropped before the AI read its mail is unsubscribed once it has, and only once", async () => {
+  put(HOME, "advert")
+  put(WORK, "advert-work")
+  unread.add("advert")
+  await sync()
+  const { source, post } = openSource()
+  await source.dropSender(NEWS)
+  expect(post.mock.calls).toEqual([[unsubscribeUrl(WORK)]])
+  expect(await source.retryUnsubscribes()).toEqual([])
+  expect(post).toHaveBeenCalledTimes(1)
+
+  unread.clear()
+  expect(await source.retryUnsubscribes()).toMatchObject([{ account: HOME, status: { state: "unsubscribed" } }])
+  expect(await source.retryUnsubscribes()).toEqual([])
+  expect(post.mock.calls).toEqual([[unsubscribeUrl(WORK)], [unsubscribeUrl(HOME)]])
+})
+
+test.each([
+  ["guarded", () => kinds.set("advert", RECEIPT)],
+  ["suspicious", () => kinds.set("advert", SUSPICIOUS_KIND)],
+  ["kept by a later choice", () => saveSenderRules(config.dataDir, [[NEWS, "keep"]])],
+])("a sender dropped before the AI read its mail is not contacted when it turns out %s", async (_name, turn) => {
+  put(HOME, "advert")
+  unread.add("advert")
+  await sync()
+  const { source, post } = openSource()
+  await source.dropSender(NEWS)
+  unread.clear()
+  turn()
+  await source.retryUnsubscribes()
+  await source.retryUnsubscribes()
+  expect(post).not.toHaveBeenCalled()
+})
+
+test("a sender with a receipt read and an advert not read yet is unsubscribed by the advert later", async () => {
+  put(HOME, "receipt")
+  put(HOME, "advert")
+  kinds.set("receipt", RECEIPT)
+  unread.add("advert")
+  await sync()
+  const { source, post } = openSource()
+  expect((await source.dropSender(NEWS)).outcomes).toMatchObject([{ status: { state: "failed", reason: "unknown-kind" } }])
+  unread.clear()
+  await source.retryUnsubscribes()
+  expect(post.mock.calls).toEqual([[unsubscribeUrl(HOME)]])
+})
+
+test("a refusal of the sender itself is not tried again by the round", async () => {
+  put(HOME, "advert")
+  await sync()
+  const { source, post } = openSource(async () => {
+    throw new OneClickError("http-status", "answered 500")
+  })
+  await source.dropSender(NEWS)
+  await source.retryUnsubscribes()
+  expect(post).toHaveBeenCalledTimes(1)
+})
+
+test("an older mail that unsubscribes at once is used before the newest that asks for a mail", async () => {
+  put(HOME, "newest", { header: BY_MAIL })
+  put(HOME, "older", { hoursAgo: 30 })
+  await sync()
+  const { source, post } = openSource()
+  expect((await source.dropSender(NEWS)).outcomes).toMatchObject([{ way: "one-click", status: { state: "unsubscribed" } }])
+  expect(post.mock.calls).toEqual([[unsubscribeUrl(HOME)]])
+})
+
+test("a mail that unsubscribes at once is used as soon as the AI has read it, after one that asks for a mail", async () => {
+  put(HOME, "newest", { header: BY_MAIL })
+  put(HOME, "older", { hoursAgo: 30 })
+  unread.add("older")
+  await sync()
+  const { source, post } = openSource()
+  expect((await source.dropSender(NEWS)).outcomes).toMatchObject([{ way: "mail", status: { state: "waiting" } }])
+  await source.retryUnsubscribes()
+  expect(post).not.toHaveBeenCalled()
+  unread.clear()
+  await source.retryUnsubscribes()
+  await source.retryUnsubscribes()
+  expect(post.mock.calls).toEqual([[unsubscribeUrl(HOME)]])
+})
+
+test("a guarded mail that unsubscribes at once is not used", async () => {
+  put(HOME, "newest", { header: BY_MAIL })
+  put(HOME, "receipt", { hoursAgo: 30 })
+  kinds.set("receipt", RECEIPT)
+  await sync()
+  const { source, post } = openSource()
+  expect((await source.dropSender(NEWS)).outcomes).toMatchObject([{ way: "mail", status: { state: "waiting" } }])
+  await source.retryUnsubscribes()
+  expect(post).not.toHaveBeenCalled()
+})
+
+test("a read mail with no way to unsubscribe does not end it for one that unsubscribes at once and is read later", async () => {
+  put(HOME, "welcome", { header: "" })
+  put(HOME, "advert", { hoursAgo: 5 })
+  ;["welcome", "advert"].forEach((id) => unread.add(id))
+  await sync()
+  const { source, post } = openSource()
+  await source.dropSender(NEWS)
+  unread.delete("welcome")
+  await source.retryUnsubscribes()
+  await source.retryUnsubscribes()
+  expect(post).not.toHaveBeenCalled()
+  unread.clear()
+  await source.retryUnsubscribes()
+  await source.retryUnsubscribes()
+  expect(post.mock.calls).toEqual([[unsubscribeUrl(HOME)]])
+})
+
+test("a sender kept while the round unsubscribes another one is not contacted", async () => {
+  const other = "else@letters.example.test"
+  put(HOME, "advert")
+  put(HOME, "other", { sender: other })
+  ;["advert", "other"].forEach((id) => unread.add(id))
+  await sync()
+  const { source, post } = openSource(async () =>
+    saveSenderRules(config.dataDir, [
+      [NEWS, "keep"],
+      [other, "keep"],
+    ])
+  )
+  await source.dropSender(NEWS)
+  await source.dropSender(other)
+  unread.clear()
+  await source.retryUnsubscribes()
+  expect(post).toHaveBeenCalledTimes(1)
+})
+
+test("an account that is unsubscribed is remembered before the answer for another account comes", async () => {
+  put(HOME, "advert")
+  put(WORK, "advert-work")
+  await sync()
+  const { source, post } = openSource((url) => (url === unsubscribeUrl(WORK) ? new Promise<void>(() => {}) : Promise.resolve()))
+  void source.dropSender(NEWS)
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => {
+    const statuses = withStore(config.dataDir, accountIdFor(HOME), (store) => store.unsubscribeStatuses())
+    expect(statuses.get(NEWS)?.state).toBe("unsubscribed")
+  })
+})
+
+test("the round waits with an account whose mail could not be fetched", async () => {
+  put(HOME, "advert")
+  unread.add("advert")
+  await sync()
+  const { source, post } = openSource()
+  await source.dropSender(NEWS)
+  unread.clear()
+  const gmail = gmails.get(HOME)!
+  gmail.failWith = new Error("Gmail answered 503")
+  await sync().catch(() => undefined)
+  await source.retryUnsubscribes()
+  expect(post).not.toHaveBeenCalled()
+  gmail.failWith = undefined
+  await sync()
+  await source.retryUnsubscribes()
+  expect(post).toHaveBeenCalledTimes(1)
+})

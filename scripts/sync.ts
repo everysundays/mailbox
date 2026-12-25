@@ -7,6 +7,7 @@ import {
 } from "node:fs"
 import path from "node:path"
 import { readAiConfig } from "../src/ai/config"
+import { aiUnsubscribeStep } from "../src/ai/gmail"
 import { aiReadingStep, aiRulesStep } from "../src/ai/round"
 import { claudeRunner } from "../src/ai/runner"
 import { startNightlyCopies } from "../src/backup/nightly"
@@ -35,6 +36,7 @@ const deps = {
   ...googleAccountDeps(),
   log: stamp,
   applyRules: aiRulesStep(stamp),
+  retryUnsubscribes: aiUnsubscribeStep(stamp),
   readStored: aiReadingStep(runner, aiConfig, stamp, sortRunner),
 }
 const logFile = path.join(deps.config.dataDir, LOG_FILE)
