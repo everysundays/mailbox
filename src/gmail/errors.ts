@@ -74,8 +74,13 @@ export function refusesEveryMessage(error: unknown) {
   )
 }
 
+export function isSignedOut(error: unknown): boolean {
+  if (authFailureReason(error) !== undefined) return true
+  return error instanceof Error && error.cause !== undefined && isSignedOut(error.cause)
+}
+
 export function stopsAccount(error: unknown) {
-  return isRateLimited(error) || authFailureReason(error) !== undefined
+  return isRateLimited(error) || isSignedOut(error)
 }
 
 const ADDRESS_PATTERN = /[^\s<>"'@]+@[^\s<>"'@]+\.[^\s<>"'@]+/g

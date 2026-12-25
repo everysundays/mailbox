@@ -72,7 +72,7 @@ test("the first start moves every row of every old file into one database and le
   expectAllMoved(accounts, before)
 })
 
-test("moved data is read back by account: summaries, suggestions, the one rule set of all accounts, history position", () => {
+test("moved data is read back by account: summaries, old rows no longer used, the one rule set of all accounts, history position", () => {
   writeThreeAccounts()
   const rules = [HOME, WORK].map((accountId) =>
     withStore(dataDir, accountId, (store) => store.senderRules().get(SHARED_SENDER))

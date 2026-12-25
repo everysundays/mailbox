@@ -15,7 +15,7 @@ import type { CommandOutcome } from "./commands"
 import { writeCommand } from "./commands"
 import { causeChain, stopsAccount } from "./errors"
 import { SENT_LABEL, TRASH_LABEL, onlySender, senderAddress } from "./message"
-import { lastMove, saveMove } from "./moves"
+import { holdMail, saveMove } from "./moves"
 import type { FetchLimits, Pace } from "./pace"
 import { createPace, limitsUntil } from "./pace"
 import type { AccountStore, CommandOrigin, StoredMessage } from "./store"
@@ -151,7 +151,7 @@ function stillDropped(store: AccountStore, id: string) {
   if (trashedOnce(store).has(id)) return undefined
   if (store.goneIds().includes(id)) return undefined
   if (!isDropped(store.senderRules(), message)) return undefined
-  return { message, before: lastMove(store, id) }
+  return holdMail(store, message)
 }
 
 function logRuleTrash(
@@ -207,7 +207,7 @@ export function senderRulesStep(
         continue
       }
       const current = withExistingStore(deps.config.dataDir, accountId, (store) =>
-        stillDropped(store, message.id)
+        store.write(() => stillDropped(store, message.id))
       )
       if (!current) continue
       const moved = await api

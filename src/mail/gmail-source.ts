@@ -22,9 +22,9 @@ import {
 import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
-import { authFailureReason } from "@/gmail/errors"
-import { lastMove, saveMove } from "@/gmail/moves"
-import type { MoveEffect } from "@/gmail/moves"
+import { isSignedOut } from "@/gmail/errors"
+import { holdMail, saveMove } from "@/gmail/moves"
+import type { HeldMail, MoveEffect } from "@/gmail/moves"
 import { rememberReturnDay, returnDays } from "@/gmail/snoozed"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
 import {
@@ -111,11 +111,6 @@ interface Moved {
 
 interface MovedAccount extends Moved {
   count: number
-}
-
-interface HeldMail {
-  message: StoredMessage
-  before: string | undefined
 }
 
 const TRASH_STEP: Relabel = {
@@ -570,7 +565,8 @@ export function createGmailSource(
     const api = apiFor(loadAccountFile(config.accountsDir, accountId).tokens)
     const moved: Array<string> = []
     let count = 0
-    for (const { message, before } of mails) {
+    for (const mail of mails) {
+      const { message } = mail
       try {
         await step.move(api, message.id)
       } catch (cause) {
@@ -581,7 +577,7 @@ export function createGmailSource(
         return { moved, count, failure }
       }
       const isFirst = withStore(config.dataDir, accountId, (store) =>
-        saveMove(store, { message, before, effect: step.command, save: step.save })
+        saveMove(store, { ...mail, effect: step.command, save: step.save })
       )
       if (isFirst) count += 1
       moved.push(message.id)
@@ -595,10 +591,12 @@ export function createGmailSource(
       .map((accountId) => ({
         accountId,
         mine: withStore(config.dataDir, accountId, (store) =>
-          store
-            .messagesSince(0)
-            .filter((message) => wanted.has(message.id))
-            .map((message) => ({ message, before: lastMove(store, message.id) }))
+          store.write(() =>
+            store
+              .messagesSince(0)
+              .filter((message) => wanted.has(message.id))
+              .map((message) => holdMail(store, message))
+          )
         ),
       }))
       .filter(({ mine }) => mine.length > 0)
@@ -621,7 +619,7 @@ export function createGmailSource(
       if (count > 0 || failure)
         recordCommand(config.dataDir, accountId, now(), { command: step.command, count, orderedBy: "page", failure })
       firstFailure ??= failure
-      if (failure && !authFailureReason(failure.cause)) break
+      if (failure && !isSignedOut(failure)) break
     }
     return { moved, failure: firstFailure }
   }

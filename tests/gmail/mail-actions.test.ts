@@ -268,3 +268,82 @@ test("clearing a sender on the page passes over an account whose login is lost a
   expect(batch.ids).toHaveLength(boxes[other].messages.size)
   expect(batch.failure).toMatch(/failed after 0 moved/)
 })
+
+test("a move ordered again after it is done is not counted again, for trash, archive and undo", async () => {
+  await round()
+  for (const order of ["archiveMail", "restoreMail", "trashMail", "restoreMail"] as const) {
+    await source()[order]("a")
+    await source()[order]("a")
+  }
+  expect(commandsOf(HOME)).toEqual([
+    ["archive", 1, "ok"],
+    ["undo", 1, "ok"],
+    ["trash", 1, "ok"],
+    ["undo", 1, "ok"],
+  ])
+})
+
+test("a mail the rule has trashed and the page still shows is not counted by the page", async () => {
+  fillWithNews()
+  await round()
+  saveSenderRules(config.dataDir, [[NEWS, "drop"]])
+  await dropNews()
+  await source().trashMail("work-0")
+  expect(commandsOf(WORK)).toEqual([
+    ["rule-trash", 1, "ok"],
+    ["rule-trash", 1, "ok"],
+  ])
+})
+
+test("a trash whose answer comes after an undo and another trash is counted too", async () => {
+  await round()
+  const gmail = boxes[HOME]
+  const trashMessage = gmail.trashMessage.bind(gmail)
+  let answer = () => {}
+  gmail.trashMessage = async (id) => {
+    await trashMessage(id)
+    gmail.trashMessage = trashMessage
+    await new Promise<void>((resolve) => (answer = resolve))
+  }
+  const late = source().trashMail("a")
+  await source().restoreMail("a")
+  await source().trashMail("a")
+  answer()
+  await late
+  expect(commandsOf(HOME).map(([command]) => command)).toEqual(["undo", "trash", "trash"])
+})
+
+test("trash orders that start at different moments count each mail once", async () => {
+  boxes[HOME] = new FakeGmail(Array.from({ length: 12 }, (_, i) => personMail(`home-${i}`, `News <${NEWS}>`)))
+  await round()
+  saveSenderRules(config.dataDir, [[NEWS, "drop"]])
+  const gmail = boxes[HOME]
+  const trashMessage = gmail.trashMessage.bind(gmail)
+  let calls = 0
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  gmail.trashMessage = async (id) => {
+    calls += 1
+    await pause((calls * 7) % 11)
+    await trashMessage(id)
+    await pause((calls * 5) % 7)
+  }
+  const onPage = async (delay: number) => {
+    await pause(delay)
+    for (let i = 0; i < 12; i += 1) await source().trashMail(`home-${i}`)
+  }
+  await Promise.all([onPage(0), onPage(9), onPage(23), dropNews()])
+  expect(commandsOf(HOME).reduce((sum, [, count]) => sum + Number(count), 0)).toBe(12)
+})
+
+test("a lost login is seen through the errors around it", async () => {
+  fillWithNews()
+  await round()
+  saveSenderRules(config.dataDir, [[NEWS, "drop"]])
+  let tries = 0
+  boxes[HOME].trashMessage = async () => {
+    tries += 1
+    throw new Error("moving", { cause: new Error("refreshing", { cause: new Error("invalid_grant") }) })
+  }
+  await dropNews()
+  expect(tries).toBe(1)
+})
