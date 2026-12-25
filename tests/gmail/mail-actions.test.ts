@@ -347,3 +347,14 @@ test("a lost login is seen through the errors around it", async () => {
   await dropNews()
   expect(tries).toBe(1)
 })
+
+test("an error that is its own cause does not stop the page", async () => {
+  await round()
+  const endless = new Error("Gmail answered 503")
+  endless.cause = endless
+  boxes[HOME].trashMessage = async () => {
+    throw endless
+  }
+  await expect(source().trashMail("a")).rejects.toThrow(/moving message a/)
+  expect(commandsOf(HOME)).toEqual([["trash", 0, "failed"]])
+})

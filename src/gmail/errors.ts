@@ -74,9 +74,18 @@ export function refusesEveryMessage(error: unknown) {
   )
 }
 
-export function isSignedOut(error: unknown): boolean {
-  if (authFailureReason(error) !== undefined) return true
-  return error instanceof Error && error.cause !== undefined && isSignedOut(error.cause)
+function causesOf(error: unknown) {
+  const causes = new Set<unknown>()
+  let current: unknown = error
+  while (current !== undefined && !causes.has(current)) {
+    causes.add(current)
+    current = current instanceof Error ? current.cause : undefined
+  }
+  return [...causes]
+}
+
+export function isSignedOut(error: unknown) {
+  return causesOf(error).some((cause) => authFailureReason(cause) !== undefined)
 }
 
 export function stopsAccount(error: unknown) {
@@ -98,13 +107,5 @@ function messageOf(error: unknown) {
 }
 
 export function causeChain(error: unknown) {
-  const messages: string[] = []
-  const seen = new Set<unknown>()
-  let current: unknown = error
-  while (current !== undefined && !seen.has(current)) {
-    seen.add(current)
-    messages.push(redact(messageOf(current)))
-    current = current instanceof Error ? current.cause : undefined
-  }
-  return messages.join(" <- ")
+  return causesOf(error).map((cause) => redact(messageOf(cause))).join(" <- ")
 }
