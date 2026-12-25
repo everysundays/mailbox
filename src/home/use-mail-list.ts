@@ -41,6 +41,7 @@ interface RemovedMail {
 export interface MailNote {
   id: string
   text: string
+  detail?: string
   close: () => void
   undo?: () => void
 }
@@ -182,18 +183,18 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
   const changeListed = (change: (mails: Array<PersonMail>) => Array<PersonMail>) =>
     setCurrent((now) => ({ loaded, mails: change(now.loaded === loaded ? now.mails : loaded) }))
 
-  const addRaised = async (senderId: string, mailIds: Array<string>) => {
+  const addRaised = async (senderId: string) => {
     priorities.markRaised(senderId)
     released.current.delete(senderId)
     try {
       const fresh = await source.peopleMails()
-      const wanted = fresh.filter(({ id }) => mailIds.includes(id))
+      const wanted = fresh.filter((mail) => mail.senderId === senderId)
       changeListed((mails) => [
         ...mails.map((mail) => wanted.find(({ id }) => id === mail.id) ?? mail),
         ...wanted.filter(({ id }) => !mails.some((mail) => mail.id === id)),
       ])
     } catch (cause) {
-      console.error(new Error(`showing ${mailIds.length} mails of a new person failed`, { cause }))
+      console.error(new Error(`showing the mail of a raised sender failed`, { cause }))
     }
   }
 
@@ -299,6 +300,8 @@ export function useMailList(loaded: Array<PersonMail>, source: MailSource) {
     remove,
     movePriority,
     addRaised,
+    hide: (mailIds: Array<string>) => setGone((ids) => [...ids, ...mailIds]),
+    unhide: (mailIds: Array<string>) => setGone((ids) => ids.filter((id) => !mailIds.includes(id))),
     forgetRemoved: notes.forgetRemoved,
   }
 }

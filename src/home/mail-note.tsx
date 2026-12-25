@@ -10,6 +10,7 @@ function MailNoteBar({ note }: { note: MailNote }) {
     >
       <button type="button" onClick={note.close} className="min-h-11 min-w-0 flex-1 px-2 text-left">
         <span className="line-clamp-2 font-medium wrap-anywhere">{note.text}</span>
+        {note.detail && <span className="block text-sm wrap-anywhere text-muted-foreground">{note.detail}</span>}
       </button>
       {note.undo && (
         <Button variant="outline" className="h-11" onClick={note.undo}>

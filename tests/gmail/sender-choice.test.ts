@@ -12,7 +12,7 @@ import type { StoredTokens } from "@/gmail/tokens"
 import { accountIdFor, saveAccountFile } from "@/gmail/tokens"
 import { SUSPICIOUS_KIND, UNKNOWN_KIND } from "@/mail/archive"
 import { thaiDay } from "@/mail/day"
-import { validateRuleChoices, validateSenderId } from "@/mail/gmail-remote"
+import { validateRuleChoices, validateSenderId, validateTrashedMails } from "@/mail/gmail-remote"
 import { createGmailSource } from "@/mail/gmail-source"
 import { OneClickError } from "@/unsubscribe/one-click-error"
 import type { OneClickPost } from "@/unsubscribe/one-click-error"
@@ -130,8 +130,8 @@ test("opening a sender lists its mail of every account, newest first, without ma
   await sync()
   const { source } = openSource()
   const sender = (await source.newSenders()).find(({ id }) => id === NEWS)
-  expect(sender).toEqual({ id: NEWS, name: NEWS_NAME, count: 3, lastSubject: "Subject newest" })
   const mails = await source.senderMails(NEWS)
+  expect(sender).toEqual({ id: NEWS, name: NEWS_NAME, count: 3, newest: mails })
   expect(mails.map(({ id, subject, summary }) => [id, subject, summary])).toEqual([
     ["newest", "Subject newest", "summary newest"],
     ["middle", "Subject middle", ""],
@@ -375,6 +375,112 @@ test("a mail that answers 404 while a dropped sender is being trashed is left al
   })
   expect(gmail.calls).toContain("threadLabels")
   expect(gmail.calls).not.toContain("trashMessage")
+})
+
+test("a sender's newest seven mails come with the list, over all accounts", async () => {
+  Array.from({ length: 9 }, (_, i) => put(i % 2 ? HOME : WORK, `m${i}`, { hoursAgo: i + 1 }))
+  await sync()
+  const [sender] = await openSource().source.newSenders()
+  expect(sender.count).toBe(9)
+  expect(sender.newest.map(({ id }) => id)).toEqual(["m0", "m1", "m2", "m3", "m4", "m5", "m6"])
+})
+
+const labelsOf = (address: string, id: string) => gmails.get(address)?.messages.get(id)?.labelIds
+
+test("trashing all mail of a sender takes every year and account, keeps what unsub keeps, and leaves later mail alone", async () => {
+  put(HOME, "new")
+  put(HOME, "years-old", { hoursAgo: 24 * 900 })
+  put(WORK, "archived", { hoursAgo: 24 * 60, labelIds: [] })
+  put(HOME, "receipt")
+  put(HOME, "not-read")
+  put(HOME, "answered", { threadId: "talk" })
+  put(HOME, "my-answer", { threadId: "talk", labelIds: ["SENT"], sender: HOME })
+  put(HOME, "other", { sender: "else@letters.example.test" })
+  put(HOME, "two-senders", { sender: `${NEWS}>, Else <else@letters.example.test` })
+  kinds.set("receipt", RECEIPT)
+  unread.add("not-read")
+  await sync()
+  const { source, post } = openSource()
+  const live = (await source.senderMails(NEWS)).length
+  const emptied = await source.emptySender(NEWS)
+  expect(trashedIn(HOME).sort()).toEqual(["new", "years-old"])
+  expect(trashedIn(WORK)).toEqual(["archived"])
+  expect([...emptied.ids].sort()).toEqual(["archived", "new", "years-old"])
+  expect([...emptied.inboxIds].sort()).toEqual(["new", "years-old"])
+  expect(emptied.left).toBe(0)
+  expect(emptied.kept).toBe(live - 3)
+  expect(post).not.toHaveBeenCalled()
+  expect(senderRules(config.dataDir).has(NEWS)).toBe(false)
+  arrive(HOME, "later")
+  await round()
+  expect(labelsOf(HOME, "later")).toEqual(["INBOX"])
+  expect((await openSource().source.newSenders()).find(({ id }) => id === NEWS)?.newest.map(({ id }) => id)).toContain("later")
+})
+
+test("bringing the mail back returns inbox mail to the Inbox and archived mail to the archive, and it can be trashed again", async () => {
+  put(HOME, "new")
+  put(HOME, "archived", { labelIds: [] })
+  put(HOME, "trashed-before", { labelIds: ["TRASH"] })
+  await sync()
+  const { source } = openSource()
+  const emptied = await source.emptySender(NEWS)
+  await source.refillSender({ ...emptied, ids: [...emptied.ids, "unknown"] })
+  expect(labelsOf(HOME, "new")).toEqual(["INBOX"])
+  expect(labelsOf(HOME, "archived")).toEqual([])
+  expect(labelsOf(HOME, "trashed-before")).toEqual(["TRASH"])
+  expect((await source.senderMails(NEWS)).map(({ id }) => id).sort()).toEqual(["archived", "new"])
+  expect((await source.emptySender(NEWS)).ids).toHaveLength(2)
+})
+
+test("unsub after ย้อน trashes the old mail, but not mail that was taken out of the trash before", async () => {
+  put(HOME, "new")
+  put(HOME, "old", { hoursAgo: 24 * 400 })
+  put(HOME, "wanted", { labelIds: ["TRASH"] })
+  await round()
+  arrive(HOME, "wanted", { labelIds: ["INBOX"] })
+  await sync()
+  const { source } = openSource()
+  const emptied = await source.emptySender(NEWS)
+  expect([...emptied.ids].sort()).toEqual(["new", "old", "wanted"])
+  await source.refillSender(emptied)
+  expect(trashedIn(HOME)).toEqual([])
+  await source.dropSender(NEWS)
+  await vi.waitFor(() => expect(trashedIn(HOME).sort()).toEqual(["new", "old"]))
+})
+
+test("mail of another sender is never brought back", async () => {
+  put(HOME, "new")
+  put(HOME, "other", { sender: "else@letters.example.test", labelIds: ["TRASH"] })
+  await sync()
+  const { source } = openSource()
+  await source.refillSender({ senderId: NEWS, ids: ["new", "other"], inboxIds: ["other"] })
+  expect(labelsOf(HOME, "other")).toEqual(["TRASH"])
+})
+
+test("when Gmail refuses halfway, what was trashed is told apart from what was not", async () => {
+  Array.from({ length: 12 }, (_, i) => put(HOME, `m${i}`, { hoursAgo: i + 1 }))
+  await sync()
+  const { source } = openSource()
+  const gmail = gmails.get(HOME)
+  const trash = gmail?.trashMessage.bind(gmail)
+  vi.spyOn(gmail as FakeGmail, "trashMessage").mockImplementation(async (id) => {
+    if (id === "m6") throw new Error("Gmail said 500")
+    await trash?.(id)
+  })
+  const emptied = await source.emptySender(NEWS)
+  expect([...emptied.ids].sort()).toEqual(trashedIn(HOME).sort())
+  expect(emptied.ids).not.toContain("m6")
+  expect(emptied.left).toBe(12 - emptied.ids.length)
+  expect(emptied.kept).toBe(0)
+  expect((await source.senderMails(NEWS)).length).toBe(emptied.left)
+})
+
+test("mail to bring back is validated", () => {
+  const good = { senderId: NEWS, ids: ["a"], inboxIds: [] }
+  expect(validateTrashedMails({ ...good, kept: 1 })).toEqual(good)
+  ;[null, {}, { ...good, ids: [1] }, { ...good, inboxIds: "a" }, { ids: [], inboxIds: [] }].forEach((input) =>
+    expect(() => validateTrashedMails(input)).toThrow()
+  )
 })
 
 test("choices and sender ids from the client are validated", () => {

@@ -35,14 +35,16 @@ import {
   withStore,
 } from "@/gmail/store"
 import { listAccountIds, loadAccountFile } from "@/gmail/tokens"
-import { saveTrashed } from "@/gmail/trashed"
+import { forgetEmptied, saveEmptied, saveTrashed } from "@/gmail/trashed"
 import { shortenAsk } from "@/mail/text"
 import { FINANCE_KINDS, findFinanceDocuments, isFinanceKind } from "@/mail/finance"
 import { gmailThreadUrl } from "@/mail/gmail-link"
 import { checkReturnDay, isOnPage } from "@/mail/snooze"
+import { NEWEST_MAILS } from "@/mail/source"
 import type {
   Account,
   DroppedSender,
+  EmptiedSender,
   FinanceDocument,
   FinanceQuery,
   FinanceSummary,
@@ -52,6 +54,7 @@ import type {
   SenderMail,
   SenderRule,
   SenderRuleChoice,
+  TrashedMails,
 } from "@/mail/source"
 import { parseListUnsubscribe } from "@/unsubscribe/headers"
 import { isUnsubscribed, senderMailbox } from "@/unsubscribe/model"
@@ -73,6 +76,7 @@ const CONNECT_PATH = appPath("/api/accounts/connect")
 const CATEGORY_PREFIX = "CATEGORY_"
 const PERSONAL_CATEGORY = "CATEGORY_PERSONAL"
 const QUOTES = /^"|"$/g
+const MOVES_AT_ONCE = 5
 
 export interface MailInsights {
   askOf: (message: StoredMessage) => string
@@ -102,6 +106,7 @@ interface Relabel {
   command: MoveEffect
   move: (api: ReturnType<GmailApiFactory>, id: string) => Promise<void>
   save: (store: AccountStore, message: StoredMessage) => void
+  atOnce?: number
 }
 
 interface Moved {
@@ -135,6 +140,24 @@ const RETURN_STEP: Relabel = {
       labels: [...message.labels.filter((label) => label !== TRASH_LABEL && label !== INBOX_LABEL), INBOX_LABEL],
     }),
 }
+
+const UNTRASH_STEP: Relabel = {
+  command: "undo",
+  move: (api, id) => api.untrashMessage(id),
+  save: (store, message) =>
+    store.upsertMessage({ ...message, labels: message.labels.filter((label) => label !== TRASH_LABEL) }),
+}
+
+const EMPTY_STEP: Relabel = { ...TRASH_STEP, save: saveEmptied, atOnce: MOVES_AT_ONCE }
+
+const refillStep = (step: Relabel): Relabel => ({
+  ...step,
+  atOnce: MOVES_AT_ONCE,
+  save: (store, message) => {
+    step.save(store, message)
+    forgetEmptied(store, message.id)
+  },
+})
 
 export function senderName(from: string) {
   const angle = from.indexOf("<")
@@ -262,19 +285,19 @@ export function createGmailSource(
   const newSenders = (): Array<NewSender> => {
     const known = rules()
     const since = recentSince()
-    const groups = new Map<string, Array<StoredMessage>>()
-    liveMail().forEach(({ message }) => {
-      const id = senderAddress(message.sender)
+    const groups = new Map<string, Array<AccountMail>>()
+    liveMail().forEach((mail) => {
+      const id = senderAddress(mail.message.sender)
       if (known.has(id)) return
       const group = groups.get(id) ?? []
-      group.push(message)
+      group.push(mail)
       groups.set(id, group)
     })
     return [...groups]
-      .filter(([, messages]) => messages.some(({ listUnsubscribe, date }) => listUnsubscribe && date >= since))
-      .map(([id, messages]) => {
-        const newest = messages.reduce((a, b) => (b.date > a.date ? b : a))
-        return { id, name: senderName(newest.sender), count: messages.length, lastSubject: newest.subject }
+      .filter(([, mails]) => mails.some(({ message }) => message.listUnsubscribe && message.date >= since))
+      .map(([id, mails]) => {
+        const newest = mails.sort((a, b) => b.message.date - a.message.date).slice(0, NEWEST_MAILS)
+        return { id, name: senderName(newest[0].message.sender), count: mails.length, newest: newest.map(toSenderMail) }
       })
   }
 
@@ -563,24 +586,30 @@ export function createGmailSource(
     step: Relabel
   ): Promise<MovedAccount> => {
     const api = apiFor(loadAccountFile(config.accountsDir, accountId).tokens)
+    const { atOnce = 1 } = step
     const moved: Array<string> = []
     let count = 0
-    for (const mail of mails) {
+    const moveOne = async (mail: HeldMail) => {
       const { message } = mail
       try {
         await step.move(api, message.id)
       } catch (cause) {
-        const failure = new Error(
+        return new Error(
           `moving message ${message.id} of account ${accountId} failed after ${moved.length} moved`,
           { cause }
         )
-        return { moved, count, failure }
       }
       const isFirst = withStore(config.dataDir, accountId, (store) =>
         saveMove(store, { ...mail, effect: step.command, save: step.save })
       )
       if (isFirst) count += 1
       moved.push(message.id)
+      return undefined
+    }
+    for (let start = 0; start < mails.length; start += atOnce) {
+      const results = await Promise.all(mails.slice(start, start + atOnce).map(moveOne))
+      const failure = results.find((result) => result !== undefined)
+      if (failure) return { moved, count, failure }
     }
     return { moved, count }
   }
@@ -663,13 +692,47 @@ export function createGmailSource(
 
   const undoTrash = async (batch: TrashBatch) => {
     restoreRule(batch.senderId, batch.previousRule)
-    const { failure } = await relabel(restorableIds(batch, isTrashedOf(batch.senderId)), {
-      command: "undo",
-      move: (api, id) => api.untrashMessage(id),
-      save: (store, message) =>
-        store.upsertMessage({ ...message, labels: message.labels.filter((label) => label !== TRASH_LABEL) }),
-    })
+    const { failure } = await relabel(restorableIds(batch, isTrashedOf(batch.senderId)), UNTRASH_STEP)
     if (failure) throw failure
+  }
+
+  const goneIds = () =>
+    new Set(accountIds().flatMap((accountId) => withStore(config.dataDir, accountId, (store) => store.goneIds())))
+
+  const emptySender = async (senderId: string): Promise<EmptiedSender> => {
+    const gone = goneIds()
+    const mails = mailFrom(senderId).filter(({ message }) => isLive(message) && !gone.has(message.id))
+    const guarded = toArchiveMails(mails).map((mail, i) => isGuarded({ ...mail, kind: trashKindOf(mails[i].message) }))
+    const wanted = mails.filter((_, i) => !guarded[i]).filter(isFromOnly(senderId))
+    const kept = mails.length - wanted.length
+    if (wanted.length === 0) return { senderId, ids: [], inboxIds: [], kept, left: 0 }
+    const { moved, failure } = await relabel(
+      wanted.map(({ message }) => message.id),
+      EMPTY_STEP
+    )
+    if (failure) console.error(failure)
+    const ids = new Set(moved)
+    return {
+      senderId,
+      ids: moved,
+      inboxIds: wanted.filter(({ message }) => isInbox(message) && ids.has(message.id)).map(({ message }) => message.id),
+      kept,
+      left: wanted.length - moved.length,
+    }
+  }
+
+  const refillSender = async ({ senderId, ids, inboxIds }: TrashedMails) => {
+    const trashed = ids.filter(isTrashedOf(senderId))
+    const fromInbox = new Set(inboxIds)
+    const steps: Array<[Array<string>, Relabel]> = [
+      [trashed.filter((id) => fromInbox.has(id)), RETURN_STEP],
+      [trashed.filter((id) => !fromInbox.has(id)), UNTRASH_STEP],
+    ]
+    for (const [wanted, step] of steps) {
+      if (wanted.length === 0) continue
+      const { failure } = await relabel(wanted, refillStep(step))
+      if (failure) throw failure
+    }
   }
 
   return {
@@ -701,6 +764,8 @@ export function createGmailSource(
       ).length,
     saveSenderRules,
     dropSender,
+    emptySender,
+    refillSender,
     retryUnsubscribes,
     sendReply: (mailId, body) => sendReply({ config, apiFor, now }, mailId, body),
     snooze,

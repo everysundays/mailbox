@@ -10,6 +10,7 @@ import type {
   SenderRule,
   SenderRuleChoice,
 } from "@/mail/source"
+import { NEWEST_MAILS } from "@/mail/source"
 import { ALWAYS_DROP, isGuardedSender, restorableIds, summarizeArchive, trashableIds } from "@/mail/archive"
 import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { findFinanceDocuments } from "@/mail/finance"
@@ -115,6 +116,21 @@ const FINANCE_DOCUMENTS: Array<FinanceDocument> = FINANCE_SEEDS.map((seed) => ({
   gmailUrl: gmailThreadUrl(seed.account, seed.id),
 }))
 
+const CARD_OFFERS = [
+  "รับเครดิตเงินคืน 15% เมื่อจองโรงแรมถึงสิ้นเดือนนี้",
+  "แลกคะแนนเป็นตั๋วหนังได้ทุกวันพุธ",
+  "ผ่อน 0% นาน 10 เดือนที่ร้านเครื่องใช้ไฟฟ้า",
+  "เงื่อนไขการใช้ห้องรับรองในสนามบินเปลี่ยนตั้งแต่ 1 มกราคม ต้องจองก่อนเข้าใช้",
+  "ลดค่าอาหาร 20% ร้านในเครือวันศุกร์",
+  "คะแนนสะสม 1,200 คะแนนจะหมดอายุสิ้นปี",
+  "ชวนเพื่อนสมัครบัตร รับ 500 บาท",
+  "ลดค่าส่งของร้านออนไลน์ตลอดเดือน",
+  "รับคะแนนสองเท่าที่ปั๊มน้ำมัน",
+  "จองตั๋วเครื่องบินก่อนใคร",
+  "ผ่อนประกันรถ 6 เดือน",
+  "ลดค่ากาแฟทุกเช้าวันจันทร์",
+]
+
 const NEW_SENDERS: Array<NewSenderSeed> = [
   {
     id: "n1",
@@ -130,10 +146,10 @@ const NEW_SENDERS: Array<NewSenderSeed> = [
     id: "n2",
     name: "บัตรเครดิต",
     kind: "โฆษณา",
-    mails: Array.from({ length: 12 }, (_, week) => ({
+    mails: CARD_OFFERS.map((summary, week) => ({
       account: "me@example.com",
-      subject: `รับเครดิตเงินคืน ${10 + week}% สุดสัปดาห์นี้`,
-      summary: "ใช้จ่ายครบ 3,000 บาท รับเครดิตเงินคืนเข้าบัตร",
+      subject: `ข่าวจากบัตรเครดิต ฉบับที่ ${12 - week}`,
+      summary,
       date: Date.UTC(2026, 11, 18 - 7 * week),
     })),
   },
@@ -297,9 +313,8 @@ function toPeople(sender: NewSenderSeed): Array<PersonMail> {
   })
 }
 
-function toNewSender(sender: NewSenderSeed): NewSender {
-  const [newest] = toSenderMails(sender)
-  return { id: sender.id, name: sender.name, count: sender.mails.length, lastSubject: newest.subject }
+function toNewSender({ id, name }: NewSenderSeed, mails: Array<SenderMail>): NewSender {
+  return { id, name, count: mails.length, newest: mails.slice(0, NEWEST_MAILS) }
 }
 
 function newSenderMails(sender: NewSenderSeed): Array<ArchiveMail> {
@@ -351,6 +366,7 @@ export function createFixtureSource(
   const record = (senderId: string, outcomes: Array<UnsubscribeOutcome>) =>
     outcomes.forEach((o) => unsubscribes.set(statusKey(senderId, o.account), o.status))
   const archive = () => ARCHIVE_MAILS.filter((m) => !trash.includes(m.id))
+  const liveMails = (sender: NewSenderSeed) => toSenderMails(sender).filter((m) => !trash.includes(m.id))
   const hasRule = (senderId: string) => rules.some((r) => r.senderId === senderId)
   const isPerson = (senderId: string) => rules.some((r) => r.senderId === senderId && r.rule === "person")
   const setRule = (senderId: string, rule: SenderRule | undefined) => {
@@ -383,8 +399,11 @@ export function createFixtureSource(
     },
     financeSummary: async () => data.finance,
     financeDocuments: async (query) => findFinanceDocuments(FINANCE_DOCUMENTS, query),
-    newSenders: async () => data.newSenders.filter((s) => !hasRule(s.id)).map(toNewSender),
-    senderMails: async (senderId) => data.newSenders.filter((s) => s.id === senderId).flatMap(toSenderMails),
+    newSenders: async () => 
+      data.newSenders
+        .filter((s) => !hasRule(s.id) && liveMails(s).length > 0)
+        .map((s) => toNewSender(s, liveMails(s))),
+    senderMails: async (senderId) => data.newSenders.filter((s) => s.id === senderId).flatMap(liveMails),
     autoHandled: async () => data.autoHandled,
     archiveBacklog: async () => data.archiveBacklog,
     saveSenderRules: async (choices) => {
@@ -401,6 +420,15 @@ export function createFixtureSource(
       const ids = trashableIds(mails, senderId)
       trash.push(...ids)
       return { outcomes, kept: mails.length - ids.length }
+    },
+    emptySender: async (senderId) => {
+      const mails = senderMails(senderId).filter((m) => !trash.includes(m.id))
+      const ids = trashableIds(mails, senderId)
+      trash.push(...ids)
+      return { senderId, ids, inboxIds: ids, kept: mails.length - ids.length, left: 0 }
+    },
+    refillSender: async ({ ids }) => {
+      trash.splice(0, trash.length, ...trash.filter((id) => !ids.includes(id)))
     },
     sendReply: async (mailId, body) => {
       sent.push({ mailId, body })

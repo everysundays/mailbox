@@ -29,51 +29,177 @@ async function open(name: string) {
   await screen.findAllByTestId("sender-mail")
 }
 
-test("a sender's name opens its mail newest first with subject, date and the summary of the open one", async () => {
+const closedMails = (name: string) => within(row(name)).queryAllByTestId("closed-mail").map((mail) => mail.textContent)
+const noted = async () => (await screen.findByRole("status")).textContent
+const sendersLeft = (n: number) =>
+  waitFor(() => expect(screen.getByRole("heading", { name: `ผู้ส่งใหม่ ${n}` })).toBeTruthy())
+
+test("a sender with more than one mail shows each as a bullet, newest first, seven at most, without a tap", async () => {
   await renderHome()
+  expect(closedMails("LinkedIn")).toEqual([
+    "•มีตำแหน่งงานออกแบบใหม่ 24 ตำแหน่งในกรุงเทพ",
+    "•มี 5 คนเปิดดูโปรไฟล์ในสัปดาห์นี้",
+    "•คนที่รู้จัก 3 คนเปลี่ยนงานใหม่",
+  ])
+  expect(closedMails("บัตรเครดิต")).toHaveLength(7)
+  expect(row("บัตรเครดิต").textContent).toContain("· 12 ฉบับ")
+  expect(closedMails("บัตรเครดิต")[0]).toBe("•รับเครดิตเงินคืน 15% เมื่อจองโรงแรมถึงสิ้นเดือนนี้")
   expect(screen.queryAllByTestId("sender-mail")).toHaveLength(0)
+})
+
+test("one mail is a line without a bullet, with its subject while there is no summary", async () => {
+  const source = createFixtureSource("normal", async () => {})
+  source.newSenders = async () => [
+    { id: "one", name: "ร้านหนังสือ", count: 1, newest: [{ id: "m", subject: "ลด 30%", summary: "", date: 0, gmailUrl: "" }] },
+  ]
+  render(<HomeScreen data={await loadHome(source)} day="พฤ. 17 ธ.ค." source={source} composer={exampleComposer} />)
+  expect(row("ร้านหนังสือ").textContent).toBe("ร้านหนังสือ · 1 ฉบับลด 30%")
+})
+
+test("a tap on the name opens the mails as links to Gmail with their dates, over one bar of three buttons", async () => {
+  await renderHome()
   expect(row("LinkedIn").getAttribute("aria-expanded")).toBe("false")
   await open("LinkedIn")
   expect(row("LinkedIn").getAttribute("aria-expanded")).toBe("true")
-  expect(row("LinkedIn").textContent).toContain("LinkedIn · 3 ฉบับ")
+  expect(closedMails("LinkedIn")).toEqual([])
   const mails = screen.getAllByTestId("sender-mail")
-  expect(mails).toHaveLength(3)
-  expect(within(mails[0]).getByText("งานใหม่ที่ตรงกับคุณ 24 ตำแหน่ง")).toBeTruthy()
-  expect(within(mails[0]).getByText("20 ธ.ค.")).toBeTruthy()
-  expect(within(mails[0]).getByText("มีตำแหน่งงานออกแบบใหม่ 24 ตำแหน่งในกรุงเทพ")).toBeTruthy()
-  expect(within(mails[2]).getByText("2 ธ.ค.")).toBeTruthy()
+  expect(mails.map((mail) => mail.textContent)).toEqual([
+    "•มีตำแหน่งงานออกแบบใหม่ 24 ตำแหน่งในกรุงเทพ20 ธ.ค.",
+    "•มี 5 คนเปิดดูโปรไฟล์ในสัปดาห์นี้12 ธ.ค.",
+    "•คนที่รู้จัก 3 คนเปลี่ยนงานใหม่2 ธ.ค.",
+  ])
+  expect(mails.map((mail) => within(mail).getByRole("link").getAttribute("href"))).toEqual([
+    expect.stringContaining("n1-0"),
+    expect.stringContaining("n1-1"),
+    expect.stringContaining("n1-2"),
+  ])
+  const bar = screen.getByTestId("sender-actions")
+  expect([...bar.children].map((action) => action.textContent)).toEqual(["ลบทั้งหมด", "unsub", "เลื่อน priority ขึ้น"])
   fireEvent.click(row("LinkedIn"))
   expect(screen.queryAllByTestId("sender-mail")).toHaveLength(0)
-})
-
-test("the open mail has unsub, ไปดู and priority under it, and a tap on another mail moves them there", async () => {
-  await renderHome()
-  await open("LinkedIn")
-  const mails = screen.getAllByTestId("sender-mail")
-  const bar = () => screen.getByTestId("sender-actions")
-  const words = () => [...bar().children].map((action) => action.textContent)
-  const goSee = () => within(bar()).getByRole("link", { name: "ไปดู" }).getAttribute("href")
-  expect(mails[0].contains(bar())).toBe(true)
-  expect(words()).toEqual(["unsub", "ไปดู", "เลื่อน priority ขึ้น"])
-  expect(goSee()).toContain("n1-0")
-  expect(screen.queryByText("มี 5 คนเปิดดูโปรไฟล์ในสัปดาห์นี้")).toBeNull()
-  fireEvent.click(button(/^มีคนดูโปรไฟล์ของคุณ/))
-  expect(mails[1].contains(bar())).toBe(true)
-  expect(words()).toEqual(["unsub", "ไปดู", "เลื่อน priority ขึ้น"])
-  expect(goSee()).toContain("n1-1")
-  expect(screen.getByText("มี 5 คนเปิดดูโปรไฟล์ในสัปดาห์นี้")).toBeTruthy()
-  expect(screen.queryByText("มีตำแหน่งงานออกแบบใหม่ 24 ตำแหน่งในกรุงเทพ")).toBeNull()
-  expect(document.body.textContent).not.toMatch(/บุคคล|จดหมายข่าว|เก็บไว้|ดูใน Gmail|ลบและยกเลิกการรับ/)
-  fireEvent.click(button(/^มีคนดูโปรไฟล์ของคุณ/))
   expect(screen.queryByTestId("sender-actions")).toBeNull()
 })
 
-test("a long sender opens with ten mails and the rest on a button", async () => {
-  await renderHome()
+test("a long sender opens with seven mails and the rest on a button, which can be pressed again when it fails", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const source = await renderHome()
+  const read = source.senderMails
+  source.senderMails = () => Promise.reject(new Error("offline"))
   await open("บัตรเครดิต")
-  expect(screen.getAllByTestId("sender-mail")).toHaveLength(10)
-  fireEvent.click(button("ดูอีก 2 ฉบับ"))
-  expect(screen.getAllByTestId("sender-mail")).toHaveLength(12)
+  expect(screen.getAllByTestId("sender-mail")).toHaveLength(7)
+  fireEvent.click(button("ดูอีก 5 ฉบับ"))
+  expect(await screen.findByText("เปิดเมลไม่สำเร็จ")).toBeTruthy()
+  source.senderMails = read
+  fireEvent.click(button("ดูอีก 5 ฉบับ"))
+  await waitFor(() => expect(screen.getAllByTestId("sender-mail")).toHaveLength(12))
+  expect(screen.queryByRole("button", { name: /^ดูอีก/ })).toBeNull()
+})
+
+test("ลบทั้งหมด trashes every mail of the sender, not only the shown ones, without unsub or a rule, and ย้อน brings all back", async () => {
+  const source = await renderHome()
+  await open("บัตรเครดิต")
+  fireEvent.click(button("ลบทั้งหมด"))
+  expect(button("กำลังลบ").hasAttribute("disabled")).toBe(true)
+  expect(button("unsub").hasAttribute("disabled")).toBe(true)
+  expect(await noted()).toBe("ลบเมลของ บัตรเครดิต แล้ว 12 ฉบับย้อน")
+  await sendersLeft(2)
+  expect(source.trash).toHaveLength(12)
+  expect(source.rules).toEqual([])
+  expect(source.unsubscribes.size).toBe(0)
+  fireEvent.click(button("ย้อน"))
+  expect(await noted()).toBe("กำลังเอาเมลของ บัตรเครดิต กลับมา")
+  await sendersLeft(3)
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
+  expect(source.trash).toEqual([])
+  expect(row("บัตรเครดิต").textContent).toContain("· 12 ฉบับ")
+})
+
+test("mail that arrives after ลบทั้งหมด brings the sender back to the list", async () => {
+  const source = createFixtureSource("normal", async () => {})
+  const page = (data: HomeData) => (
+    <HomeScreen data={data} day="พฤ. 17 ธ.ค." source={source} composer={exampleComposer} />
+  )
+  const { rerender } = render(page(await loadHome(source)))
+  await open("บัตรเครดิต")
+  fireEvent.click(button("ลบทั้งหมด"))
+  await sendersLeft(2)
+  source.trash.splice(source.trash.indexOf("n2-0"), 1)
+  rerender(page(await loadHome(source)))
+  await sendersLeft(3)
+  expect(row("บัตรเครดิต").textContent).toContain("· 1 ฉบับ")
+})
+
+test("ลบทั้งหมด says how many mails it kept and the sender stays with them", async () => {
+  const source = await renderHome()
+  const trashAll = source.emptySender
+  source.emptySender = async (senderId) => {
+    const emptied = await trashAll(senderId)
+    source.trash.splice(source.trash.indexOf("n1-1"), 1)
+    return { ...emptied, ids: ["n1-0", "n1-2"], kept: 1 }
+  }
+  await open("LinkedIn")
+  fireEvent.click(button("ลบทั้งหมด"))
+  expect(await noted()).toBe("ลบเมลของ LinkedIn แล้ว 2 ฉบับเมลที่กันไว้หรือยังไม่ได้อ่าน 1 ฉบับ ไม่ได้ลบย้อน")
+  await waitFor(() => expect(row("LinkedIn").textContent).toContain("· 1 ฉบับ"))
+})
+
+test("ลบทั้งหมด with only kept mail deletes nothing, says so and has nothing to undo", async () => {
+  const source = await renderHome()
+  source.emptySender = async (senderId) => ({ senderId, ids: [], inboxIds: [], kept: 3, left: 0 })
+  await open("LinkedIn")
+  fireEvent.click(button("ลบทั้งหมด"))
+  expect(await noted()).toBe("ไม่ได้ลบเมลของ LinkedInเมลที่กันไว้หรือยังไม่ได้อ่าน 3 ฉบับ ไม่ได้ลบ")
+  await sendersLeft(3)
+})
+
+test("a ลบทั้งหมด that fails, or fails halfway, says so and the sender stays", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const source = await renderHome()
+  source.emptySender = () => Promise.reject(new Error("offline"))
+  await open("LinkedIn")
+  fireEvent.click(button("ลบทั้งหมด"))
+  expect(await noted()).toBe("ลบเมลของ LinkedIn ไม่สำเร็จ")
+  await waitFor(() => expect(button("ลบทั้งหมด").hasAttribute("disabled")).toBe(false))
+  source.emptySender = async (senderId) => {
+    source.trash.push("n1-0")
+    return { senderId, ids: ["n1-0"], inboxIds: ["n1-0"], kept: 0, left: 2 }
+  }
+  fireEvent.click(button("ลบทั้งหมด"))
+  await waitFor(async () => expect(await noted()).toBe("ลบเมลของ LinkedIn ได้ 1 ฉบับ ที่เหลือลบไม่สำเร็จย้อน"))
+  await waitFor(() => expect(row("LinkedIn").textContent).toContain("· 2 ฉบับ"))
+  await sendersLeft(3)
+})
+
+test("a ย้อน that fails says so and can be pressed again", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  const source = await renderHome()
+  const refill = source.refillSender
+  source.refillSender = () => Promise.reject(new Error("offline"))
+  await open("LinkedIn")
+  fireEvent.click(button("ลบทั้งหมด"))
+  await sendersLeft(2)
+  fireEvent.click(await screen.findByRole("button", { name: "ย้อน" }))
+  await waitFor(async () => expect(await noted()).toBe("เอาเมลของ LinkedIn กลับมาไม่สำเร็จย้อน"))
+  source.refillSender = refill
+  fireEvent.click(button("ย้อน"))
+  await sendersLeft(3)
+  expect(source.trash).toEqual([])
+})
+
+test("mail on top of a sender whose mail was all trashed leaves the top, and comes back with ย้อน", async () => {
+  const source = createFixtureSource("normal", async () => {})
+  const data = await loadHome(source)
+  const onTop = { ...data.people[0], id: "n1-0", senderId: "n1", from: "LinkedIn" }
+  render(
+    <HomeScreen data={{ ...data, people: [...data.people, onTop] }} day="พฤ. 17 ธ.ค." source={source} composer={exampleComposer} />
+  )
+  const cards = data.people.length + 1
+  expect(screen.getAllByTestId("person-card")).toHaveLength(cards)
+  fireEvent.click(screen.getAllByRole("button", { name: /^LinkedIn ·/ })[0])
+  fireEvent.click(button("ลบทั้งหมด"))
+  await waitFor(() => expect(screen.getAllByTestId("person-card")).toHaveLength(cards - 1))
+  fireEvent.click(await screen.findByRole("button", { name: "ย้อน" }))
+  await waitFor(() => expect(screen.getAllByTestId("person-card")).toHaveLength(cards))
 })
 
 test("priority takes the sender off the list and shows its mail as person cards", async () => {
@@ -219,14 +345,4 @@ test("a choice that could not be saved says so and the sender stays", async () =
   expect(note.textContent).toBe("บันทึก LinkedIn ไม่สำเร็จ")
   expect(screen.getByRole("heading", { name: "ผู้ส่งใหม่ 3" })).toBeTruthy()
   expect(button("unsub").hasAttribute("disabled")).toBe(false)
-})
-
-test("when the mail cannot be opened the page says so", async () => {
-  vi.spyOn(console, "error").mockImplementation(() => {})
-  const source = await renderHome()
-  source.senderMails = async () => {
-    throw new Error("offline")
-  }
-  fireEvent.click(row("LinkedIn"))
-  expect(await screen.findByText("เปิดเมลไม่สำเร็จ")).toBeTruthy()
 })

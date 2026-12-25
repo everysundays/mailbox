@@ -72,7 +72,7 @@ export interface NewSender {
   id: string
   name: string
   count: number
-  lastSubject: string
+  newest: Array<SenderMail>
 }
 
 export interface SenderMail {
@@ -81,6 +81,19 @@ export interface SenderMail {
   summary: string
   date: number
   gmailUrl: string
+}
+
+export const NEWEST_MAILS = 7
+
+export interface TrashedMails {
+  senderId: string
+  ids: Array<string>
+  inboxIds: Array<string>
+}
+
+export interface EmptiedSender extends TrashedMails {
+  kept: number
+  left: number
 }
 
 export interface SenderRuleChoice {
@@ -107,6 +120,8 @@ export interface MailSource {
   archiveBacklog: () => Promise<number>
   saveSenderRules: (rules: Array<SenderRuleChoice>) => Promise<void>
   dropSender: (senderId: string) => Promise<DroppedSender>
+  emptySender: (senderId: string) => Promise<EmptiedSender>
+  refillSender: (trashed: TrashedMails) => Promise<void>
   sendReply: (mailId: string, body: string) => Promise<SentReply>
   snooze: (mailId: string, returnDay: string) => Promise<void>
   trashMail: (mailId: string) => Promise<void>

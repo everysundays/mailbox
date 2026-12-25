@@ -102,7 +102,7 @@ test("synced newsletter mail shows as a new sender until a rule is saved", async
   expect(sender).toMatchObject({
     id: NEWS_SENDER,
     count: 2,
-    lastSubject: expect.any(String),
+    newest: expect.any(Array),
   })
   await source.saveSenderRules([{ senderId: NEWS_SENDER, rule: "drop" }])
   expect(await createGmailSource(config, () => NOW).newSenders()).toEqual([])
