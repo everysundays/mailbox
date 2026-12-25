@@ -157,9 +157,10 @@ function isBetterUnsubscribeSource(current: StoredMessage, candidate: StoredMess
   return gain === 0 ? candidate.date > current.date : gain > 0
 }
 
-function mayRetry(status: UnsubscribeStatus | undefined) {
-  return status?.state === "waiting" || status?.reason === "unknown-kind"
-}
+const needsReading = (status: UnsubscribeStatus | undefined) => status?.reason === "unknown-kind"
+
+const needsOneClick = (status: UnsubscribeStatus | undefined) =>
+  status?.state === "waiting" || status?.reason === "no-way"
 
 function isPersonal(message: StoredMessage) {
   if (message.listUnsubscribe) return false
@@ -477,32 +478,56 @@ export function createGmailSource(
       .map((mailbox) => usable.get(mailbox.account) ?? mailbox)
     const isOpen = (mailbox: SenderMailbox) => usable.has(mailbox.account) || isUnsubscribed(mailbox)
     const open = mailboxes.filter(isOpen)
-    const accounts = open.map(({ account }) => account)
-    const ran = await runUnsubscribe({ guarded: false, mailboxes: open }, { senderId, accounts }, post, now())
-    const outcomes = [...ran, ...mailboxes.filter((mailbox) => !isOpen(mailbox)).map(refused)]
-    recordUnsubscribe(senderId, outcomes)
-    return outcomes
+    const runOne = async (mailbox: SenderMailbox) => {
+      const request = { senderId, accounts: [mailbox.account] }
+      const outcomes = await runUnsubscribe({ guarded: false, mailboxes: [mailbox] }, request, post, now())
+      recordUnsubscribe(senderId, outcomes)
+      return outcomes
+    }
+    const refusals = mailboxes.filter((mailbox) => !isOpen(mailbox)).map(refused)
+    recordUnsubscribe(senderId, refusals)
+    const ran = await Promise.all(open.map(runOne))
+    return [...ran.flat(), ...refusals]
   }
 
-  const sendersToRetry = () => {
-    const known = rules()
-    const waiting = accountIds().flatMap((accountId) =>
-      withStore(config.dataDir, accountId, (store) =>
-        [...store.unsubscribeStatuses()].filter(([, status]) => mayRetry(status)).map(([senderId]) => senderId)
-      )
+  const isFresh = (accountId: string) =>
+    withStore(
+      config.dataDir,
+      accountId,
+      (store) => !store.authError() && !store.syncError() && store.queuedIds().length === 0
     )
-    return [...new Set(waiting)].filter((senderId) => known.get(senderId) === "drop")
+
+  const sendersToRetry = (fresh: Array<string>) => {
+    const statuses = fresh.flatMap((accountId) =>
+      withStore(config.dataDir, accountId, (store) => [...store.unsubscribeStatuses()])
+    )
+    const sendersThat = (needs: (status: UnsubscribeStatus) => boolean) =>
+      new Set(statuses.filter(([, status]) => needs(status)).map(([senderId]) => senderId))
+    const reading = sendersThat(needsReading)
+    const oneClick = sendersThat(needsOneClick)
+    if (reading.size + oneClick.size === 0) return []
+    const ready = allMail()
+      .filter(({ message }) => readKindOf(message) !== UNKNOWN_KIND)
+      .filter(({ message }) => {
+        const senderId = senderAddress(message.sender)
+        return reading.has(senderId) || (oneClick.has(senderId) && unsubscribeMethod(message).way === "one-click")
+      })
+    return [...new Set(ready.map(({ message }) => senderAddress(message.sender)))]
   }
 
   const retryUnsubscribes = async () => {
+    const fresh = accountIds().filter(isFresh)
+    const addresses = new Set(fresh.map(addressOf))
     const outcomes: Array<UnsubscribeOutcome> = []
-    for (const senderId of sendersToRetry()) {
+    for (const senderId of sendersToRetry(fresh)) {
+      if (ruleOf(senderId) !== "drop") continue
       const ran = await unsubscribeDropped(
         senderId,
         mailFrom(senderId),
-        ({ status }, usable) => mayRetry(status) && (status?.state === "failed" || usable?.way === "one-click")
+        ({ account, status }, usable) =>
+          addresses.has(account) && (needsReading(status) || (needsOneClick(status) && usable?.way === "one-click"))
       )
-      outcomes.push(...ran.filter(({ status }) => !mayRetry(status)))
+      outcomes.push(...ran.filter(({ status }) => !needsReading(status) && !needsOneClick(status)))
     }
     return outcomes
   }

@@ -479,3 +479,70 @@ test("a guarded mail that unsubscribes at once is not used", async () => {
   await source.retryUnsubscribes()
   expect(post).not.toHaveBeenCalled()
 })
+
+test("a read mail with no way to unsubscribe does not end it for one that unsubscribes at once and is read later", async () => {
+  put(HOME, "welcome", { header: "" })
+  put(HOME, "advert", { hoursAgo: 5 })
+  ;["welcome", "advert"].forEach((id) => unread.add(id))
+  await sync()
+  const { source, post } = openSource()
+  await source.dropSender(NEWS)
+  unread.delete("welcome")
+  await source.retryUnsubscribes()
+  await source.retryUnsubscribes()
+  expect(post).not.toHaveBeenCalled()
+  unread.clear()
+  await source.retryUnsubscribes()
+  await source.retryUnsubscribes()
+  expect(post.mock.calls).toEqual([[unsubscribeUrl(HOME)]])
+})
+
+test("a sender kept while the round unsubscribes another one is not contacted", async () => {
+  const other = "else@letters.example.test"
+  put(HOME, "advert")
+  put(HOME, "other", { sender: other })
+  ;["advert", "other"].forEach((id) => unread.add(id))
+  await sync()
+  const { source, post } = openSource(async () =>
+    saveSenderRules(config.dataDir, [
+      [NEWS, "keep"],
+      [other, "keep"],
+    ])
+  )
+  await source.dropSender(NEWS)
+  await source.dropSender(other)
+  unread.clear()
+  await source.retryUnsubscribes()
+  expect(post).toHaveBeenCalledTimes(1)
+})
+
+test("an account that is unsubscribed is remembered before the answer for another account comes", async () => {
+  put(HOME, "advert")
+  put(WORK, "advert-work")
+  await sync()
+  const { source, post } = openSource((url) => (url === unsubscribeUrl(WORK) ? new Promise<void>(() => {}) : Promise.resolve()))
+  void source.dropSender(NEWS)
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => {
+    const statuses = withStore(config.dataDir, accountIdFor(HOME), (store) => store.unsubscribeStatuses())
+    expect(statuses.get(NEWS)?.state).toBe("unsubscribed")
+  })
+})
+
+test("the round waits with an account whose mail could not be fetched", async () => {
+  put(HOME, "advert")
+  unread.add("advert")
+  await sync()
+  const { source, post } = openSource()
+  await source.dropSender(NEWS)
+  unread.clear()
+  const gmail = gmails.get(HOME)!
+  gmail.failWith = new Error("Gmail answered 503")
+  await sync().catch(() => undefined)
+  await source.retryUnsubscribes()
+  expect(post).not.toHaveBeenCalled()
+  gmail.failWith = undefined
+  await sync()
+  await source.retryUnsubscribes()
+  expect(post).toHaveBeenCalledTimes(1)
+})
