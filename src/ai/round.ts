@@ -1,13 +1,11 @@
 import type { AccountDeps } from "@/gmail/accounts"
 import { causeChain } from "@/gmail/errors"
-import { senderAddress } from "@/gmail/message"
 import type { KindOf, ReadingStep, RulesStep } from "@/gmail/schedule"
 import { recordHeartbeat, senderRulesStep } from "@/gmail/schedule"
 import type { AccountStore } from "@/gmail/store"
 import { withExistingStore } from "@/gmail/store"
 import { loadAccountFile } from "@/gmail/tokens"
 import { UNKNOWN_KIND } from "@/mail/archive"
-import { senderName } from "@/mail/gmail-source"
 import type { Log } from "./calls"
 import { countCalls, lateCheck, saveProgress, stopWhenLate } from "./calls"
 import type { AiConfig } from "./config"
@@ -20,15 +18,12 @@ import {
   readFailures,
   readGuesses,
   readInsights,
-  readSuggestions,
   saveAiState,
   saveAttempt,
   saveInsight,
-  saveSuggestion,
   toAiMail,
 } from "./insights"
-import { classify, suggestRule, summarize } from "./mail-ai"
-import type { AiSender } from "./mail-ai"
+import { classify, summarize } from "./mail-ai"
 import { sortOldMail } from "./old-mail"
 import type { AiRunner } from "./runner"
 import { inTurns, isLive, recentSince } from "./selection"
@@ -46,7 +41,6 @@ interface ReadingTask {
 
 interface AccountTasks {
   mails: Array<ReadingTask>
-  senders: Array<ReadingTask>
   unread: number
 }
 
@@ -87,33 +81,6 @@ function unreadMail(store: AccountStore, since: number) {
   return newAndFailedInTurns(attemptsOf(store, unread))
 }
 
-interface DatedSender extends AiSender {
-  date: number
-}
-
-function unsuggestedSenders(store: AccountStore, since: number) {
-  const ruled = store.senderRules()
-  const suggested = readSuggestions(store)
-  const senders = new Map<string, DatedSender>()
-  recentMail(store, since)
-    .filter((message) => message.listUnsubscribe)
-    .forEach((message) => {
-      const id = senderAddress(message.sender)
-      if (ruled.has(id) || suggested.has(id)) return
-      const sender = senders.get(id) ?? {
-        id,
-        name: senderName(message.sender),
-        subjects: [],
-        date: message.date,
-      }
-      senders.set(id, {
-        ...sender,
-        subjects: [...sender.subjects, message.subject],
-      })
-    })
-  return newAndFailedInTurns(attemptsOf(store, [...senders.values()]))
-}
-
 function mailTasks(
   deps: AccountDeps,
   accountId: string,
@@ -146,30 +113,6 @@ function mailTasks(
   return { mails, unread: unread.length }
 }
 
-function senderTasks(
-  deps: AccountDeps,
-  accountId: string,
-  store: AccountStore,
-  limit: number
-): Array<ReadingTask> {
-  const { dataDir } = deps.config
-  return unsuggestedSenders(store, recentSince(deps))
-    .slice(0, limit)
-    .map(({ item: { date, ...sender }, failedAt }) => ({
-      accountId,
-      itemId: sender.id,
-      title: `AI could not suggest a rule for sender ${sender.id} of account ${accountId}`,
-      date,
-      failedAt,
-      run: async (runner) => {
-        const rule = await suggestRule(runner, sender)
-        withExistingStore(dataDir, accountId, (open) =>
-          saveSuggestion(open, sender.id, rule)
-        )
-      },
-    }))
-}
-
 export function storedKindOf(
   dataDir: string,
   accountIds: Array<string>
@@ -187,13 +130,12 @@ function accountTasks(
   log: Log
 ): AccountTasks {
   try {
-    return withExistingStore(deps.config.dataDir, accountId, (store) => ({
-      ...mailTasks(deps, accountId, store, limit),
-      senders: senderTasks(deps, accountId, store, limit),
-    }))
+    return withExistingStore(deps.config.dataDir, accountId, (store) =>
+      mailTasks(deps, accountId, store, limit)
+    )
   } catch (error) {
     log(`account ${accountId}: stored mail not read: ${causeChain(error)}`)
-    return { mails: [], senders: [], unread: 0 }
+    return { mails: [], unread: 0 }
   }
 }
 
@@ -231,12 +173,9 @@ async function readNewMail(
     accountTasks(deps, accountId, config.mailsPerRound, log)
   )
   const mails = newestAndLongestFailed(found.flatMap((account) => account.mails))
-  const senders = newestAndLongestFailed(
-    found.flatMap((account) => account.senders)
-  )
-  const waiting = [...mails, ...senders]
+  const waiting = [...mails]
   if (waiting.length === 0) return
-  log(`AI starts: ${waiting.length} mails and senders`)
+  log(`AI starts: ${waiting.length} mails`)
   const unread = found.reduce((sum, account) => sum + account.unread, 0)
   const read = new Set<ReadingTask>()
 

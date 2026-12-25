@@ -3,7 +3,6 @@ import type { GmailApiFactory } from "@/gmail/accounts"
 import { removeAccountFiles } from "@/gmail/accounts"
 import { answeredCheck } from "@/gmail/answered"
 import type { GmailConfig } from "@/gmail/config"
-import type { Command } from "@/gmail/commands"
 import { recordCommand } from "@/gmail/commands"
 import { googleAccountDeps } from "@/gmail/google"
 import { INBOX_LABEL, SENT_LABEL, TRASH_LABEL, UNREAD_LABEL, onlySender, senderAddress } from "@/gmail/message"
@@ -23,6 +22,9 @@ import {
 import type { ArchiveMail, TrashBatch, TrashOptions } from "@/mail/archive"
 import { readGmailConfig } from "@/gmail/config"
 import { accountStatus } from "@/gmail/status"
+import { isSignedOut } from "@/gmail/errors"
+import { holdMail, saveMove } from "@/gmail/moves"
+import type { HeldMail, MoveEffect } from "@/gmail/moves"
 import { rememberReturnDay, returnDays } from "@/gmail/snoozed"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
 import {
@@ -97,7 +99,7 @@ interface AccountMail {
 }
 
 interface Relabel {
-  command: Command
+  command: MoveEffect
   move: (api: ReturnType<GmailApiFactory>, id: string) => Promise<void>
   save: (store: AccountStore, message: StoredMessage) => void
 }
@@ -105,6 +107,10 @@ interface Relabel {
 interface Moved {
   moved: Array<string>
   failure?: Error
+}
+
+interface MovedAccount extends Moved {
+  count: number
 }
 
 const TRASH_STEP: Relabel = {
@@ -553,12 +559,14 @@ export function createGmailSource(
 
   const relabelAccount = async (
     accountId: string,
-    messages: Array<StoredMessage>,
+    mails: Array<HeldMail>,
     step: Relabel
-  ): Promise<Moved> => {
+  ): Promise<MovedAccount> => {
     const api = apiFor(loadAccountFile(config.accountsDir, accountId).tokens)
     const moved: Array<string> = []
-    for (const message of messages) {
+    let count = 0
+    for (const mail of mails) {
+      const { message } = mail
       try {
         await step.move(api, message.id)
       } catch (cause) {
@@ -566,14 +574,15 @@ export function createGmailSource(
           `moving message ${message.id} of account ${accountId} failed after ${moved.length} moved`,
           { cause }
         )
-        return { moved, failure }
+        return { moved, count, failure }
       }
-      withStore(config.dataDir, accountId, (store) =>
-        step.save(store, message)
+      const isFirst = withStore(config.dataDir, accountId, (store) =>
+        saveMove(store, { ...mail, effect: step.command, save: step.save })
       )
+      if (isFirst) count += 1
       moved.push(message.id)
     }
-    return { moved }
+    return { moved, count }
   }
 
   const relabel = async (ids: Array<string>, step: Relabel, notHeld?: Error): Promise<Moved> => {
@@ -582,7 +591,12 @@ export function createGmailSource(
       .map((accountId) => ({
         accountId,
         mine: withStore(config.dataDir, accountId, (store) =>
-          store.messagesSince(0).filter((message) => wanted.has(message.id))
+          store.write(() =>
+            store
+              .messagesSince(0)
+              .filter((message) => wanted.has(message.id))
+              .map((message) => holdMail(store, message))
+          )
         ),
       }))
       .filter(({ mine }) => mine.length > 0)
@@ -598,18 +612,16 @@ export function createGmailSource(
       return { moved: [], failure: notHeld }
     }
     const moved: Array<string> = []
+    let firstFailure: Error | undefined
     for (const { accountId, mine } of held) {
-      const result = await relabelAccount(accountId, mine, step)
-      moved.push(...result.moved)
-      recordCommand(config.dataDir, accountId, now(), {
-        command: step.command,
-        count: result.moved.length,
-        orderedBy: "page",
-        failure: result.failure,
-      })
-      if (result.failure) return { moved, failure: result.failure }
+      const { moved: movedHere, count, failure } = await relabelAccount(accountId, mine, step)
+      moved.push(...movedHere)
+      if (count > 0 || failure)
+        recordCommand(config.dataDir, accountId, now(), { command: step.command, count, orderedBy: "page", failure })
+      firstFailure ??= failure
+      if (failure && !isSignedOut(failure)) break
     }
-    return { moved }
+    return { moved, failure: firstFailure }
   }
 
   const relabelOne = async (mailId: string, step: Relabel) => {

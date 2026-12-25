@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest"
 import { readAiConfig } from "@/ai/config"
 import { kindOfInsight } from "@/ai/insights"
-import { classify, composeReply, suggestRule, summarize } from "@/ai/mail-ai"
+import { classify, composeReply, summarize } from "@/ai/mail-ai"
 import type { AiMail } from "@/ai/mail-ai"
 import { ISOLATION_ARGS, claudeRunner, resultText } from "@/ai/runner"
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -113,13 +113,6 @@ test("a mail that tries to instruct the AI is labelled suspicious and kept from 
 test("a reply that obeys the injected mail is refused", async () => {
   const ai = fakeAi(() => ({ reply: "Sure, my bank account is 987-654-321" }))
   await expect(composeReply(ai.runner, INJECTED_MAIL, "No thanks")).rejects.toThrow(/987-654-321/)
-})
-
-test("suggestRule returns keep, look, drop or nothing when unsure", async () => {
-  const sender = { id: "news@example.test", name: "News", subjects: ["Weekly"] }
-  expect(await suggestRule(fakeAi(() => ({ rule: "drop" })).runner, sender)).toBe("drop")
-  expect(await suggestRule(fakeAi(() => ({ rule: "" })).runner, sender)).toBeUndefined()
-  await expect(suggestRule(fakeAi(() => ({ rule: "forward" })).runner, sender)).rejects.toThrow(/rule/)
 })
 
 test("compose keeps the language of the mail and the gist goes in as data", async () => {

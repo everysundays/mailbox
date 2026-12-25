@@ -39,7 +39,6 @@ const friendMail = fakeMessage("friend", {
 })
 
 function answerFor(prompt: string) {
-  if (prompt.includes("Suggest a rule")) return { rule: "drop" }
   if (prompt.includes("Say in Thai")) return { summary: AI_SUMMARY }
   if (prompt.includes("Subject broken")) return "leaked mail text"
   if (prompt.includes("Subject receipt")) return { kind: "ใบเสร็จ", action: BILL_ACTION, suspicious: false }
@@ -96,7 +95,7 @@ test("the scheduler step reads new mail with AI and the drop rule follows its ki
   expect(insights.has("broken")).toBe(false)
 })
 
-test.each(["getMessage", "Say in Thai", "Sort this email", "Suggest a rule"])(
+test.each(["getMessage", "Say in Thai", "Sort this email"])(
   "an account removed at the step %s leaves nothing of it in the database",
   async (step) => {
     const { accountId, gmail, deps } = setUp()
@@ -357,4 +356,16 @@ test("the round that reads the mail of a sender dropped before it unsubscribes t
   expect(lines.filter((line) => line.startsWith("dropped senders"))).toEqual([
     "dropped senders: 1 of 1 mailboxes unsubscribed after the AI read their mail",
   ])
+})
+
+test("a mail of a new sender costs two questions to the AI, none of them about a rule", async () => {
+  const { gmail, deps } = setUp()
+  gmail.messages.clear()
+  gmail.messages.set("plain", fakeMessage("plain"))
+  const ai = fakeAi(answerFor)
+  const log = (line: string) => lines.push(line)
+  await runRound({ ...deps, log, ...aiSteps(ai.runner, log) })
+  await runRound({ ...deps, log, ...aiSteps(ai.runner, log) })
+  expect(ai.prompts).toHaveLength(2)
+  expect(ai.prompts.join("\n")).not.toMatch(/rule/i)
 })

@@ -3,7 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
-import { readInsights, readSuggestions } from "@/ai/insights"
+import { readInsights } from "@/ai/insights"
 import { databasePath } from "@/gmail/database"
 import { causeChain } from "@/gmail/errors"
 import { hasStore, removeStore, saveSenderRules, withStore } from "@/gmail/store"
@@ -72,7 +72,7 @@ test("the first start moves every row of every old file into one database and le
   expectAllMoved(accounts, before)
 })
 
-test("moved data is read back by account: summaries, suggestions, the one rule set of all accounts, history position", () => {
+test("moved data is read back by account: summaries, old rows no longer used, the one rule set of all accounts, history position", () => {
   writeThreeAccounts()
   const rules = [HOME, WORK].map((accountId) =>
     withStore(dataDir, accountId, (store) => store.senderRules().get(SHARED_SENDER))
@@ -80,7 +80,7 @@ test("moved data is read back by account: summaries, suggestions, the one rule s
   expect(rules).toEqual(["keep", "keep"])
   withStore(dataDir, WORK, (store) => {
     expect(readInsights(store).get("mail-3")?.summary).toBe(`สรุป ${WORK} 3`)
-    expect(readSuggestions(store).get("else@example.test")).toBe("look")
+    expect(store.readMeta("ai_rule:else@example.test")).toBe("look")
     expect(store.historyId()).toBe("987654321")
     expect([...store.metaByPrefix("trashed:")]).toEqual([["mail-1", "1"]])
     expect(store.heartbeatAt()).toBe(1797000000001)

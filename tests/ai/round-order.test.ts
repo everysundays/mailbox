@@ -3,7 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { readAiConfig } from "@/ai/config"
-import { readAiState, readInsights, readSuggestions } from "@/ai/insights"
+import { readAiState, readInsights } from "@/ai/insights"
 import { removeAccountFiles } from "@/gmail/accounts"
 import type { GmailConfig } from "@/gmail/config"
 import { readGmailConfig } from "@/gmail/config"
@@ -44,7 +44,6 @@ function connect(name: string, mails: number) {
 }
 
 function answerFor(prompt: string) {
-  if (prompt.includes("Suggest a rule")) return { rule: "" }
   if (prompt.includes("Say in Thai")) return { summary: "สรุป" }
   return { kind: "โฆษณา", action: "", suspicious: false }
 }
@@ -180,7 +179,7 @@ test("mail that always fails does not hold back the mail behind it", async () =>
   connect("one", 11)
   const failing = Array.from({ length: 6 }, (_, index) => `Subject one-${index}"`)
   const timeOut = (prompt: string) => {
-    if (failing.some((subject) => prompt.includes(subject)) && !prompt.includes("Suggest a rule")) {
+    if (failing.some((subject) => prompt.includes(subject))) {
       clock += 2 * MINUTE
       throw new Error("no answer in time")
     }
@@ -192,7 +191,7 @@ test("mail that always fails does not hold back the mail behind it", async () =>
   expect(readPerAccount()).toEqual([11])
 })
 
-test("after claude was down for a round, the newest mail and senders go first again, before a long backlog", async () => {
+test("after claude was down for a round, the newest mail goes first again, before a long backlog", async () => {
   connect("one", 60)
   const gmail = mailboxes.get("one") as FakeGmail
   gmail.messages.forEach((mail, id) =>
@@ -209,10 +208,8 @@ test("after claude was down for a round, the newest mail and senders go first ag
   await round()
   const [accountId] = listAccountIds(config.accountsDir)
   const read = withStore(config.dataDir, accountId, (store) => [...readInsights(store).keys()])
-  const senders = withStore(config.dataDir, accountId, (store) => [...readSuggestions(store).keys()])
   const expected = Array.from({ length: 10 }, (_, index) => [`one-${index}`, `one-${index + 20}`]).flat().sort()
   expect(read.sort()).toEqual(expected)
-  expect(senders.sort()).toEqual(expected.map((id) => `${id}@example.test`).sort())
 })
 
 test("nothing of an account removed during the reading goes to claude after that, the others go on", async () => {

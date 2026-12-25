@@ -2,8 +2,6 @@ import { senderAddress } from "@/gmail/message"
 import type { AccountStore, StoredMessage } from "@/gmail/store"
 import { hasStore, movedAccounts, withStore } from "@/gmail/store"
 import { SUSPICIOUS_KIND, UNKNOWN_KIND, isGovernmentAddress } from "@/mail/archive"
-import { SENDER_RULES } from "@/mail/source"
-import type { SenderRule } from "@/mail/source"
 import type { AiMail, Classification } from "./mail-ai"
 
 export interface MailInsight extends Classification {
@@ -14,14 +12,12 @@ export interface MailInsight extends Classification {
 export const INSIGHT_VERSION = 3
 
 const INSIGHT_PREFIX = "ai_insight:"
-const SUGGESTION_PREFIX = "ai_rule:"
 const AI_STATE_PREFIX = "ai_state:"
 const LAST_ROUND = "last_round"
 const FAILED_PREFIX = "ai_failed:"
 const GUESS_PREFIX = "ai_guess:"
 const SORT_TRIES_PREFIX = "ai_sort_tries:"
 const AI_STATES = ["ok", "failing"] as const
-const UNSURE = ""
 
 export type AiState = (typeof AI_STATES)[number]
 
@@ -69,19 +65,6 @@ function parseInsight(messageId: string, value: string): MailInsight {
 export function readInsights(store: AccountStore): Map<string, MailInsight> {
   return new Map(
     [...store.metaByPrefix(INSIGHT_PREFIX)].map(([id, value]) => [id, parseInsight(id, value)])
-  )
-}
-
-export function saveSuggestion(store: AccountStore, senderId: string, rule: SenderRule | undefined) {
-  store.writeMeta(`${SUGGESTION_PREFIX}${senderId}`, rule ?? UNSURE)
-}
-
-export function readSuggestions(store: AccountStore): Map<string, SenderRule | undefined> {
-  return new Map(
-    [...store.metaByPrefix(SUGGESTION_PREFIX)].map(([senderId, value]) => [
-      senderId,
-      SENDER_RULES.find((rule) => rule === value),
-    ])
   )
 }
 

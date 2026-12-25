@@ -159,7 +159,8 @@ export class AccountStore {
     this.db.close()
   }
 
-  private write<T>(work: () => T) {
+  write<T>(work: () => T): T {
+    if (this.db.isTransaction) return work()
     return inTransaction(this.db, () => {
       const present = this.db
         .prepare("SELECT 1 FROM accounts WHERE id = ?")
@@ -463,7 +464,7 @@ export class AccountStore {
     return new Map(rows.map((row) => [row.key.slice(prefix.length), row.value]))
   }
 
-  private readMeta(key: string) {
+  readMeta(key: string) {
     const row = this.db
       .prepare("SELECT value FROM meta WHERE account = ? AND key = ?")
       .get(this.account, key) as { value: string } | undefined
